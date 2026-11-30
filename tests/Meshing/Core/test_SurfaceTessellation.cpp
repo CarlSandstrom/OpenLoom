@@ -158,6 +158,62 @@ private:
     double spikeCenter_;
 };
 
+// A full cylinder band around the z axis, u in [0, 2 pi] and v in [0, height]. Its four parameter
+// corners collapse onto two points a height apart, so a corner-based size estimate sees only the
+// height -- mirrors Flanged_Housing's face_57 (OPE-254).
+class MockCylinderBand : public Geometry3D::ISurface3D
+{
+public:
+    MockCylinderBand(double radius, double height) :
+        radius_(radius),
+        height_(height)
+    {
+    }
+
+    Point3D getPoint(double u, double v) const override
+    {
+        return Point3D(radius_ * std::cos(u), radius_ * std::sin(u), v);
+    }
+
+    Geometry3D::SurfaceDerivatives getFirstDerivatives(double u, double v) const override
+    {
+        return {getPoint(u, v), {-radius_ * std::sin(u), radius_ * std::cos(u), 0.0}, {0.0, 0.0, 1.0}};
+    }
+
+    std::optional<Vector3D> getNormal(double u, double /*v*/) const override
+    {
+        return Vector3D(std::cos(u), std::sin(u), 0.0);
+    }
+
+    Common::BoundingBox2D getParameterBounds() const override
+    {
+        return Common::BoundingBox2D(0.0, 2.0 * M_PI, 0.0, height_);
+    }
+
+    std::optional<double> getGap(const Point3D& point) const override
+    {
+        return std::abs(std::hypot(point.x(), point.y()) - radius_);
+    }
+
+    std::optional<Point2D> projectPointToUnderlyingSurface(const Point3D& point) const override
+    {
+        auto u = std::atan2(point.y(), point.x());
+        return Point2D(u < 0.0 ? u + 2.0 * M_PI : u, point.z());
+    }
+
+    std::optional<Point2D> projectPointToUnderlyingSurface(const Point3D& point,
+                                                           const Point2D& /*seedUV*/) const override
+    {
+        return projectPointToUnderlyingSurface(point);
+    }
+
+    std::string getId() const override { return "cylinderBand"; }
+
+private:
+    double radius_;
+    double height_;
+};
+
 } // namespace
 
 // ============================================================================
@@ -317,4 +373,29 @@ TEST(SurfaceTessellationTest, Crosses_FineTargetCellSizeFindsNarrowSpike)
     tessellation.build(surface, 0.02);
 
     EXPECT_TRUE(crosses(tessellation, Point3D(SPIKE_CENTER, 0.5, 8.0), Point3D(SPIKE_CENTER, 0.5, 12.0)));
+}
+
+// The band's corners give a diameter of its height, 1.44, which samples a circumference of 628 with
+// 11 columns: an 11-sided prism whose faces sit up to 4 inside the true surface. Sampled for its
+// circumference instead, the cap of 400 columns leaves a sag of about 0.003.
+TEST(SurfaceTessellationTest, ClosedBandIsSampledForItsCircumference)
+{
+    constexpr double RADIUS = 100.0;
+    const MockCylinderBand surface(RADIUS, /*height=*/1.44);
+    SurfaceTessellation tessellation;
+    tessellation.build(surface, 0.141);
+
+    constexpr int ANGLE_COUNT = 8;
+    for (int angleIndex = 0; angleIndex < ANGLE_COUNT; ++angleIndex)
+    {
+        auto angle = 2.0 * M_PI * angleIndex / ANGLE_COUNT;
+        Point3D direction(std::cos(angle), std::sin(angle), 0.0);
+        Point3D inner = 99.0 * direction + Point3D(0.0, 0.0, 0.72);
+        Point3D outer = 101.0 * direction + Point3D(0.0, 0.0, 0.72);
+
+        auto crossing = tessellation.findCrossingNearest(inner, outer, inner);
+
+        ASSERT_TRUE(crossing.has_value()) << "angle " << angle;
+        EXPECT_NEAR(std::hypot(crossing->point.x(), crossing->point.y()), RADIUS, 0.01) << "angle " << angle;
+    }
 }
