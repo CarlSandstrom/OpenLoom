@@ -25,6 +25,7 @@
 #include "Meshing/Data/3D/MeshData3D.h"
 #include "Meshing/Data/3D/MeshMutator3D.h"
 #include "Meshing/Data/CurveSegmentManager.h"
+#include "Topology/Topology3D.h"
 #include "spdlog/spdlog.h"
 
 #include <array>
@@ -49,6 +50,7 @@ void buildAmbientTriangulation(MeshingContext3D& context,
                                const Topology3D::Topology3D& topology);
 void smoothSurfaceMesh(MeshingContext3D& context,
                        const Geometry3D::GeometryCollection3D& geometry,
+                       const Topology3D::CompositeSurfaceCollection& composites,
                        SurfaceMesh3D& surfaceMesh,
                        size_t iterations,
                        double sliverAngleDegrees,
@@ -129,6 +131,8 @@ void RCDTMesher::meshVolume()
     // extractVolumeMesh() reads.
     volumeMesh_ = std::make_unique<VolumeMesh3D>(
         RCDTMeshExtractor::extractVolumeMesh(context.getMeshData(), restrictedFaces, *topology_));
+    volumeMesh_->boundaryFaceTriangleIds =
+        topology_->getCompositeSurfaceCollection().groupByComposite(volumeMesh_->boundaryFaceTriangleIds);
     auto renumbering = UnreferencedNodeRemover::remove(*volumeMesh_);
     boundaryDefects_ = std::make_unique<BoundaryDefectReport3D>(
         BoundaryDefectReporter::toReport(defects, context.getMeshData(), renumbering));
@@ -161,8 +165,11 @@ std::vector<NodeId> RCDTMesher::buildSurfaceMesh(MeshingContext3D& context,
     surfaceMesh_ = std::make_unique<SurfaceMesh3D>(
         RCDTMeshExtractor::extractSurfaceMesh(context.getMeshData(), restrictedFaces, *topology_));
     // Meshing step 9: smooth
-    smoothSurfaceMesh(context, *geometry_, *surfaceMesh_, qualitySettings_.smoothingIterations,
+    auto& composites = topology_->getCompositeSurfaceCollection();
+    smoothSurfaceMesh(context, *geometry_, composites, *surfaceMesh_, qualitySettings_.smoothingIterations,
                       qualitySettings_.sliverDihedralAngleDegrees, meshingVolume);
+    // Labels stay real face ids up to here: the smoother projects onto them.
+    surfaceMesh_->faceTriangleIds = composites.groupByComposite(surfaceMesh_->faceTriangleIds);
     // Smoothing writes back to the live mesh by node ID, so the output is only
     // renumbered once it is done.
     auto renumbering = UnreferencedNodeRemover::remove(*surfaceMesh_);
@@ -251,6 +258,7 @@ void synchronizeNodePositions(MeshingContext3D& context, const SurfaceMesh3D& su
 
 void smoothSurfaceMesh(MeshingContext3D& context,
                        const Geometry3D::GeometryCollection3D& geometry,
+                       const Topology3D::CompositeSurfaceCollection& composites,
                        SurfaceMesh3D& surfaceMesh,
                        size_t iterations,
                        double sliverAngleDegrees,
@@ -262,7 +270,7 @@ void smoothSurfaceMesh(MeshingContext3D& context,
     // In volume mode smoothing must not turn the solid's tetrahedra inside out.
     std::vector<std::array<NodeId, 4>> tetrahedra;
     if (meshingVolume) tetrahedra = RCDTMeshExtractor::extractTetrahedra(context.getMeshData());
-    SurfaceMeshSmoother::smooth(geometry, surfaceMesh, iterations, tetrahedra, sliverAngleDegrees);
+    SurfaceMeshSmoother::smooth(geometry, composites, surfaceMesh, iterations, tetrahedra, sliverAngleDegrees);
     synchronizeNodePositions(context, surfaceMesh);
 }
 

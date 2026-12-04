@@ -81,6 +81,12 @@ TEST(RCDTMesherOffsetCylindersTest, CompositeHasNoBoundaryDefects)
     auto unshared = meshTopology.edgesNotSharedBy(2);
     EXPECT_TRUE(unshared.empty()) << meshTopology.describe(unshared);
     EXPECT_EQ(meshTopology.eulerCharacteristic(), 2);
+
+    // The output names the composite, not its members: two end caps and the bore.
+    EXPECT_EQ(meshed.mesh.faceTriangleIds.size(), 3u);
+    EXPECT_TRUE(meshed.mesh.faceTriangleIds.contains("bore"));
+    for (auto& member : members)
+        EXPECT_FALSE(meshed.mesh.faceTriangleIds.contains(member)) << member;
 }
 
 // Characterises the problem composites solve.
