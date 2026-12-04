@@ -42,6 +42,11 @@ namespace Meshing
  * The cost of that rule: a surface meeting the curve at its corner in a sharp
  * wedge is never measured, however close it runs along the curve.
  *
+ * A surface in a composite counts as containing every corner of every member
+ * of that composite. A narrow member keeps few corners of its own once the
+ * composite's internal edges are dropped, so without this it would be measured
+ * against the curves of its own composite and cap their balls at the floor.
+ *
  * ## How the distance is found
  *
  * Each edge and each surface is sampled coarsely once. A query refines only
