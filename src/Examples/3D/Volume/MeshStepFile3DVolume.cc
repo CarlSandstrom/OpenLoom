@@ -9,6 +9,7 @@
  */
 
 #include "Common/Logging.h"
+#include "CompositeSurfaceArguments.h"
 #include "Export/VtkExporter.h"
 #include "Geometry/3D/Base/DiscretizationSettings3D.h"
 #include "Meshing/Core/3D/Volume/VolumeMesher3D.h"
@@ -16,6 +17,7 @@
 #include "Readers/OpenCascade/StepReader3D.h"
 #include "Readers/OpenCascade/TopoDS_ShapeConverter.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <iostream>
 #include <numbers>
@@ -28,9 +30,10 @@ constexpr size_t SAMPLES_PER_SURFACE_DIRECTION = 2;
 
 int main(int argc, char* argv[])
 {
-    if (argc < 2)
+    auto composites = CompositeSurfaceArguments::parse({argv + std::min(argc, 2), argv + argc});
+    if (argc < 2 || !composites)
     {
-        std::cerr << "Usage: " << argv[0] << " <step-file>" << std::endl;
+        std::cerr << "Usage: " << argv[0] << " <step-file> [--composite <id>=<face>,<face>,...]..." << std::endl;
         return 1;
     }
 
@@ -41,16 +44,18 @@ int main(int argc, char* argv[])
 
     Readers::StepReader3D reader(stepFile);
     Readers::TopoDS_ShapeConverter converter(reader.getShape());
+    auto topology = Topology3D::CompositeTopologyBuilder::build(converter.getTopology(), *composites);
 
     Geometry3D::DiscretizationSettings3D discretizationSettings(std::nullopt,
                                                                 MAX_ANGLE_BETWEEN_SEGMENTS,
                                                                 SAMPLES_PER_SURFACE_DIRECTION);
 
     Meshing::VolumeMesher3D mesher(converter.getGeometryCollection(),
-                                   converter.getTopology(),
+                                   topology,
                                    discretizationSettings,
                                    Meshing::SurfaceMesh3DQualitySettings{});
     mesher.mesh();
+    CompositeSurfaceArguments::printDefects(std::cout, *composites, *mesher.getBoundaryDefects());
     auto& volumeMesh = *mesher.getMesh();
 
     std::cout << "VolumeMesh3D: " << volumeMesh.nodes.size() << " nodes, "
