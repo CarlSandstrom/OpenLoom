@@ -3,8 +3,8 @@
 #include "Meshing/Core/3D/General/ElementGeometry3D.h"
 #include "Meshing/Core/3D/RCDT/ProtectionExemption.h"
 #include "Meshing/Core/3D/RCDT/WeightedDualRestriction.h"
-#include "Meshing/Data/Base/TriangleElement.h"
 #include "Meshing/Data/3D/MeshData3D.h"
+#include "Meshing/Data/Base/TriangleElement.h"
 
 #include <algorithm>
 #include <cmath>
@@ -25,10 +25,12 @@ std::optional<double> aspectRatio(const FaceKey& face, const MeshData3D& meshDat
 } // namespace
 
 SurfaceFacetCriteria::SurfaceFacetCriteria(const SurfaceMesh3DQualitySettings& settings,
-                                           std::unordered_set<std::string> surfaceIds) :
+                                           std::unordered_set<std::string> surfaceIds,
+                                           Topology3D::CompositeSurfaceCollection composites) :
     minimumAngleDegrees_(settings.minAngleDegrees),
     distanceBound_(settings.chordDeviationTolerance),
-    surfaceIds_(std::move(surfaceIds))
+    surfaceIds_(std::move(surfaceIds)),
+    composites_(std::move(composites))
 {
 }
 
@@ -65,8 +67,9 @@ std::optional<SurfaceFacetCriteria::Badness> SurfaceFacetCriteria::findBadness(c
         auto& geometryIds = meshData.getGeometryIds(nodeId);
         if (geometryIds.size() != 1 || !surfaceIds_.count(geometryIds.front())) continue;
 
-        if (patch && *patch != geometryIds.front()) return Badness{SAME_PATCH_CRITERION, 1.0};
-        patch = &geometryIds.front();
+        auto& nodePatch = composites_.getCompositeId(geometryIds.front());
+        if (patch && *patch != nodePatch) return Badness{SAME_PATCH_CRITERION, 1.0};
+        patch = &nodePatch;
     }
     return std::nullopt;
 }

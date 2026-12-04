@@ -2,6 +2,7 @@
 
 #include "Meshing/Connectivity/FaceKey.h"
 #include "Meshing/Data/3D/SurfaceMesh3DQualitySettings.h"
+#include "Topology/CompositeSurfaceCollection.h"
 
 #include <optional>
 #include <string>
@@ -26,7 +27,8 @@ namespace Meshing
  *     chordDeviationTolerance from its surface Delaunay ball centre;
  *  2. same patch -- two surface-interior vertices on different surfaces
  *     (curve and corner vertices are ignored, as in CGAL's
- *     Facet_on_same_surface_criterion).
+ *     Facet_on_same_surface_criterion). Members of one composite surface
+ *     count as the same surface.
  *
  * Shape and distance are waived next to protecting balls (protectionExemption,
  * CGAL's Facet_criterion_visitor_with_features).
@@ -38,7 +40,9 @@ public:
     /// worse, so this orders CGAL's facet queue.
     using Badness = std::pair<int, double>;
 
-    SurfaceFacetCriteria(const SurfaceMesh3DQualitySettings& settings, std::unordered_set<std::string> surfaceIds);
+    SurfaceFacetCriteria(const SurfaceMesh3DQualitySettings& settings,
+                         std::unordered_set<std::string> surfaceIds,
+                         Topology3D::CompositeSurfaceCollection composites = {});
 
     /// nullopt when the facet satisfies every criterion.
     std::optional<Badness> findBadness(const FaceKey& face,
@@ -49,6 +53,7 @@ private:
     double minimumAngleDegrees_;
     double distanceBound_;
     std::unordered_set<std::string> surfaceIds_;
+    Topology3D::CompositeSurfaceCollection composites_;
 };
 
 } // namespace Meshing

@@ -43,7 +43,7 @@ SurfaceDelaunayRefiner::SurfaceDelaunayRefiner(MeshingContext3D& context,
     topology_(&topology),
     settings_(settings),
     restriction_(*context.getGeometry(), topology, minimumEdgeLength),
-    criteria_(settings, surfaceIdsOf(topology))
+    criteria_(settings, surfaceIdsOf(topology), topology.getCompositeSurfaceCollection())
 {
 }
 
