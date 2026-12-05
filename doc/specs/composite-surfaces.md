@@ -46,7 +46,7 @@ Let the caller name groups of CAD faces that the mesh treats as one surface: edg
    1. `struct CompositeSurface { std::string id; std::vector<std::string> surfaceIds; };`
    2. `static Topology3D build(const Topology3D&, const std::vector<CompositeSurface>&);`
    3. Rules:
-      1. An edge is **internal** when it has adjacent surfaces and all of them map to one composite. That includes members' seam edges and their twins: this is what removes the two seam ends 0.02 apart at x = −170.
+      1. An edge is **internal** when it has at least two adjacent surfaces (a seam lists its surface once per side) and all of them map to one composite. That includes members' seam edges and their twins: this is what removes the two seam ends 0.02 apart at x = −170. An open edge, with one adjacent surface, borders the composite and is kept.
       2. Internal edges are dropped, and so are seam pairs that involve them.
       3. A corner is dropped when every edge it connects to is dropped.
       4. Surfaces keep their ids, with their edge, corner and loop lists filtered.
@@ -75,7 +75,7 @@ Let the caller name groups of CAD faces that the mesh treats as one surface: edg
 5. `ctest --test-dir build/tests -j$(nproc) -LE slow --output-on-failure`: all pass.
 6. `TIER=full ./scripts/refactor-check.sh`: no golden moves.
 7. Release run: `MeshStepFile3DSurface src/Examples/3D/STEP/Flanged_Housing.step --composite bore=face_1,face_6,face_12,face_13` prints `composite bore: 0 boundary defects`. The defect line and time are recorded on OPE-259 against 230 missing / 2,307 mismatch / 462 s.
-   **Not met, accepted.** Measured: 247 missing / 4 excess / 1,363 mismatch in 419 s, `composite bore: 208 boundary defects`. All 1,022 bore defects at the crescents (x = −170) are gone; the 208 are on face_1 at x from −145 to −65, where it meets face_21, face_22 and face_53, and where the baseline already had 98. Switching off the corner pooling (205) or the same-patch rule (208 there, and 642 back at the crescents) leaves that count unchanged, so the increase comes from the protecting balls dropped with the internal curves. It is a placement sensitivity next to the composite, tracked separately.
+   **Not met, accepted.** Measured: 152 missing / 0 excess / 1,363 mismatch in 463 s, `composite bore: 101 boundary defects`. All 1,022 bore defects at the crescents (x = −170) are gone. The 101 are on face_1 at x from −145 to −65, near `edge_14`/`edge_113` (the curves that touch, OPE-249) and the features face_1 meets there; the baseline had 98 in the same place, so they are not the composite's and stay with OPE-257. A first run gave 208: the builder also dropped `edge_4` and `edge_6`, open edges of face_1 with one adjacent surface, which 5.3.3.1 now excludes (an internal edge has at least two sides).
 8. `./scripts/check-docs.sh`, `./scripts/check-layers.sh` and `ctest --test-dir build/tests -j$(nproc) --output-on-failure`: all pass.
 
 ## 7. Assumptions

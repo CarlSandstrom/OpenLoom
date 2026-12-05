@@ -98,8 +98,10 @@ CompositeSurfaceCollection makeCollection(const std::vector<CompositeSurface>& c
 
 bool isInternal(const Edge3D& edge, const IdSet& compositeIds, const CompositeSurfaceCollection& collection)
 {
+    // One side only is an open edge: a border of the composite, never inside
+    // it. A seam lists its surface once per side, so it has two.
     auto& adjacentSurfaceIds = edge.getAdjacentSurfaceIds();
-    if (adjacentSurfaceIds.empty())
+    if (adjacentSurfaceIds.size() < 2)
         return false;
 
     auto& compositeId = collection.getCompositeId(adjacentSurfaceIds.front());

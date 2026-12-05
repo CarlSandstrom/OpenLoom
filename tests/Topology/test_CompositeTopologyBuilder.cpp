@@ -121,6 +121,35 @@ TEST(CompositeTopologyBuilderTest, KeepsSeamsOfSurfacesOutsideAnyComposite)
     EXPECT_EQ(toSet(topology.getAllCornerIds()), (std::set<std::string>{"v_mid", "v_top"}));
 }
 
+// An open edge has one adjacent surface, as on Flanged_Housing's face_1
+// (edge_4, edge_6): it borders the composite and keeps its protection.
+TEST(CompositeTopologyBuilderTest, KeepsOpenEdgesOfMembers)
+{
+    using Topology3D::Corner3D;
+    using Topology3D::Edge3D;
+    using Topology3D::Surface3D;
+
+    std::unordered_map<std::string, Edge3D> edges{
+        {"shared", Edge3D("shared", "c0", "c1", {"P", "Q"})},
+        {"open", Edge3D("open", "c0", "c1", {"P"})},
+        {"rim", Edge3D("rim", "c0", "c1", {"Q"})},
+    };
+    std::unordered_map<std::string, Corner3D> corners{
+        {"c0", Corner3D("c0", {"shared", "open", "rim"}, {"P", "Q"})},
+        {"c1", Corner3D("c1", {"shared", "open", "rim"}, {"P", "Q"})},
+    };
+    std::unordered_map<std::string, Surface3D> surfaces{
+        {"P", Surface3D("P", {"shared", "open"}, {"c0", "c1"}, {"Q"})},
+        {"Q", Surface3D("Q", {"shared", "rim"}, {"c0", "c1"}, {"P"})},
+    };
+    Topology3D::Topology3D original(surfaces, edges, corners, Topology3D::SeamCollection{});
+
+    auto topology = CompositeTopologyBuilder::build(original, {{"sheet", {"P", "Q"}}});
+
+    EXPECT_EQ(toSet(topology.getAllEdgeIds()), (std::set<std::string>{"open", "rim"}));
+    EXPECT_EQ(topology.getSurface("P").getBoundaryEdgeIds(), (std::vector<std::string>{"open"}));
+}
+
 TEST(CompositeTopologyBuilderTest, NoCompositesKeepsEverything)
 {
     auto original = makeSplitCylinderTopology();
