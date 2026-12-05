@@ -75,6 +75,7 @@ Let the caller name groups of CAD faces that the mesh treats as one surface: edg
 5. `ctest --test-dir build/tests -j$(nproc) -LE slow --output-on-failure`: all pass.
 6. `TIER=full ./scripts/refactor-check.sh`: no golden moves.
 7. Release run: `MeshStepFile3DSurface src/Examples/3D/STEP/Flanged_Housing.step --composite bore=face_1,face_6,face_12,face_13` prints `composite bore: 0 boundary defects`. The defect line and time are recorded on OPE-259 against 230 missing / 2,307 mismatch / 462 s.
+   **Not met, accepted.** Measured: 247 missing / 4 excess / 1,363 mismatch in 419 s, `composite bore: 208 boundary defects`. All 1,022 bore defects at the crescents (x = −170) are gone; the 208 are on face_1 at x from −145 to −65, where it meets face_21, face_22 and face_53, and where the baseline already had 98. Switching off the corner pooling (205) or the same-patch rule (208 there, and 642 back at the crescents) leaves that count unchanged, so the increase comes from the protecting balls dropped with the internal curves. It is a placement sensitivity next to the composite, tracked separately.
 8. `./scripts/check-docs.sh`, `./scripts/check-layers.sh` and `ctest --test-dir build/tests -j$(nproc) --output-on-failure`: all pass.
 
 ## 7. Assumptions

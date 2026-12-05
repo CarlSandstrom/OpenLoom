@@ -101,7 +101,7 @@ Classify every face once, then refine until no classification is wrong and no fa
 
 0. **shape** — sin² of its smallest angle below sin²(minimum angle);
 1. **distance** — its orthocentre further than the chord-deviation tolerance from its surface Delaunay ball centre;
-2. **same patch** — its two surface-interior vertices lie on different CAD surfaces. This is a facet straddling a crease — the historical path refused to restrict these; this path refines them instead.
+2. **same patch** — its two surface-interior vertices lie on different CAD surfaces. This is a facet straddling a crease — the historical path refused to restrict these; this path refines them instead. Surfaces are compared by composite id (`CompositeSurfaceCollection`, OPE-259): a facet across two members of one composite is not refined, since the composite has no protected curve there for refinement to converge on.
 
 Restriction gates all three: `reclassify` returns the moment the dual-edge test says no, so a face that is not restricted is never measured against any criterion, and no criterion — present or added later — can bring it back. Conversely the exemption in step 4 below waives 0 and 1 independently of each other, and never waives 2.
 
