@@ -16,6 +16,11 @@ namespace Geometry3D
 class GeometryCollection3D;
 } // namespace Geometry3D
 
+namespace Topology3D
+{
+class CompositeSurfaceCollection;
+} // namespace Topology3D
+
 namespace Meshing
 {
 
@@ -26,6 +31,10 @@ namespace Meshing
 /// fixed number of iterations. Vertices on a CAD edge or corner (present in
 /// any SurfaceMesh3D::edgeNodeIds entry) are never moved, since their
 /// position is fixed by the boundary curve they belong to.
+///
+/// A vertex under two faces of one composite surface is never moved either.
+/// It lies on the edge the composite dropped between them, so projecting it
+/// onto either face would pull it off the other.
 ///
 /// Delaunay refinement on a curved surface does not reliably converge to
 /// FEM-quality elements on its own: protected facets are exempt from the
@@ -48,6 +57,7 @@ public:
     /// nor pushed below sliverAngleDegrees and made worse (0: no sliver
     /// guard); empty when the surface bounds no volume mesh.
     static void smooth(const Geometry3D::GeometryCollection3D& geometry,
+                       const Topology3D::CompositeSurfaceCollection& composites,
                        SurfaceMesh3D& mesh,
                        std::size_t iterations,
                        const std::vector<std::array<NodeId, 4>>& tetrahedra,

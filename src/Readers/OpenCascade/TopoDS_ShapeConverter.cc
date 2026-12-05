@@ -44,6 +44,7 @@ void TopoDS_ShapeConverter::buildTopology()
                                                          std::unordered_map<std::string, Topology3D::Edge3D>(edges_),
                                                          std::unordered_map<std::string, Topology3D::Corner3D>(corners_),
                                                          std::move(seams_),
+                                                         Topology3D::CompositeSurfaceCollection{},
                                                          std::unordered_map<std::string, Topology3D::Volume3D>(volumes_));
 }
 

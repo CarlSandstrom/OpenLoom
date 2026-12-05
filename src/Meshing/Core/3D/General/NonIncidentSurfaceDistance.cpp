@@ -35,6 +35,7 @@ using SurfaceSample = NonIncidentSurfaceDistance::SurfaceSample;
 
 SampledEdge sampleEdge(const Geometry3D::IEdge3D& edge);
 std::vector<SurfaceSample> sampleSurface(const Geometry3D::ISurface3D& surface, Point2D& parameterStep);
+std::unordered_map<std::string, std::vector<std::string>> cornerIdsByComposite(const Topology3D::Topology3D& topology);
 bool sharesCorner(const SampledSurface& surface, const std::vector<std::string>& cornerIds);
 double refineOnEdge(const SampledEdge& edge, const EdgeSample& sample, const Point3D& point, double best);
 double refineOnSurface(const SampledSurface& surface, const SurfaceSample& sample, const Point3D& point, double best);
@@ -54,10 +55,16 @@ NonIncidentSurfaceDistance::NonIncidentSurfaceDistance(const Geometry3D::Geometr
         edges_.push_back(sampleEdge(*edge));
     }
 
+    auto compositeCornerIds = cornerIdsByComposite(topology);
+    auto& composites = topology.getCompositeSurfaceCollection();
     for (auto& surfaceId : topology.getAllSurfaceIds())
     {
         auto& topologySurface = topology.getSurface(surfaceId);
-        SampledSurface sampled{geometry.getSurface(surfaceId), topologySurface.getCornerIds(), {}, {}, {}};
+        SampledSurface sampled{geometry.getSurface(surfaceId),
+                               compositeCornerIds.at(composites.getCompositeId(surfaceId)),
+                               {},
+                               {},
+                               {}};
         for (auto& edgeId : topologySurface.getBoundaryEdgeIds())
         {
             auto found = edgeIndexOf.find(edgeId);
@@ -174,6 +181,22 @@ std::vector<SurfaceSample> sampleSurface(const Geometry3D::ISurface3D& surface, 
             samples.push_back({parameters, centre, cellRadius});
         }
     return samples;
+}
+
+/// The corners of every surface, pooled per composite: a surface counts as
+/// incident when any member of its composite contains the corner. A surface in
+/// no composite keeps its own corners.
+std::unordered_map<std::string, std::vector<std::string>> cornerIdsByComposite(const Topology3D::Topology3D& topology)
+{
+    auto& composites = topology.getCompositeSurfaceCollection();
+    std::unordered_map<std::string, std::vector<std::string>> cornerIds;
+    for (auto& surfaceId : topology.getAllSurfaceIds())
+    {
+        auto& pooled = cornerIds[composites.getCompositeId(surfaceId)];
+        for (auto& cornerId : topology.getSurface(surfaceId).getCornerIds())
+            if (std::ranges::find(pooled, cornerId) == pooled.end()) pooled.push_back(cornerId);
+    }
+    return cornerIds;
 }
 
 bool sharesCorner(const SampledSurface& surface, const std::vector<std::string>& cornerIds)

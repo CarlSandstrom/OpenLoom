@@ -12,4 +12,14 @@ Corner3D::Corner3D(const std::string& id,
 {
 }
 
+const std::set<std::string>& Corner3D::getConnectedEdgeIds() const
+{
+    return connectedEdgeIds_;
+}
+
+const std::set<std::string>& Corner3D::getConnectedSurfaceIds() const
+{
+    return connectedSurfaceIds_;
+}
+
 } // namespace Topology3D

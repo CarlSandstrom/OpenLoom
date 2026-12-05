@@ -124,6 +124,18 @@ Readers::StepReader3D reader(stepFilePath);
 Readers::TopoDS_ShapeConverter converter(reader.getShape());
 ```
 
+To mesh several faces as one surface — strips narrower than any protecting ball, such as the crescents two slightly misaligned cylinders leave — pass a composite topology to the mesher instead of `converter.getTopology()` (OPE-259). The internal edges and corners get no protection, and the output names the composite, not its members:
+
+```cpp
+#include "Topology/CompositeTopologyBuilder.h"
+
+auto topology = Topology3D::CompositeTopologyBuilder::build(
+    converter.getTopology(), {{"bore", {"face_1", "face_6", "face_12", "face_13"}}});
+RCDTMesher mesher(converter.getGeometryCollection(), topology, settings, qualitySettings);
+```
+
+The members must be connected through shared edges. The STEP examples take the same groups on the command line: `--composite bore=face_1,face_6,face_12,face_13`, repeatable.
+
 ---
 
 ## Discretization Settings
@@ -206,4 +218,5 @@ paraview <Name>.vtu
 | `SharpCreaseBracket` | Bent bracket | Edges + mesh | 20° crease |
 | `ThinFinSurfaceMesh` | 100×10×0.5 box | Edges + mesh | Thin plate; slow (OPE-213) |
 | `HexNutChamferedSurfaceMesh` | Hex nut, chamfered bore | Edges + mesh | Many coplanar boundary points (OPE-173) |
-| `MeshStepFile3DSurface` | Any STEP file (argv[1]) | Mesh only | Generic tool, not tied to one part (OPE-177) |
+| `SteppedCylinderSurfaceMesh` | Two coaxial cylinders, r 10 and 10.2 | Mesh, plain and composite | Step below the ball floor with r2 = 10.02; the composite clears it (OPE-259) |
+| `MeshStepFile3DSurface` | Any STEP file (argv[1]) | Mesh only | Generic tool, not tied to one part (OPE-177); `--composite id=face_a,face_b` (OPE-259) |

@@ -6,6 +6,7 @@
 #include "Meshing/Core/3D/RCDT/RestrictedFaceTypes.h"
 #include "Meshing/Data/3D/MeshData3D.h"
 #include "Meshing/Data/3D/MeshMutator3D.h"
+#include "Topology/CompositeSurfaceCollection.h"
 
 #include <gtest/gtest.h>
 
@@ -51,7 +52,7 @@ TEST(RestrictedFaceAuditTest, FindNonManifoldEdges_SingleFace_AllThreeEdgesAreMi
     const SquareSetup setup;
     const RestrictedFaceMap faces{{FaceKey(setup.n0, setup.n1, setup.n2), SURFACE_ID}};
 
-    const auto defects = RestrictedFaceAudit::findNonManifoldEdges(faces, {}, setup.meshData);
+    const auto defects = RestrictedFaceAudit::findNonManifoldEdges(faces, {}, {}, setup.meshData);
 
     ASSERT_EQ(defects.size(), 3u);
     for (const auto& defect : defects)
@@ -69,9 +70,31 @@ TEST(RestrictedFaceAuditTest, FindNonManifoldEdges_SharedEdgeNotReported_OpenBou
     const RestrictedFaceMap faces{{FaceKey(setup.n0, setup.n1, setup.n2), SURFACE_ID},
                                   {FaceKey(setup.n0, setup.n2, setup.n3), SURFACE_ID}};
 
-    const auto defects = RestrictedFaceAudit::findNonManifoldEdges(faces, {}, setup.meshData);
+    const auto defects = RestrictedFaceAudit::findNonManifoldEdges(faces, {}, {}, setup.meshData);
 
     ASSERT_EQ(defects.size(), 4u);
     for (const auto& defect : defects)
         EXPECT_FALSE(defect.edge == EdgeKey(setup.n0, setup.n2));
+}
+
+// The square split along its diagonal, one triangle restricted to each member
+// of a composite: the diagonal is one surface's interior, not a mismatch, and
+// the open edges are reported by the composite's id (OPE-259).
+TEST(RestrictedFaceAuditTest, FindNonManifoldEdges_CompositeMembersCountAsOneSurface)
+{
+    const SquareSetup setup;
+    const RestrictedFaceMap faces{{FaceKey(setup.n0, setup.n1, setup.n2), "face_1"},
+                                  {FaceKey(setup.n0, setup.n2, setup.n3), "face_6"}};
+    Topology3D::CompositeSurfaceCollection composites;
+    composites.add("bore", {"face_1", "face_6"});
+
+    const auto defects = RestrictedFaceAudit::findNonManifoldEdges(faces, {}, composites, setup.meshData);
+
+    ASSERT_EQ(defects.size(), 4u);
+    for (const auto& defect : defects)
+    {
+        EXPECT_FALSE(defect.edge == EdgeKey(setup.n0, setup.n2));
+        EXPECT_EQ(defect.surfaceId, "bore");
+        EXPECT_EQ(defect.defect, RestrictedEdgeDefect::MissingFace);
+    }
 }

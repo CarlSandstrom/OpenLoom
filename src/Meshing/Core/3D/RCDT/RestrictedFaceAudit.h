@@ -6,6 +6,7 @@
 
 namespace Topology3D
 {
+class CompositeSurfaceCollection;
 class Topology3D;
 } // namespace Topology3D
 
@@ -34,7 +35,8 @@ namespace RestrictedFaceAudit
 {
 
 /// Every CAD curve against the surfaces it bounds, read from the topology: the
-/// lookup findNonManifoldEdges() reads its expected counts from.
+/// lookup findNonManifoldEdges() reads its expected counts from. A surface in a
+/// composite is listed by the composite's id.
 EdgeToAdjacentSurfacesMap buildEdgeToAdjacentSurfaces(const Topology3D::Topology3D& topology);
 
 /// Every edge whose incident restricted faces do not match what the CAD
@@ -70,9 +72,13 @@ EdgeToAdjacentSurfacesMap buildEdgeToAdjacentSurfaces(const Topology3D::Topology
 /// holes, duplicates and (in future) junctions into one number, so it cannot
 /// serve as a quality gate, and any repair of the "keep the best 2, drop the
 /// rest" shape built on it would silently destroy triple lines. See OPE-184.
+///
+/// Surfaces are compared by composite id: faces on two members of one
+/// composite count as one surface, and a reported surfaceId is a composite id.
 std::vector<NonManifoldRestrictedEdge> findNonManifoldEdges(
     const RestrictedFaceMap& restrictedFaces,
     const EdgeToAdjacentSurfacesMap& edgeToAdjacentSurfaces,
+    const Topology3D::CompositeSurfaceCollection& composites,
     const MeshData3D& meshData);
 
 } // namespace RestrictedFaceAudit

@@ -47,11 +47,14 @@ set(TEST_SOURCES
     Meshing/Core/test_SurfaceDelaunayRefiner.cpp
     Meshing/Core/test_ProtectingBallPlacer.cpp
     Meshing/Core/SaddleShape.cpp
+    Meshing/Core/OffsetCylindersShape.cpp
+    Meshing/Core/test_RCDTMesherOffsetCylinders.cpp
     Meshing/Core/test_RCDTMesher.cpp
     Meshing/Core/test_RCDTMesherBox.cpp
     Meshing/Core/test_VolumeMesher3DBoxWithHole.cpp
     Meshing/Core/test_SliverExuder.cpp
     Meshing/Core/test_SurfaceMesh3D.cpp
+    Meshing/Core/test_SurfaceMeshSmoother.cpp
     Meshing/Core/test_UnreferencedNodeRemover.cpp
     Meshing/Core/test_MeshSnapshotWriter.cpp
     Meshing/Core/test_CurveSegmentManager.cpp
@@ -65,6 +68,7 @@ set(TEST_SOURCES
     # Topology tests
     Topology/test_Edge.cpp
     Topology/test_Surface.cpp
+    Topology/test_CompositeTopologyBuilder.cpp
     
     # Integration tests
     Integration/test_MeshWorkflow.cpp
@@ -110,7 +114,7 @@ include(GoogleTest)
 # loop can skip them (ctest -j$(nproc) -LE slow) and run them before a commit.
 set(SLOW_TEST_FILTER
     "RCDTMesherTorusTest.*:RCDTMesherSphereTest.*:RCDTMesherCylinderTest.*"
-    ":VolumeMesher3DBoxWithHoleTest.*:RCDTMesherVolumeWithHoleInBoundaryTest.*:SizingFieldBuilder3DTest.*:SliverExuderTest.*"
+    ":VolumeMesher3DBoxWithHoleTest.*:RCDTMesherOffsetCylindersTest.*:RCDTMesherVolumeWithHoleInBoundaryTest.*:SizingFieldBuilder3DTest.*:SliverExuderTest.*"
     ":ShewchukRefiner2D.*CurvedConstraintSplitProducesValidMesh"
     ":ShewchukRefiner2D.SquareWithInternalCirclesTerminates")
 string(JOIN "" SLOW_TEST_FILTER ${SLOW_TEST_FILTER})
