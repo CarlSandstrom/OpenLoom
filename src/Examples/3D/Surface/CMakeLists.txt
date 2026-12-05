@@ -10,6 +10,7 @@ set(EXAMPLE_SOURCES_3D_SURFACE
     HexNutSurfaceMesh.cc
     HexNutChamferedSurfaceMesh.cc
     ThinCapBoxSurface.cc
+    SteppedCylinderSurfaceMesh.cc
     MeshStepFile3DSurface.cc
 )
 
