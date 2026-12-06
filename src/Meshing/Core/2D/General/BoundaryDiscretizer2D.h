@@ -20,7 +20,7 @@ class MeshingContext2D;
  * MeshingContext2D context(geometry, topology);
  * BoundaryDiscretizer2D discretizer(context, settings);
  * auto discretization = discretizer.discretize();
- * ConstrainedDelaunay2D mesher(context, discretization);
+ * ConstrainedDelaunay2D::triangulate(context, discretization);
  * @endcode
  */
 class BoundaryDiscretizer2D

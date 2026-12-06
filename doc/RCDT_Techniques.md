@@ -88,7 +88,9 @@ restriction test needs is always defined. It is removed at the end, by
 ### Boundary discretization
 `Core/3D/General/BoundaryDiscretizer3D`
 
-Samples corners and curves; surface interiors are populated by refinement. The
+Samples corners and curves, plus a sparse (n−1)² grid of interior points per
+face (`numberOfSamplesPerSurfaceDirection`, default 2: one point); refinement
+populates the rest of each surface. The
 default criterion is a tangent-angle bound, which is scale-free: it bounds how
 far a segment may *turn*, never how long it may be. On the saddle's parabolic
 top arc that permits chords of 3.79 next to chords of 0.20 on one curve. This
@@ -311,8 +313,9 @@ level always comes first.
 ### Facet refinement
 `Core/3D/RCDT/SurfaceDelaunayRefiner`, `Core/3D/RCDT/SurfaceFacetCriteria`
 
-Every face is classified once after seeding; after each insertion, only the
-faces the insertion created or destroyed are reclassified. A restricted facet is
+Every face is classified once after seeding; after each insertion, the faces it
+destroyed are forgotten and the faces of the cavity boundary and of the new
+tetrahedra around the inserted vertex are reclassified. A restricted facet is
 **bad** by CGAL's criteria, in CGAL's order:
 
 0. **shape** — sin² of its smallest angle below sin²(`minAngleDegrees`);
@@ -358,8 +361,13 @@ guarantees termination above 2.0) is refined at its orthocentre, worst first.
   refines that facet instead. Every restricted facet an insertion would destroy
   is encroached, so the surface is never broken from below.
 
-No sliver perturbation or exudation: flat "cap" tetrahedra with all four
-vertices on the boundary can remain.
+Slivers left by refinement are then exuded (`Core/3D/RCDT/SliverExuder`, CGAL's
+`Slivers_exuder`): worst first, a vertex weight is raised until the sliver leaves
+the regular triangulation, keeping the weight that makes the worst tetrahedron
+around the vertex best. Only unweighted vertices are pumped, positions never
+move, and a change is undone unless every face it touches keeps its
+restriction, so the boundary mesh is unchanged. There is no sliver perturbation
+(it moves vertices, which needs vertex removal).
 
 ---
 
@@ -409,10 +417,19 @@ model.
 
 A sweep proposes every move at once, so two moves each harmless alone can invert
 a tetrahedron they share. Each tetrahedron is judged with **all four** of its
-nodes at their proposed positions, and one that would invert has all of its
-nodes put back. A node put back never moves again in that call, so the process
+nodes at their proposed positions, and one that would invert — or whose
+smallest dihedral angle would fall below the sliver bound and below what it was,
+so smoothing cannot undo exudation — has all of its nodes put back. A node put back never moves again in that call, so the process
 terminates and a fully-reverted tetrahedron has exactly its original
 orientation. Only relevant when the surface bounds a volume mesh.
+
+### Node compaction
+`Core/3D/General/UnreferencedNodeRemover`
+
+The output keeps the working triangulation's node ids, including slots of
+removed bounding vertices and vertices no output cell uses. After smoothing, the
+nodes nothing references are dropped and the rest renumbered densely, keeping
+their order; the boundary defect report is translated to the new numbering.
 
 ---
 

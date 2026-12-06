@@ -68,7 +68,7 @@ paths:
 - Destructors: use `= default` for simple classes, `virtual ~Class() = default` for base classes
 
 ## Headers & Includes
-- Include paths relative to `src/` (e.g., `#include "Meshing/Data/MeshData2D.h"`)
+- Include paths relative to `src/` (e.g., `#include "Meshing/Data/2D/MeshData2D.h"`)
 - Favor forward declarations in headers
 - Include concrete headers in `.cpp` files only
 - **Include order**: Own header first (for .cpp), then all others alphabetically

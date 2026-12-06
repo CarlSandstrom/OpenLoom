@@ -33,7 +33,9 @@ src/Meshing/Core/
 │   │   ├── BoundaryDiscretizer3D.{h,cpp}
 │   │   ├── RegularConflictRegion.{h,cpp}
 │   │   ├── SurfaceTessellation.{h,cpp}, TriangleSoupIndex.{h,cpp}, SurfaceProjector.{h,cpp}
-│   │   ├── SurfaceMeshSmoother.{h,cpp}, TetrahedronInversionGuard.{h,cpp}
+│   │   ├── SurfaceMeshSmoother.{h,cpp}, TetrahedronInversionGuard.{h,cpp}, UnreferencedNodeRemover.{h,cpp}
+│   │   ├── ExactArithmetic3D, OrientationDeterminant3D, RobustPredicates3D, RegularPredicates3D, OrthocenterCache
+│   │   ├── NonIncidentSurfaceDistance, LocalFeatureSize3D, SizingField3D, SizingFieldBuilder3D
 │   │   └── MeshSnapshotWriter.{h,cpp}
 │   ├── Surface/                         # Top-level surface mesher
 │   │   └── SurfaceMesher3D.{h,cpp}
@@ -48,7 +50,9 @@ src/Meshing/Core/
 │       ├── TetrahedronDelaunayRefiner.{h,cpp} # tetrahedron refinement (volume)
 │       ├── WeightedDualRestriction.{h,cpp}   # the restriction test
 │       ├── SurfaceFacetCriteria.{h,cpp}, ProtectionExemption.{h,cpp}
-│       ├── AmbientTetrahedronClassifier/Remover, RCDTMeshExtractor, RestrictedFaceAudit
+│       ├── SliverExuder.{h,cpp}                # sliver exudation (volume)
+│       ├── AmbientTetrahedronClassifier/Remover, RCDTMeshExtractor, RestrictedFaceTypes.h
+│       ├── RestrictedFaceAudit, BoundaryDefectReporter, SnapshotGridBuilder
 │       └── CurveSegmentBuilder.{h,cpp}, MinimumEdgeLengthEstimator.{h,cpp}
 └── ConstraintStructures.h
 ```
@@ -60,8 +64,8 @@ src/Meshing/Core/
 - **MeshingContext3D** (`3D/General/`): Manages 3D geometry, topology, mesh data, and connectivity; `RCDTMesher` owns one per call
 
 ### 2D Algorithms
-- **ConstrainedDelaunay2D**: Full 2D constrained Delaunay with dual-mode operation (context-based or standalone)
-- **Delaunay2D**: Simple unconstrained 2D Delaunay triangulation
+- **ConstrainedDelaunay2D**: 2D constrained Delaunay into a `MeshingContext2D`, from a `BoundaryDiscretizer2D` result (static `triangulate`)
+- **Delaunay2D**: Simple unconstrained 2D Delaunay triangulation of raw points (static `triangulate`)
 - **MeshOperations2D**: High-level operations (Bowyer-Watson insertion, cavity finding, edge enforcement)
 - **MeshQueries2D**: Spatial queries on 2D meshes
 - **ElementGeometry2D**: Geometric computations (circumcircles, orientations)
@@ -80,15 +84,15 @@ src/Meshing/Core/
 - **BoundaryDiscretizer3D**: Samples boundary geometry into discrete points
 
 ### 3D Surface
-- **SurfaceMesher3D**: Top-level, pluggable surface-mesh entry point (no strategy enum — only `RCDTMesher` implements `ISurfaceMesher3D` today); returns a `SurfaceMesh3D`. The per-face UV-space surface mesher that preceded RCDT was deleted in OPE-192
+- **SurfaceMesher3D**: Top-level, pluggable surface-mesh entry point (no strategy enum — only `RCDTMesher` implements `ISurfaceMesher3D` today); returns a `SurfaceMesh3D`. The per-face UV-space surface mesher that preceded RCDT was deleted in OPE-192. `mesh()` runs it; `getMesh()` returns the `SurfaceMesh3D`
 
 ### 3D Volume
-- **Delaunay3D**: Unconstrained 3D Delaunay tetrahedralization; used by `RCDTMesher` to build its initial ambient tetrahedralization
-- **VolumeMesher3D**: Top-level, pluggable volume-mesh entry point (mirrors `SurfaceMesher3D`; only `RCDTMesher` implements `IVolumeMesher3D` today); returns a `VolumeMesh3D`
+- **Delaunay3D**: Weighted (regular) Bowyer-Watson tetrahedralization of the seed points inside a bounding tetrahedron; used by `RCDTMesher` to build its initial ambient tetrahedralization
+- **VolumeMesher3D**: Top-level, pluggable volume-mesh entry point (mirrors `SurfaceMesher3D`; only `RCDTMesher` implements `IVolumeMesher3D` today); `mesh()` runs it, `getMesh()` returns the `VolumeMesh3D`
 
 ### RCDT (ambient-space mesher)
 CGAL Mesh_3's design (OPE-186); `doc/RCDT_Techniques.md` explains each piece.
-- **RCDTMesher**: Implements both `ISurfaceMesher3D` and `IVolumeMesher3D` on one pipeline: seed → refine → check (volume) → remove ambient tetrahedra → extract → smooth. `meshSurface()` and `meshVolume()` differ in whether tetrahedra are refined and in the extraction step
+- **RCDTMesher**: Implements both `ISurfaceMesher3D` and `IVolumeMesher3D` on one pipeline: seed → refine → exude slivers (volume) → audit boundary (a volume refuses holes) → remove ambient tetrahedra → extract → smooth → compact nodes. `meshSurface()` and `meshVolume()` differ in whether tetrahedra are refined and in the extraction step
 - **ProtectingBallPlacer**: Places the weighted protecting balls on corners and curves (CGAL's `Protect_edges_sizing_field`), sized from the boundary discretization's spacing
 - **SurfaceDelaunayRefiner**: Facet refinement (CGAL's `Refine_facets_3`): restricted facets that fail `SurfaceFacetCriteria` are refined worst first at their surface Delaunay ball centre
 - **TetrahedronDelaunayRefiner**: Tetrahedron refinement for volumes (CGAL's `Refine_cells_3`), the level below the facet refiner: inside tetrahedra over the radius-edge bound are refined at their orthocentre, or the facet they encroach is refined instead
@@ -96,9 +100,11 @@ CGAL Mesh_3's design (OPE-186); `doc/RCDT_Techniques.md` explains each piece.
 - **RestrictedFaceAudit**: Finds the edges whose restricted faces don't match the CAD topology; `meshVolume()` refuses a boundary with holes
 - **BoundaryDefectReporter**: Turns the audit's findings into the `BoundaryDefectReport3D` callers read through `getBoundaryDefects()`, in the output mesh's node numbering
 - **AmbientTetrahedronClassifier / Remover**: Flood fill from the bounding tetrahedron across non-restricted faces; used to label inside tetrahedra and to strip the outside
-- **RCDTMeshExtractor**, **SurfaceMeshSmoother**, **TetrahedronInversionGuard**: Output assembly and Laplacian smoothing that never inverts a tetrahedron
+- **RCDTMeshExtractor**, **SurfaceMeshSmoother**, **TetrahedronInversionGuard**: Output assembly and Laplacian smoothing that never inverts a tetrahedron or makes a sliver worse
+- **SliverExuder**: Raises vertex weights to flip slivers out of a volume mesh (CGAL's `Slivers_exuder`), undoing any change that alters restriction
+- **UnreferencedNodeRemover** (`3D/General/`): Drops output nodes nothing references and renumbers the rest
 - **CurveSegmentBuilder**: Records the protected point chains along each CAD curve in `CurveSegmentManager`
-- **SurfaceMesh3DQualitySettings** (`Meshing/Data/3D/`): Quality settings read by RCDT (minimum angle, chord deviation, smoothing, size floor, tetrahedron radius-edge bound, iteration cap)
+- **SurfaceMesh3DQualitySettings** (`Meshing/Data/3D/`): Quality settings read by RCDT (minimum angle, chord deviation, smoothing, size floor, tetrahedron radius-edge bound, sliver dihedral bound, iteration cap)
 
 ## Design Patterns
 
@@ -108,31 +114,27 @@ CGAL Mesh_3's design (OPE-186); `doc/RCDT_Techniques.md` explains each piece.
 ### Context Pattern
 Contexts (`MeshingContext2D`, `MeshingContext3D`) centralize access to geometry, topology, and mutable mesh data with clear ownership semantics.
 
-### Dual-Mode Design
-`ConstrainedDelaunay2D` supports both context-based (integrated with topology) and standalone (raw coordinates) operation.
-
 ## Typical Workflow
 
 ### 2D Mesh Generation
-1. Create `MeshingContext2D` (standalone or from surface)
-2. Instantiate `ConstrainedDelaunay2D` with context
-3. Call `generateConstrained()` to sample topology and build constraints
-4. Bowyer-Watson insertion via `MeshOperations2D`
-5. Constraint edge recovery
-6. Results stored in `MeshData2D`
+1. Create `MeshingContext2D` from a `GeometryCollection2D` and a `Topology2D`
+2. `BoundaryDiscretizer2D(context).discretize()` samples the constraint edges
+3. `ConstrainedDelaunay2D::triangulate(context, discretization)`: Bowyer-Watson insertion via `MeshOperations2D`, then constraint edge recovery
+4. Optionally refine with `ShewchukRefiner2D`
+5. Results stored in `MeshData2D` (`context.getMeshData()`)
 
 ### 3D Surface Mesh Generation (RCDT)
 1. Construct `SurfaceMesher3D` (or `RCDTMesher` directly) with geometry, topology, discretization settings, and quality settings
 2. Call `mesher.mesh()` (`RCDTMesher::meshSurface()` under the hood), which runs:
    - **seed**: discretize the boundary, place the protecting balls, build the weighted `Delaunay3D` tetrahedralization and the `CurveSegmentManager`
    - **refine**: `SurfaceDelaunayRefiner` until no restricted facet is bad
-   - **extract**: remove the ambient tetrahedra, assemble `SurfaceMesh3D` from the restricted facets, smooth
-3. Result is a `SurfaceMesh3D` ready for export via `VtkExporter::writeSurfaceMesh`
+   - **extract**: audit the boundary, remove the ambient tetrahedra, assemble `SurfaceMesh3D` from the restricted facets, smooth, compact nodes
+3. `mesher.getMesh()` returns the `SurfaceMesh3D`, ready for export via `VtkExporter::writeSurfaceMesh`
 
 ### 3D Volume Mesh Generation (RCDT)
 1. Construct `VolumeMesher3D` (or `RCDTMesher` directly) with geometry, topology, discretization settings, and quality settings
-2. Call `mesher.mesh()` (`RCDTMesher::meshVolume()` under the hood): the same pipeline, with `TetrahedronDelaunayRefiner` driving the facet refiner, a closed-boundary check before the ambient tetrahedra are removed, and smoothing that never inverts a tetrahedron
-3. Result is a `VolumeMesh3D` (tetrahedra + labeled boundary triangles, sharing one node array) ready for export via `VtkExporter::writeVolumeMesh`
+2. Call `mesher.mesh()` (`RCDTMesher::meshVolume()` under the hood): the same pipeline, with `TetrahedronDelaunayRefiner` driving the facet refiner, `SliverExuder` after refinement, a closed-boundary check before the ambient tetrahedra are removed, and smoothing that never inverts a tetrahedron or worsens a sliver
+3. `mesher.getMesh()` returns the `VolumeMesh3D` (tetrahedra + labeled boundary triangles, sharing one node array) ready for export via `VtkExporter::writeVolumeMesh`
 
 ## Access Patterns
 

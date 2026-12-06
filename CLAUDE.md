@@ -21,10 +21,10 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
 # Build everything
 cmake --build build -j$(nproc)
 
-# Run tests -- inner loop, 262 of 298 cases in ~10s
+# Run tests -- inner loop, 282 of 321 cases in ~15s
 ctest --test-dir build/tests -j$(nproc) -LE slow --output-on-failure
 
-# Run everything, including the full-model meshing tests (~60s)
+# Run everything, including the full-model meshing tests (~4 min; ProtectingBallPlacerTouchingCurvesTest.SettlesAtMinimumSize alone is ~3 min)
 ctest --test-dir build/tests -j$(nproc) --output-on-failure
 
 # Run specific test

@@ -45,9 +45,9 @@ bool valid = contains(...);
 ### Structured Results
 Validation needing error lists:
 ```cpp
-VerificationResult result = verify(mesh);
-if (!result.isValid()) {
-    for (const auto& error : result.errors()) { ... }
+MeshVerifier2D::VerificationResult result = MeshVerifier2D::verify(meshData);
+if (!result.isValid) {
+    for (const auto& error : result.errors) { ... }   // also result.warnings
 }
 ```
 
