@@ -17,11 +17,13 @@ Topology3D::Topology3D(const std::unordered_map<std::string, Surface3D>& surface
                        const std::unordered_map<std::string, Edge3D>& edges,
                        const std::unordered_map<std::string, Corner3D>& corners,
                        SeamCollection seams,
+                       CompositeSurfaceCollection composites,
                        const std::unordered_map<std::string, Volume3D>& volumes) :
     surfaces_(surfaces),
     edges_(edges),
     corners_(corners),
     seams_(std::move(seams)),
+    composites_(std::move(composites)),
     volumes_(volumes)
 {
 }
@@ -37,6 +39,13 @@ const Edge3D& Topology3D::getEdge(const std::string& id) const
 {
     auto it = edges_.find(id);
     if (it == edges_.end()) OPENLOOM_THROW_ENTITY_NOT_FOUND("Edge", id);
+    return it->second;
+}
+
+const Corner3D& Topology3D::getCorner(const std::string& id) const
+{
+    auto it = corners_.find(id);
+    if (it == corners_.end()) OPENLOOM_THROW_ENTITY_NOT_FOUND("Corner", id);
     return it->second;
 }
 
@@ -58,6 +67,11 @@ std::vector<std::string> Topology3D::getAllCornerIds() const
 const SeamCollection& Topology3D::getSeamCollection() const
 {
     return seams_;
+}
+
+const CompositeSurfaceCollection& Topology3D::getCompositeSurfaceCollection() const
+{
+    return composites_;
 }
 
 } // namespace Topology3D

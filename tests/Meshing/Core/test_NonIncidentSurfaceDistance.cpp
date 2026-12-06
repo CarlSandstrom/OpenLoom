@@ -2,11 +2,14 @@
 
 #include "Geometry/3D/Base/GeometryCollection3D.h"
 #include "Geometry/3D/Base/IEdge3D.h"
+#include "Geometry/3D/Base/ISurface3D.h"
 #include "Readers/OpenCascade/TopoDS_ShapeConverter.h"
+#include "Topology/CompositeTopologyBuilder.h"
 #include "Topology/SeamCollection.h"
 #include "Topology/Topology3D.h"
 
 #include <BRepAlgoAPI_Cut.hxx>
+#include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <TopoDS_Shape.hxx>
@@ -56,6 +59,31 @@ TopoDS_Shape thinCapBox()
     return BRepAlgoAPI_Cut(box, pocket).Shape();
 }
 
+/// [0,1]x[0,1]x[0,3] fused with [1,2]x[0,1]x[0,3]: the top at z = 3 is two
+/// coplanar faces, split at x = 1. The height keeps the bottom out of reach of
+/// the top edges.
+TopoDS_Shape fusedBoxPair()
+{
+    auto left = BRepPrimAPI_MakeBox(gp_Pnt(0.0, 0.0, 0.0), gp_Pnt(1.0, 1.0, 3.0)).Shape();
+    auto right = BRepPrimAPI_MakeBox(gp_Pnt(1.0, 0.0, 0.0), gp_Pnt(2.0, 1.0, 3.0)).Shape();
+    return BRepAlgoAPI_Fuse(left, right).Shape();
+}
+
+/// The two halves of the fused pair's top face, left half first.
+std::vector<std::string> topHalves(const Readers::TopoDS_ShapeConverter& converter)
+{
+    std::vector<std::string> halves(2);
+    for (auto& surfaceId : converter.getTopology().getAllSurfaceIds())
+    {
+        auto surface = converter.getGeometryCollection().getSurface(surfaceId);
+        auto bounds = surface->getParameterBounds();
+        auto centre = surface->getPoint(0.5 * (bounds.getUMin() + bounds.getUMax()),
+                                        0.5 * (bounds.getVMin() + bounds.getVMax()));
+        if (std::abs(centre.z() - 3.0) < 1e-9) halves[centre.x() < 1.0 ? 0 : 1] = surfaceId;
+    }
+    return halves;
+}
+
 } // namespace
 
 TEST(NonIncidentSurfaceDistanceTest, CeilingEdgeIsTheCapThicknessBelowTheTopFace)
@@ -103,4 +131,21 @@ TEST(NonIncidentSurfaceDistanceTest, CylinderTopCircleIsTheHeightAboveTheBottomD
     auto corners = cornersOfEdgeBetween(converter, Point3D(5.0, 0.0, 10.0), Point3D(5.0, 0.0, 10.0));
 
     EXPECT_NEAR(surfaceDistance.distance(Point3D(-5.0, 0.0, 10.0), corners), 10.0, RELATIVE_TOLERANCE * 10.0);
+}
+
+// With the top halves a composite, the right half counts as incident to the
+// left end's top edge through the left half: the nearest surface is then the
+// front or back right half, not the right top half (OPE-259).
+TEST(NonIncidentSurfaceDistanceTest, CompositeMembersShareTheirCorners)
+{
+    Readers::TopoDS_ShapeConverter converter(fusedBoxPair());
+    auto corners = cornersOfEdgeBetween(converter, Point3D(0.0, 0.0, 3.0), Point3D(0.0, 1.0, 3.0));
+    Point3D point(0.0, 0.5, 3.0);
+
+    NonIncidentSurfaceDistance withoutComposite(converter.getGeometryCollection(), converter.getTopology());
+    EXPECT_NEAR(withoutComposite.distance(point, corners), 1.0, RELATIVE_TOLERANCE);
+
+    auto topology = Topology3D::CompositeTopologyBuilder::build(converter.getTopology(), {{"top", topHalves(converter)}});
+    NonIncidentSurfaceDistance withComposite(converter.getGeometryCollection(), topology);
+    EXPECT_NEAR(withComposite.distance(point, corners), std::sqrt(1.25), RELATIVE_TOLERANCE);
 }

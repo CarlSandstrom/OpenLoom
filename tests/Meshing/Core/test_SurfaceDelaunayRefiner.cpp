@@ -175,6 +175,32 @@ TEST(SurfaceFacetCriteriaTest, SamePatchRuleFlagsOnlySurfaceInteriorVerticesOnDi
     EXPECT_FALSE(criteria.findBadness(FaceKey(onTop, alsoOnTop, onCurve), facet, meshData).has_value());
 }
 
+// Members of one composite surface are one patch: two surface-interior
+// vertices on different members do not trigger the rule (OPE-259).
+TEST(SurfaceFacetCriteriaTest, SamePatchRuleTreatsCompositeMembersAsOneSurface)
+{
+    MeshData3D meshData;
+    MeshMutator3D mutator(meshData);
+    const NodeId onFirstMember = mutator.addBoundaryNode(Point3D(0.0, 0.0, 1.0), {"face_1"});
+    const NodeId onSecondMember = mutator.addBoundaryNode(Point3D(1.0, 0.0, 0.0), {"face_6"});
+    const NodeId alsoOnSecondMember = mutator.addBoundaryNode(Point3D(1.0, 1.0, 0.0), {"face_6"});
+    const NodeId onOther = mutator.addBoundaryNode(Point3D(0.0, 1.0, 0.0), {"face_2"});
+
+    SurfaceMesh3DQualitySettings settings;
+    settings.minAngleDegrees = 0.0;
+    settings.chordDeviationTolerance = 0.0;
+    Topology3D::CompositeSurfaceCollection composites;
+    composites.add("bore", {"face_1", "face_6"});
+    const SurfaceFacetCriteria criteria(settings, {"face_1", "face_2", "face_6"}, composites);
+    const RestrictedFacet facet{"face_1", Point3D::Zero()};
+
+    EXPECT_FALSE(criteria.findBadness(FaceKey(onFirstMember, onSecondMember, alsoOnSecondMember), facet, meshData).has_value());
+
+    const auto straddling = criteria.findBadness(FaceKey(onFirstMember, onSecondMember, onOther), facet, meshData);
+    ASSERT_TRUE(straddling.has_value());
+    EXPECT_EQ(straddling->first, 2);
+}
+
 namespace
 {
 

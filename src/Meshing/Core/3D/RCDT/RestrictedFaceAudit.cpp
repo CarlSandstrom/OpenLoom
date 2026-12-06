@@ -2,6 +2,7 @@
 
 #include "Meshing/Data/3D/MeshData3D.h"
 #include "Meshing/Data/CurveSegmentManager.h"
+#include "Topology/CompositeSurfaceCollection.h"
 #include "Topology/Topology3D.h"
 
 #include <array>
@@ -63,14 +64,16 @@ std::optional<std::unordered_map<std::string, size_t>> expectedIncidentSurfaces(
 /// the CAD topology expects of it.
 RestrictedEdgeCoverageMap buildEdgeCoverage(const RestrictedFaceMap& restrictedFaces,
                                             const EdgeToAdjacentSurfacesMap& edgeToAdjacentSurfaces,
+                                            const Topology3D::CompositeSurfaceCollection& composites,
                                             const MeshData3D& meshData)
 {
     RestrictedEdgeCoverageMap coverage;
     for (const auto& [face, surfaceId] : restrictedFaces)
     {
+        auto& compositeId = composites.getCompositeId(surfaceId);
         for (const auto& edge : faceEdges(face))
         {
-            ++coverage[edge].actualBySurface[surfaceId];
+            ++coverage[edge].actualBySurface[compositeId];
         }
     }
 
@@ -100,19 +103,25 @@ namespace RestrictedFaceAudit
 
 EdgeToAdjacentSurfacesMap buildEdgeToAdjacentSurfaces(const Topology3D::Topology3D& topology)
 {
+    auto& composites = topology.getCompositeSurfaceCollection();
     EdgeToAdjacentSurfacesMap edgeToAdjacentSurfaces;
     for (const auto& edgeId : topology.getAllEdgeIds())
-        edgeToAdjacentSurfaces[edgeId] = topology.getEdge(edgeId).getAdjacentSurfaceIds();
+    {
+        auto& adjacentSurfaceIds = edgeToAdjacentSurfaces[edgeId];
+        for (const auto& surfaceId : topology.getEdge(edgeId).getAdjacentSurfaceIds())
+            adjacentSurfaceIds.push_back(composites.getCompositeId(surfaceId));
+    }
     return edgeToAdjacentSurfaces;
 }
 
 std::vector<NonManifoldRestrictedEdge> findNonManifoldEdges(
     const RestrictedFaceMap& restrictedFaces,
     const EdgeToAdjacentSurfacesMap& edgeToAdjacentSurfaces,
+    const Topology3D::CompositeSurfaceCollection& composites,
     const MeshData3D& meshData)
 {
     std::vector<NonManifoldRestrictedEdge> nonManifoldEdges;
-    for (const auto& [edge, entry] : buildEdgeCoverage(restrictedFaces, edgeToAdjacentSurfaces, meshData))
+    for (const auto& [edge, entry] : buildEdgeCoverage(restrictedFaces, edgeToAdjacentSurfaces, composites, meshData))
     {
         if (entry.expectedBySurface.empty())
         {

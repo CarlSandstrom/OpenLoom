@@ -6,6 +6,7 @@
 #include "Meshing/Core/3D/General/SurfaceProjector.h"
 #include "Meshing/Core/3D/General/TetrahedronInversionGuard.h"
 #include "Meshing/Data/3D/SurfaceMesh3D.h"
+#include "Topology/CompositeSurfaceCollection.h"
 
 #include <array>
 #include <string>
@@ -36,12 +37,27 @@ std::unordered_map<NodeId, std::unordered_set<NodeId>> buildAdjacency(const Surf
     return adjacency;
 }
 
-std::unordered_set<NodeId> collectFixedNodeIds(const SurfaceMesh3D& mesh)
+/// Nodes on a CAD curve, and nodes under two faces of one composite surface.
+std::unordered_set<NodeId> collectFixedNodeIds(const SurfaceMesh3D& mesh,
+                                               const Topology3D::CompositeSurfaceCollection& composites)
 {
     std::unordered_set<NodeId> fixed;
     for (const auto& [edgeId, nodeIds] : mesh.edgeNodeIds)
         for (auto nodeId : nodeIds)
             fixed.insert(nodeId);
+    if (composites.empty()) return fixed;
+
+    std::unordered_map<NodeId, std::unordered_map<std::string, std::string>> firstFaceByComposite;
+    for (const auto& [faceId, triangleIndices] : mesh.faceTriangleIds)
+    {
+        auto& compositeId = composites.getCompositeId(faceId);
+        for (auto triangleIndex : triangleIndices)
+            for (auto nodeId : mesh.triangles[triangleIndex])
+            {
+                auto [entry, inserted] = firstFaceByComposite[nodeId].emplace(compositeId, faceId);
+                if (!inserted && entry->second != faceId) fixed.insert(nodeId);
+            }
+    }
     return fixed;
 }
 
@@ -56,7 +72,7 @@ std::unordered_map<NodeId, std::string> buildNodeToFaceMap(const SurfaceMesh3D& 
 }
 
 /// What a sweep needs to know about the mesh that moving nodes does not
-/// change: who neighbors whom, which nodes are pinned to a CAD curve, and
+/// change: who neighbors whom, which nodes are pinned in place, and
 /// which CAD surface each node is re-projected onto. Built once, read by
 /// every sweep.
 struct SurfaceNeighborhood
@@ -66,9 +82,10 @@ struct SurfaceNeighborhood
     std::unordered_map<NodeId, std::string> nodeToFace;
 };
 
-SurfaceNeighborhood buildNeighborhood(const SurfaceMesh3D& mesh)
+SurfaceNeighborhood buildNeighborhood(const SurfaceMesh3D& mesh,
+                                      const Topology3D::CompositeSurfaceCollection& composites)
 {
-    return SurfaceNeighborhood{buildAdjacency(mesh), collectFixedNodeIds(mesh), buildNodeToFaceMap(mesh)};
+    return SurfaceNeighborhood{buildAdjacency(mesh), collectFixedNodeIds(mesh, composites), buildNodeToFaceMap(mesh)};
 }
 
 // One Laplacian sweep: every movable node goes to the centroid of its
@@ -114,6 +131,7 @@ std::vector<Point3D> proposeSmoothedPositions(const Geometry3D::GeometryCollecti
 } // namespace
 
 void SurfaceMeshSmoother::smooth(const Geometry3D::GeometryCollection3D& geometry,
+                                 const Topology3D::CompositeSurfaceCollection& composites,
                                  SurfaceMesh3D& mesh,
                                  std::size_t iterations,
                                  const std::vector<std::array<NodeId, 4>>& tetrahedra,
@@ -122,7 +140,7 @@ void SurfaceMeshSmoother::smooth(const Geometry3D::GeometryCollection3D& geometr
     if (mesh.nodes.empty() || iterations == 0)
         return;
 
-    auto neighborhood = buildNeighborhood(mesh);
+    auto neighborhood = buildNeighborhood(mesh, composites);
     TetrahedronInversionGuard inversionGuard(tetrahedra, sliverAngleDegrees);
 
     // Each iteration is a proposal the guard then vetoes moves out of: the

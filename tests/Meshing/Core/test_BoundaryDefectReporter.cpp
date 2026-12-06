@@ -6,6 +6,7 @@
 #include "Meshing/Core/3D/RCDT/RestrictedFaceAudit.h"
 #include "Meshing/Data/3D/MeshData3D.h"
 #include "Meshing/Data/3D/MeshMutator3D.h"
+#include "Topology/CompositeSurfaceCollection.h"
 
 #include <gtest/gtest.h>
 
@@ -44,7 +45,7 @@ struct OpenSquare
         n2 = mutator.addBoundaryNode(Point3D(1.0, 1.0, 0.0), {SURFACE_ID});
         n3 = mutator.addBoundaryNode(Point3D(0.0, 1.0, 0.0), {SURFACE_ID});
         RestrictedFaceMap faces{{FaceKey(n0, n1, n2), SURFACE_ID}, {FaceKey(n0, n2, n3), SURFACE_ID}};
-        defects = RestrictedFaceAudit::findNonManifoldEdges(faces, {}, meshData);
+        defects = RestrictedFaceAudit::findNonManifoldEdges(faces, {}, {}, meshData);
     }
 
     Point3D coordinatesOf(NodeId nodeId) const { return meshData.getNode(nodeId)->getCoordinates(); }

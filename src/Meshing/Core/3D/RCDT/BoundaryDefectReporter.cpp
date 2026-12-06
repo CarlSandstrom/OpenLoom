@@ -4,6 +4,7 @@
 #include "Common/Exceptions/MeshException.h"
 #include "Meshing/Core/3D/RCDT/RestrictedFaceAudit.h"
 #include "Meshing/Data/3D/MeshData3D.h"
+#include "Topology/Topology3D.h"
 
 #include <spdlog/spdlog.h>
 
@@ -26,8 +27,10 @@ std::vector<NonManifoldRestrictedEdge> BoundaryDefectReporter::audit(const Restr
                                                                      const Topology3D::Topology3D& topology,
                                                                      const MeshData3D& meshData)
 {
-    return RestrictedFaceAudit::findNonManifoldEdges(
-        restrictedFaces, RestrictedFaceAudit::buildEdgeToAdjacentSurfaces(topology), meshData);
+    return RestrictedFaceAudit::findNonManifoldEdges(restrictedFaces,
+                                                     RestrictedFaceAudit::buildEdgeToAdjacentSurfaces(topology),
+                                                     topology.getCompositeSurfaceCollection(),
+                                                     meshData);
 }
 
 BoundaryDefectReport3D BoundaryDefectReporter::toReport(const std::vector<NonManifoldRestrictedEdge>& defects,
