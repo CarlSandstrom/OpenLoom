@@ -26,7 +26,7 @@ The first failing criterion, then how badly it fails, orders the refinement queu
 
 1. Classify every face of the seeded tetrahedralization with `WeightedDualRestriction`; queue the restricted facets that fail a criterion.
 2. Take the worst facet and insert its surface Delaunay ball centre by Bowyer-Watson — unless no tetrahedron beside the facet conflicts with it, or it is hidden by or coincident with an existing vertex; then drop the facet.
-3. Reclassify only the faces the insertion created or destroyed.
+3. Forget the faces the insertion destroyed; reclassify the cavity boundary faces and the new faces around the inserted vertex.
 4. Repeat until the queue is empty or `maxRefinementIterations` insertions have been made.
 
 There is no size floor and no curve splitting: the protecting balls are fixed after seeding. For volumes, `TetrahedronDelaunayRefiner` runs below this level and bounds `tetrahedronCircumradiusToShortestEdgeRatio` (default 2.5); see `doc/RCDT_Techniques.md`.

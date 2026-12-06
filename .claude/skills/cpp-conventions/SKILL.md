@@ -9,11 +9,11 @@ description: OpenLoom C++ house style - naming (camelCase_ members, I-prefixed i
 - Headers: `.h` with `#pragma once`
 - Sources: `.cpp` or `.cc`
 - One class per file
-- Include paths relative to `src/` (e.g., `#include "Meshing/Data/MeshData2D.h"`)
+- Include paths relative to `src/` (e.g., `#include "Meshing/Data/2D/MeshData2D.h"`)
 
 ## Naming
 - Classes: `CamelCase` (e.g., `ConstrainedDelaunay2D`)
-- Interfaces: Prefix with `I` (e.g., `ICorner3D`, `IMesher`)
+- Interfaces: Prefix with `I` (e.g., `ICorner3D`, `ISurfaceMesher3D`)
 - Variables: `camelCase`
 - Members: `camelCase_` with trailing underscore
 - Constants: `ALL_CAPS`
