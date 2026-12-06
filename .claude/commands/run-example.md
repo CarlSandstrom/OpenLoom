@@ -4,29 +4,14 @@ description: Run a OpenLoom example
 
 Run a OpenLoom example executable.
 
-2D examples (in `build/src/Examples2D/`):
-- SimpleDelaunay2D
-- RectangleWithHole2D
-- RectangleWithCrack
-- SquareWithCircularHole
-- SquareWithCircleAndTwinEdges
-- SquareWithInternalCircles
-- MeshStepFile2D
+The examples are listed in the Examples section of `CLAUDE.md` (kept in sync with `src/Examples/` by `./scripts/check-docs.sh`). Each `.cc` under `src/Examples/` builds to the same path under `build/`:
 
-3D examples (in `build/src/Examples3D/`):
-- BoxWithHole
-- ConstrainedBoxExample
-- CreateBox
-- CylinderSurfaceMesh
-- ShewchukBox
-- ShewchukBoxWithHole
+- `build/src/Examples/2D/<name>`
+- `build/src/Examples/3D/Surface/<name>`
+- `build/src/Examples/3D/Volume/<name>`
 
-If $ARGUMENTS is provided, determine whether it is a 2D or 3D example and run it from the correct directory:
-```bash
-./build/src/Examples2D/$ARGUMENTS   # for 2D examples
-./build/src/Examples3D/$ARGUMENTS   # for 3D examples
-```
+If $ARGUMENTS is provided, find the executable (`find build/src/Examples -type f -executable -name "<name>"`) and run it. The STEP examples (`MeshStepFile2D`, `MeshStepFile3DSurface`, `MeshStepFile3DVolume`) take `<step-file> [--composite <id>=<face>,...]...`; real parts live in `src/Examples/3D/STEP/`.
 
 If no argument provided, list available examples and ask which one to run.
 
-After running, mention that output can be viewed with: `paraview output.vtu`
+After running, mention that output can be viewed with: `paraview <output>.vtu`

@@ -18,11 +18,24 @@ paths:
 - No `using namespace` directives in headers (allowed in `.cpp` files)
 - File-local `struct` types used purely as data containers are allowed in a `.cpp` file alongside the class
 
-## Single Responsibility
-- **One class, one job**: each class is responsible for exactly one thing
-- Helper logic that is not the core responsibility of the class belongs in a separate, dedicated class — never as private methods or lambdas buried inside the primary class
-- If splitting seems inconvenient, raise it with the user for discussion rather than bundling everything into one class
-- Data classes (plain structs or simple value types) are the exception: they may live alongside other classes in the same file if they are scoped to that file and have no behavior of their own
+## Separation of Concerns
+- **One class, one job**: each class is responsible for exactly one thing, and its name says what that is
+- Logic that is a job of its own (a geometric test, a search structure, a report) belongs in its own class or free function, not inside the class that happens to need it
+- **Practical exceptions**, which do not need a separate class:
+  - a lambda used once inside the function that defines it, such as a sort comparator or a predicate
+  - a short private method that needs most of the class's members, where passing them out would only add parameters
+  - a file-local `static` free function in the `.cpp` (see Functions & Methods below)
+  - data classes (plain structs or simple value types) scoped to one file, with no behaviour of their own
+- If a split still seems wrong for a case these do not cover, raise it with the user rather than bundling everything into one class
+
+## Economy
+Write the least code that does the job well. More code is acceptable only when the job needs it.
+- **Nothing for later**: no option, parameter, overload, template or interface without a caller today. Add it when the second user arrives
+- **No checks for impossible states**: validate at the boundary (input from a file, a caller-supplied argument) and trust internal invariants. A state that would be a bug gets an `OPENLOOM_THROW_*` where it is cheap to detect, not a silent fallback
+- **No forwarding layers**: a class or function that only passes a call through to another adds a name without adding meaning. Call the target directly
+- **Reuse before writing**: before adding a helper, look for one in `Common/`, the `General/` folders, Eigen or the standard library. Never keep two functions that do the same thing
+- **Delete what the change made obsolete**: a change that replaces code removes the old code, its tests and its includes in the same step
+- **Plain over clever**: choose the version a reader understands first time over the shorter or more general one
 
 ## Naming Conventions
 - **Classes**: `CamelCase` (e.g., `ConstrainedDelaunay2D`, `MeshData3D`)
@@ -46,7 +59,7 @@ paths:
 - **Optional arguments**: use `std::optional<T>` (passed as `const std::optional<T>&`, default `std::nullopt`), not a nullable `const T*`.
 - **Single-statement `if`**: `if (!corner) continue;` on one line. Use Allman braces once the body is more than one line (or the statement wraps).
 - **Length**: a function body should fit on one screen. Past ~60 lines it needs either a split or a comment stating why it must stay whole (a single algorithm whose steps cannot be named independently). For calibration, the median function in `src/` is 8 lines and 90% are under 50, so 60 is already generous.
-- **How to split**: extract the step into a file-local `static` free function in the `.cpp`, or into a dedicated class if it carries state. Do **not** add a private method to the primary class just to shorten another one — that grows the class's declared job (see Single Responsibility above).
+- **How to split**: extract the step into a file-local `static` free function in the `.cpp`, or into a dedicated class if it carries state. Do **not** add a private method to the primary class just to shorten another one — that grows the class's declared job (see Separation of Concerns above).
 - **Parameters**: more than 5 suggests a missing parameter struct. If several are passed together through a chain of calls, they are one concept.
 - **Nesting**: more than 3 levels inside a loop body is a split signal. Prefer early `continue`/`return` over an `else` arm.
 - **One level of abstraction**: a function should not mix orchestration with arithmetic. If it both decides what to do and computes how, the computation is the part to extract.
@@ -68,7 +81,7 @@ paths:
 - Destructors: use `= default` for simple classes, `virtual ~Class() = default` for base classes
 
 ## Headers & Includes
-- Include paths relative to `src/` (e.g., `#include "Meshing/Data/MeshData2D.h"`)
+- Include paths relative to `src/` (e.g., `#include "Meshing/Data/2D/MeshData2D.h"`)
 - Favor forward declarations in headers
 - Include concrete headers in `.cpp` files only
 - **Include order**: Own header first (for .cpp), then all others alphabetically

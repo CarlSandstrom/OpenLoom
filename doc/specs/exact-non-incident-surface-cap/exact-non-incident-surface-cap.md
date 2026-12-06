@@ -98,5 +98,5 @@ Replace the sampled local-feature-size cap in `ProtectingBallPlacer` (OPE-204) w
 2. Add `NonIncidentSurfaceDistance` with the tests of 6.2. No caller yet. Check: 6.2 green, fast tests green, `refactor-check.sh` unchanged, `check-layers.sh` passes.
 3. Swap the placer to the new class at divisor 2.0 with the floor, the warning and the count (5.6, 5.7). Check: 6.3 and 6.4. If either thin-wall count is not 0, stop and report the count, the model and the smallest divisor that reaches 0 (decision 1a). Then 6.6 and 6.7; report before any `--accept`.
 4. Remove `includeCurvature` from `SizingFieldSettings3D`, the builder and its test. Check: 6.5, fast tests green, `refactor-check.sh` unchanged against step 3.
-5. Docs: the `ProtectingBallPlacer.h` class comment, `doc/RCDT_Current.md` line 69, the "Feature-size cap" entry in `doc/RCDT_Techniques.md`; mark OPE-205 done in `doc/specs/thin-feature-ball-cap.md` only if you want it touched. Check: 6.8.
+5. Docs: the `ProtectingBallPlacer.h` class comment, `doc/RCDT_Current.md` line 69, the "Feature-size cap" entry in `doc/RCDT_Techniques.md`; mark OPE-205 done in `doc/specs/thin-feature-ball-cap/thin-feature-ball-cap.md` only if you want it touched. Check: 6.8.
 6. Final: 6.9 and `TIER=full ./scripts/refactor-check.sh`.

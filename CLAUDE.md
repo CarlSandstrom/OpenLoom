@@ -10,6 +10,10 @@ If you think creating a branch is a good idea, ask first.
 
 The rule for branches are: One ticket -> one branch -> review -> merge/create PR
 
+The review step is `/review-code` (coding standards, separation of concerns and economy, readability, run by a reviewer that sees only the code) together with the built-in `/code-review` for correctness bugs.
+
+Tickets live in Plane (project OpenLoom, identifier OPE). When we start work on a ticket, move it to "In Progress" in Plane. If the Plane tools are not available, say so instead of skipping the step.
+
 Do not be too verbose when communicating. Keep it brief but do not leave out important information.
 
 ## Build & Run
@@ -21,10 +25,10 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
 # Build everything
 cmake --build build -j$(nproc)
 
-# Run tests -- inner loop, 262 of 298 cases in ~10s
+# Run tests -- inner loop, 282 of 321 cases in ~15s
 ctest --test-dir build/tests -j$(nproc) -LE slow --output-on-failure
 
-# Run everything, including the full-model meshing tests (~60s)
+# Run everything, including the full-model meshing tests (~4 min; ProtectingBallPlacerTouchingCurvesTest.SettlesAtMinimumSize alone is ~3 min)
 ctest --test-dir build/tests -j$(nproc) --output-on-failure
 
 # Run specific test
@@ -50,25 +54,44 @@ TIER=full ./scripts/refactor-check.sh    # adds the slow models, ~90s
 
 ## Examples
 
+One executable per `.cc` file under `src/Examples/`, built to the same path under `build/`. `./scripts/check-docs.sh` asserts this list matches the sources.
+
 2D executables in `build/src/Examples/2D/`:
-- `SimpleDelaunay2D` - Basic 2D Delaunay triangulation
-- `RectangleWithHole2D` - 2D mesh with hole constraints
-- `RectangleWithCrack` - 2D mesh with crack constraints
-- `SquareWithCircularHole` - 2D square with circular hole
-- `SquareWithCircleAndTwinEdges`
-- `SquareWithInternalCircles`
-- `MeshStepFile2D`
+- `SimpleDelaunay2D` - Unconstrained Delaunay of points on a circle
+- `RectangleWithHole2D` - Rectangle with a rectangular hole
+- `RectangleWithCrack` - Rectangle with a crack
+- `NearCoincidentConstraintEdges` - Crack whose two walls nearly coincide
+- `SquareWithCircularHole` - Square with circular holes
+- `SquareWithInternalCircles` - Circles as internal constraints, not holes
+- `SquareWithCircleAndTwinEdges` - Circular hole near a twinned edge pair
+- `FullyPeriodicSquare` - All four edges twinned in two pairs
+- `ManyCirclesInSquare` - Stress: 25 circular holes
+- `NestedConcentricRings` - Stress: four concentric internal circles
+- `SpiralChannel` - Stress: three-turn rectangular spiral
+- `StarPolygon` - Stress: tip angles under 10°
+- `ThinSliverDomain` - Stress: 100:1 rectangle with a thin hole
+- `MeshStepFile2D` - Mesh a 2D STEP sketch
 
 3D surface executables in `build/src/Examples/3D/Surface/`:
-- `CylinderSurfaceMesh`
-- `HexNutSurfaceMesh`
-- `BoxWithHoleSurface`
-- `SaddleSurfaceMesh`
-- `TorusSurfaceMesh`
+- `CylinderSurfaceMesh` - Cylinder with a seam edge
+- `BoxWithHoleSurface` - Box with a cylindrical hole
+- `TorusSurfaceMesh` - Closed genus-1 surface, no boundary edges
+- `SaddleSurfaceMesh` - Stress: hyperbolic paraboloid
+- `HexNutSurfaceMesh` - Stress: M8 hex nut
+- `HexNutChamferedSurfaceMesh` - Chamfered hex nut (OPE-173 reproduction)
+- `SharpCreaseBracket` - Stress: acute dihedral crease
+- `ThinFinSurfaceMesh` - Stress: 100×10×0.5 fin
+- `ThinCapBoxSurface` - A curve closer to another surface than its protecting balls are wide
+- `SteppedCylinderSurfaceMesh` - Two near-equal cylinders, plain and as a composite surface
+- `MeshStepFile3DSurface` - Mesh any 3D STEP file
 
 3D volume executables in `build/src/Examples/3D/Volume/`:
-- `BoxWithHole` - 3D volume mesh with a cylindrical hole
-- `CreateBox` - Basic 3D volume mesh
+- `CreateBox` - Plain box
+- `BoxWithHole` - Box with a cylindrical hole
+- `ThinCapBoxVolume` - Volume counterpart of `ThinCapBoxSurface`
+- `MeshStepFile3DVolume` - Mesh any 3D STEP file
+
+The STEP examples take `<step-file> [--composite <id>=<face>,<face>,...]...`; each `--composite` names a group of CAD faces meshed as one surface (`CompositeTopologyBuilder`). Real parts live in `src/Examples/3D/STEP/`.
 
 View output with ParaView: `paraview output.vtu`
 
@@ -82,25 +105,25 @@ Class names and module paths in this table are written in backticks, and `./scri
 | `Common/` | live | Types, the typed IDs `NodeId`, `ElementId` and `SegmentId` (`Identifier`), `BoundingBox2D`, exceptions |
 | `Geometry/2D/` | live | 2D geometric entities (`ICorner2D`, `IEdge2D`) — Base and OpenCascade implementations |
 | `Geometry/3D/` | live | 3D geometric entities (`ICorner3D`, `IEdge3D`, `ISurface3D`) — Base and OpenCascade implementations |
-| `Topology/` | live | 3D topological relationships (`Corner3D`, `Edge3D`, `Surface3D`, `Topology3D`). `CompositeTopologyBuilder` derives a topology in which caller-named groups of faces act as one surface: the edges and corners inside a group are dropped, and `CompositeSurfaceCollection` maps each member face to its composite id (OPE-259). The CAD geometry is never changed |
+| `Topology/` | live | 3D topological relationships (`Corner3D`, `Edge3D`, `Surface3D`, `Topology3D`, `Volume3D`). `SeamCollection` records which edges are seam twins of a periodic surface. `CompositeTopologyBuilder` derives a topology in which caller-named groups of faces act as one surface: the edges and corners inside a group are dropped, and `CompositeSurfaceCollection` maps each member face to its composite id (OPE-259). The CAD geometry is never changed |
 | `Topology2D/` | live | 2D topological relationships |
 | `Meshing/Core/2D/` | live | 2D Delaunay and refinement: `Delaunay2D`, `ConstrainedDelaunay2D`, `ShewchukRefiner2D` with its `ShewchukQualityController2D` |
 | `Meshing/Core/2D/General/` | live | Shared 2D layer: `MeshingContext2D`, `MeshOperations2D`, `MeshQueries2D`, `BoundaryDiscretizer2D`, `ConstraintChecker2D`, `MeshVerifier2D`, `NodeGrid2D` (nodes binned for box queries, behind the encroachment search), and the geometry and quality utilities `GeometryUtilities2D`, `ElementGeometry2D`, `ElementQuality2D` |
 | `Meshing/Core/2D/Periodic/` | live | Periodic 2D meshing, kept for future periodic mesh generation: `TwinManager2D`, `BoundarySplitSynchronizer2D`, `PeriodicMeshData2D`, `PeriodicOffsetTable2D`, `PeriodicDomain2D` |
-| `Meshing/Core/3D/General/` | live | Shared 3D infrastructure: `MeshingContext3D`, `MeshOperations3D`, geometry and quality utilities, `OrientationDeterminant3D` (the adaptive fast/exact orientation determinant both `RobustPredicates3D` and `RegularPredicates3D` build on), `OrthocenterCache` (tetrahedron orthocenters reused while their vertices are unchanged; restriction asks for the same ones many times), and the surface-side pieces any 3D mesher can reuse: `SurfaceTessellation` (one CAD surface's trimmed patch sampled onto a jittered UV grid) over `TriangleSoupIndex` (the uniform grid answering the exact segment-crossing query), `SurfaceProjector` (point-against-surface queries), `RegularConflictRegion` (the conflict region of a point in the weighted triangulation), `SurfaceMeshSmoother` with its `TetrahedronInversionGuard`, and `UnreferencedNodeRemover` (drops the output nodes nothing references and renumbers the rest) |
-| `Meshing/Core/3D/RCDT/` | live | Ambient-space RCDT mesher, CGAL Mesh_3's design (OPE-186). `RCDTMesher` implements both `ISurfaceMesher3D` and `IVolumeMesher3D` on one pipeline: `ProtectingBallPlacer` places the protecting balls on corners and curves (CGAL's `Protect_edges_sizing_field`), the weighted ambient tetrahedralization is seeded with them, then `SurfaceDelaunayRefiner` refines restricted facets (CGAL's `Refine_facets_3`) and, for a volume, `TetrahedronDelaunayRefiner` refines the tetrahedra inside (CGAL's `Refine_cells_3`) as the level below it, and `SliverExuder` then raises vertex weights to flip slivers out (CGAL's `Slivers_exuder`), undoing any change that alters restriction. `WeightedDualRestriction` decides restriction: a face is restricted iff its weighted dual edge crosses a surface, found on the tessellation of each CAD surface that `Meshing/Core/3D/General/` provides. `SurfaceFacetCriteria` holds CGAL's facet criteria, waived next to protecting balls (`ProtectionExemption`); its same-patch criterion, the audit and the output face ids compare composite ids, so members of one composite count as one surface; both levels insert through the shared regular conflict region in `Meshing/Core/3D/General/`. After refinement, `AmbientTetrahedronRemover` strips the ambient tetrahedra, `RCDTMeshExtractor` extracts and the shared smoother in `Meshing/Core/3D/General/` smooths. `RestrictedFaceAudit` checks each edge's faces against the CAD topology; `BoundaryDefectReporter` hands what it finds to the caller as a `BoundaryDefectReport3D` (`getBoundaryDefects()`), and `meshVolume()` refuses an edge missing a face. There is no RCDT-specific context — state lives in `RCDTMesher`, which owns a `MeshingContext3D`. |
+| `Meshing/Core/3D/General/` | live | Shared 3D infrastructure: `MeshingContext3D`, `MeshOperations3D`, `MeshQueries3D`, `BoundaryDiscretizer3D` (samples corners, edges and surfaces into the initial points), geometry and quality utilities, `ExactArithmetic3D` (always-exact expansion arithmetic, the fallback of the predicates), `OrientationDeterminant3D` (the adaptive fast/exact orientation determinant both `RobustPredicates3D` and `RegularPredicates3D` build on), `OrthocenterCache` (tetrahedron orthocenters reused while their vertices are unchanged; restriction asks for the same ones many times), and the surface-side pieces any 3D mesher can reuse: `SurfaceTessellation` (one CAD surface's trimmed patch sampled onto a jittered UV grid) over `TriangleSoupIndex` (the uniform grid answering the exact segment-crossing query), `SurfaceProjector` (point-against-surface queries), `RegularConflictRegion` (the conflict region of a point in the weighted triangulation), `SurfaceMeshSmoother` with its `TetrahedronInversionGuard`, `UnreferencedNodeRemover` (drops the output nodes nothing references and renumbers the rest), `NonIncidentSurfaceDistance` (gap from a corner or curve point to the nearest surface sharing no corner with it) and `MeshSnapshotWriter` (numbered debug snapshots, see Debugging). The explicit sizing field `SizingField3D`, built by `SizingFieldBuilder3D` from `LocalFeatureSize3D`, is tested but has no consumer (OPE-181) |
+| `Meshing/Core/3D/RCDT/` | live | Ambient-space RCDT mesher, CGAL Mesh_3's design (OPE-186). `RCDTMesher` implements both `ISurfaceMesher3D` and `IVolumeMesher3D` on one pipeline: `ProtectingBallPlacer` places the protecting balls on corners and curves (CGAL's `Protect_edges_sizing_field`), `CurveSegmentBuilder` records the curve segments between them, the weighted ambient tetrahedralization is seeded with them, then `SurfaceDelaunayRefiner` refines restricted facets (CGAL's `Refine_facets_3`) and, for a volume, `TetrahedronDelaunayRefiner` refines the tetrahedra inside (CGAL's `Refine_cells_3`) as the level below it, and `SliverExuder` then raises vertex weights to flip slivers out (CGAL's `Slivers_exuder`), undoing any change that alters restriction. `WeightedDualRestriction` decides restriction, its tessellation cell size scaled from `MinimumEdgeLengthEstimator`: a face is restricted iff its weighted dual edge crosses a surface, found on the tessellation of each CAD surface that `Meshing/Core/3D/General/` provides. `SurfaceFacetCriteria` holds CGAL's facet criteria, waived next to protecting balls (`ProtectionExemption`); its same-patch criterion, the audit and the output face ids compare composite ids, so members of one composite count as one surface; both levels insert through the shared regular conflict region in `Meshing/Core/3D/General/`. After refinement, `AmbientTetrahedronClassifier` labels each tetrahedron solid or ambient, `AmbientTetrahedronRemover` strips the ambient ones, `RCDTMeshExtractor` extracts and the shared smoother in `Meshing/Core/3D/General/` smooths. `RestrictedFaceAudit` checks each edge's faces against the CAD topology; `BoundaryDefectReporter` hands what it finds to the caller as a `BoundaryDefectReport3D` (`getBoundaryDefects()`), and `meshVolume()` refuses an edge missing a face. `SnapshotGridBuilder` lays RCDT state out for `MeshSnapshotWriter`. There is no RCDT-specific context — state lives in `RCDTMesher`, which owns a `MeshingContext3D`. |
 | `Meshing/Core/3D/Surface/` | live | Top-level surface entry point `SurfaceMesher3D`: a thin wrapper around an `ISurfaceMesher3D` (today always `RCDTMesher`), mirroring `VolumeMesher3D`. The per-face UV-space pipeline that used to live here was deleted in OPE-192. |
 | `Meshing/Core/3D/Volume/` | live | Initial unconstrained Delaunay tetrahedralization: `Delaunay3D`. Top-level entry point `VolumeMesher3D` |
 | `Meshing/Data/` | live | `MeshData2D`, `MeshData3D`, `BoundaryDefectReport3D`, `DiscretizationResult2D`, `DiscretizationResult3D`, `MeshQualitySettings2D`, `Node2D`, `Node3D`, `TriangleElement`, `TetrahedronElement`, `CurveSegmentManager` |
 | `Meshing/Interfaces/` | live | Mesher and quality-controller interfaces, split into 2D and 3D subfolders: `IQualityController2D`, `ISurfaceMesher3D`, `IVolumeMesher3D` |
 | `Meshing/Connectivity/` | live | Element key types: `EdgeKey`, `FaceKey`, `TetrahedronKey` |
-| `Readers/` | live | OpenCASCADE CAD import |
+| `Readers/` | live | OpenCASCADE CAD import: `StepReader2D` and `StepReader3D` load a STEP file; `TopoDS_ShapeConverter` turns the shape into geometry and topology |
 | `Export/` | live | `VtkExporter` (VTU, for viewing in ParaView), `TsvExporter` (tab-separated tables, the format the goldens are diffed in). Both also write a caller-assembled `VtkGrid` -- points, cells and named fields, so a diagnostic can export without writing a format itself |
 
 ### Design Patterns
-- **Strategy Pattern**: `IMesher` interface with pluggable implementations
+- **Strategy Pattern**: `ISurfaceMesher3D` / `IVolumeMesher3D` with pluggable implementations (today only `RCDTMesher`), behind `SurfaceMesher3D` / `VolumeMesher3D`
 - **Context Pattern**: `MeshingContext2D/3D` manages geometry + topology + mesh lifecycle
-- **Friend Classes**: `MeshData` ↔ `MeshMutator` for controlled mutation
+- **Friend Classes**: `MeshData2D` ↔ `MeshMutator2D` and `MeshData3D` ↔ `MeshMutator3D` for controlled mutation
 
 ### Type Aliases (Eigen-based)
 ```cpp
@@ -127,12 +150,14 @@ When fixing a bug or adding a feature, make the right change — not the conveni
 - **No patching**: If a bug or feature reveals a structural problem, fix the structure. Do not work around it with local hacks or conditional logic bolted on top of a bad foundation.
 - **Architectural changes when needed**: If the correct fix requires refactoring or restructuring, do that. Discuss the plan with the user first, then execute it properly.
 - **One change at a time**: Apply a fix, build, and test before trying anything else. Do not layer multiple speculative fixes on top of each other.
+- **Reduce a CAD failure to a small example first**: when meshing a CAD file goes wrong, see whether a small example can reproduce that one behaviour (built in code under `src/Examples/`, like `ThinCapBoxSurface`), and debug and fix it there rather than on the full part. It is faster to run and keeps unrelated features out of the way. Check the fix on the original file afterwards. If the example is worth keeping, add it to the Examples list and, where it guards the fix, to a golden tier or a test. If no small example reproduces the behaviour, say so before going on with the full part.
 - **Remove failed attempts**: If a fix attempt didn't work, remove it entirely before trying the next approach. Never leave dead or commented-out code behind.
 - **Use the debugger to investigate**: An lldb debugger is available via MCP. Prefer it over adding `spdlog` statements — use breakpoints, backtraces, and expression evaluation to inspect state. Only add permanent `spdlog` calls when they provide ongoing diagnostic value beyond a single debugging session. (`SPDLOG_LEVEL=debug` is set by default.)
 - **Use the LSP for symbol work**: clangd is configured (it finds `build/compile_commands.json` automatically). Use `findReferences`, `goToDefinition`, and `incomingCalls` to trace a symbol rather than grepping for its name — grep matches text, the LSP matches symbols, and it sees overloads, templates, and aliases that a name search misses. The first query after a cold start returns nothing while it indexes; repeat it once.
 - **No temporary scaffolding**: Do not add temporary assertions, diagnostic tests, or throwaway log statements. Remove any that were added during investigation once the bug is resolved.
 - **Tests must be intentional**: Only add a test if it covers a real scenario worth keeping permanently. Do not add tests just to verify a fix during debugging. (Characterization tests written during a refactor are the one exception — see Refactoring below.)
 - **Mesh integrity checks are 2D-only**: `CHECK_MESH_EACH_ITERATION=1` enables per-iteration mesh consistency checks in the 2D path (`ShewchukRefiner2D`). **It does nothing in 3D**, and setting it on a 3D run verifies nothing. The 3D verifier it used to drive had no callers and was removed (OPE-208); `git show ff3fec6:src/Meshing/Core/3D/General/MeshVerifier3D.cpp` has it if a checked version is ever wanted. Treat any older claim of "suite green with `CHECK_MESH_EACH_ITERATION=1`" on an RCDT model as evidence of nothing.
+- **Snapshots while meshing**: `EXPORT_MESH_EACH_ITERATION=1` writes a numbered series of meshes, in 2D and 3D. In 3D, `MeshSnapshotWriter` writes `rcdt_<sequence>_<label>` as VTU and TSV; `EXPORT_MESH_EVERY_N` sets the insertion stride (default 1) and `EXPORT_MESH_DIRECTORY` the output folder (default: the working directory). Debug flags are listed in `src/Common/DebugFlags.h`.
 
 ## Refactoring
 

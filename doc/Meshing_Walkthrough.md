@@ -14,14 +14,17 @@ One 3D tetrahedralization is built and refined. Surface triangles are not constr
               5 Refine facets  <->  6 Refine tetrahedra (volume only)
                          |
                          v
-              7 Remove ambient tets -> 8 Extract -> 9 Smooth
+              6b Exude slivers (volume only)
+                         |
+                         v
+              7 Remove ambient tets -> 8 Extract -> 9 Smooth -> 10 Compact nodes
 ```
 
 ---
 
 ## 1. Sample the boundary
 
-Walk only the **corners and curves** (where CAD faces meet) and place points along them. Spacing comes from a tangent-angle bound, which limits how far a curve may turn between two points, so it does not depend on model scale. Straight edges get only their endpoints. No points are placed in surface interiors; refinement (5) adds those.
+Walk only the **corners and curves** (where CAD faces meet) and place points along them. Spacing comes from a tangent-angle bound, which limits how far a curve may turn between two points, so it does not depend on model scale. Straight edges get only their endpoints. Each face also gets a sparse grid of interior points (one per face by default); refinement (5) adds the rest.
 
 **Feeds step 2:** the point spacing becomes the size of each ball.
 
@@ -67,6 +70,8 @@ Once no bad facet remains, an interior tetrahedron whose circumradius-to-shortes
 
 Steps 5 and 6 alternate until neither finds anything bad.
 
+**6b. Exude slivers (volume only).** Inside tetrahedra whose smallest dihedral angle is below the sliver bound are removed, worst first, by raising the weight of one of their vertices until they leave the triangulation. Points never move, and a change that alters any face's restriction is undone, so the surface stays exactly as refinement left it.
+
 ## 7. Remove the ambient tetrahedra
 
 First the boundary is audited. Every edge whose triangles don't match the CAD topology is reported to the caller through `getBoundaryDefects()`, for a surface and a volume alike. For a volume, the audit throws if any surface edge is missing a face, because the flood fill would otherwise leak through the hole. Then one flood fill runs from the supertetrahedron and crosses only non-restricted faces. It reaches the exterior and any inner voids. Everything it reaches is removed.
@@ -77,7 +82,11 @@ Collect the restricted faces (surface mesh) or the surviving tetrahedra (volume 
 
 ## 9. Smooth
 
-Laplacian smoothing with each point re-projected onto its CAD surface. Corner and curve points never move. For a volume, a move is rejected if it would invert any incident tetrahedron.
+Laplacian smoothing with each point re-projected onto its CAD surface. Corner and curve points never move. For a volume, a move is rejected if it would invert any incident tetrahedron, or push one below the sliver bound and make it worse.
+
+## 10. Compact nodes
+
+Drop the nodes no output cell or edge chain references and renumber the rest densely.
 
 ---
 

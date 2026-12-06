@@ -131,7 +131,7 @@ To mesh several faces as one surface — strips narrower than any protecting bal
 
 auto topology = Topology3D::CompositeTopologyBuilder::build(
     converter.getTopology(), {{"bore", {"face_1", "face_6", "face_12", "face_13"}}});
-RCDTMesher mesher(converter.getGeometryCollection(), topology, settings, qualitySettings);
+Meshing::SurfaceMesher3D mesher(converter.getGeometryCollection(), topology, settings, qualitySettings);
 ```
 
 The members must be connected through shared edges. The STEP examples take the same groups on the command line: `--composite bore=face_1,face_6,face_12,face_13`, repeatable.
@@ -215,6 +215,7 @@ paraview <Name>.vtu
 | `BoxWithHoleSurface` | Box − cylinder | Edges + mesh | Minimal complete example; golden (full tier) |
 | `SaddleSurfaceMesh` | Hyperbolic paraboloid solid | Edges + mesh | Crease-protection benchmark; golden (full tier) |
 | `TorusSurfaceMesh` | Torus | Edges + mesh | Doubly periodic single face |
+| `ThinCapBoxSurface` | 10³ box with a 1 mm cap | Mesh | Curve 1 mm below a non-incident face (OPE-204); golden (fast tier) |
 | `SharpCreaseBracket` | Bent bracket | Edges + mesh | 20° crease |
 | `ThinFinSurfaceMesh` | 100×10×0.5 box | Edges + mesh | Thin plate; slow (OPE-213) |
 | `HexNutChamferedSurfaceMesh` | Hex nut, chamfered bore | Edges + mesh | Many coplanar boundary points (OPE-173) |

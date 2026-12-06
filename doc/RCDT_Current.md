@@ -6,7 +6,7 @@ Here is the algorithm as currently implemented in OpenLoom, built to follow CGAL
 
 ## What problem RCDT solves
 
-The old approach (UV-space mesher) triangulated each CAD face independently in its parametric (u,v) space, then stitched faces together via `TwinManager`. This broke on curved/periodic surfaces (cylinders, tori) because OCC's seam parameterisation creates coordinate discontinuities.
+The old approach (UV-space mesher) triangulated each CAD face independently in its parametric (u,v) space, then stitched faces together via `TwinManager2D`. This broke on curved/periodic surfaces (cylinders, tori) because OCC's seam parameterisation creates coordinate discontinuities.
 
 RCDT sidesteps this entirely. **It never works in UV space.** It builds a single 3D Delaunay tetrahedralization over all boundary vertices, and surface triangles *emerge* from it implicitly — no explicit constraint recovery, no stitching, no UV pathologies. This is unchanged from the historical path; what changed is everything about how the tetrahedralization is built and refined.
 
@@ -61,9 +61,9 @@ A `CurveSegment [a, b]` is a straight mesh edge whose endpoints are consecutive 
 **Goal:** a weighted Delaunay tetrahedralization with every corner and curve point protected, and none of its faces classified yet.
 
 **R1.1 — Discretize boundary** (`BoundaryDiscretizer3D`)
-- Walk every corner and edge in the CAD topology — no surface interior points are pre-seeded, same as the historical path.
+- Walk every corner and edge in the CAD topology, then add a (n−1)² grid of interior points per face in its UV bounds, skipping points outside the trim (n = `numberOfSamplesPerSurfaceDirection`, default 2: one point per face). `ProtectingBallPlacer` keeps these points and they are inserted unweighted.
 - Sample parametrically, by a tangent-angle bound (scale-free: bounds how far a segment may *turn*, not how long it may be).
-- Surface interiors are populated entirely by Phase 2.
+- Beyond those few seeds, surface interiors are populated by Phase 2.
 
 **R1.2 — Place protecting balls** (`ProtectingBallPlacer`) — *new relative to the historical path*
 - Size every corner and curve ball from the discretization's existing point spacing (the size function), capped at half the distance from its centre to the nearest surface sharing no corner with it (`NonIncidentSurfaceDistance`), so a ball never reaches a surface its curve has nothing to do with.

@@ -77,8 +77,7 @@ int main()
     auto discretization = discretizer.discretize();
 
     // 5. CDT
-    ConstrainedDelaunay2D mesher(context, discretization);
-    mesher.triangulate();
+    ConstrainedDelaunay2D::triangulate(context, discretization);
 
     // 6. Refine (optional but typical)
     ShewchukRefiner2D refiner(context, Meshing::MeshQualitySettings2D{});
@@ -96,91 +95,15 @@ int main()
 
 ## Reusable Helpers
 
-Both helpers below are copy-pasted verbatim across all examples (no shared library — just copy them).
-
-### Square boundary
+Squares and circles come from the shared `ExampleShapes` library (`src/Examples/Shapes/ExampleShapes2D.h`); link `ExampleShapes` and `#include "ExampleShapes2D.h"`. Each helper adds its corners and edges, named `<prefix>_c<i>` and `<prefix>_e<i>`, and returns its edge ids in loop order:
 
 ```cpp
-void addSquare(Geometry2D::GeometryCollection2D& geometry,
-               std::unordered_map<std::string, Topology2D::Corner2D>& topologyCorners,
-               std::unordered_map<std::string, Topology2D::Edge2D>& topologyEdges,
-               std::vector<std::string>& edgeLoop,
-               const std::string& prefix,
-               double size,
-               Point2D origin = Point2D(0.0, 0.0))
-{
-    std::vector<Point2D> corners = {
-        origin,
-        Point2D(origin.x() + size, origin.y()),
-        Point2D(origin.x() + size, origin.y() + size),
-        Point2D(origin.x(), origin.y() + size)};
-
-    for (size_t i = 0; i < 4; ++i)
-    {
-        std::string cornerId = prefix + "_c" + std::to_string(i);
-        std::string edgeId = prefix + "_e" + std::to_string(i);
-        std::string previousEdgeId = prefix + "_e" + std::to_string((i + 3) % 4);
-
-        geometry.addCorner(std::make_unique<Geometry2D::Corner2D>(cornerId, corners[i]));
-        geometry.addEdge(std::make_unique<Geometry2D::LinearEdge2D>(
-            edgeId, corners[i], corners[(i + 1) % 4]));
-
-        topologyCorners.emplace(cornerId, Topology2D::Corner2D(cornerId, {edgeId, previousEdgeId}));
-        topologyEdges.emplace(edgeId, Topology2D::Edge2D(
-            edgeId, cornerId, prefix + "_c" + std::to_string((i + 1) % 4)));
-        edgeLoop.push_back(edgeId);
-    }
-}
+auto outerEdgeLoop = ExampleShapes2D::addSquare(*geometry, topologyCorners, topologyEdges, "outer", 10.0);
+auto holeEdgeLoop = ExampleShapes2D::addCircle(*geometry, topologyCorners, topologyEdges, "hole",
+                                               Point2D(5.0, 5.0), 1.0, 16);
 ```
 
-### Circular arc constraint
-
-```cpp
-void addCircularConstraint(Geometry2D::GeometryCollection2D& geometry,
-                           std::unordered_map<std::string, Topology2D::Corner2D>& topologyCorners,
-                           std::unordered_map<std::string, Topology2D::Edge2D>& topologyEdges,
-                           const std::string& prefix,
-                           double centerX,
-                           double centerY,
-                           double radius,
-                           size_t numberOfSegments)
-{
-    gp_Pnt2d center(centerX, centerY);
-    gp_Ax2d axis(center, gp_Dir2d(1.0, 0.0));
-    gp_Circ2d circle(axis, radius);
-
-    for (size_t i = 0; i < numberOfSegments; ++i)
-    {
-        double angle = 2.0 * M_PI * i / numberOfSegments;
-        double x = centerX + radius * std::cos(angle);
-        double y = centerY + radius * std::sin(angle);
-
-        std::string cornerId = prefix + "_c" + std::to_string(i);
-        std::string edgeId   = prefix + "_e" + std::to_string(i);
-        std::string previousEdgeId = prefix + "_e" + std::to_string((i + numberOfSegments - 1) % numberOfSegments);
-
-        geometry.addCorner(
-            std::make_unique<Geometry2D::OpenCascade2DCorner>(gp_Pnt2d(x, y), cornerId));
-        topologyCorners.emplace(cornerId, Topology2D::Corner2D(cornerId, {edgeId, previousEdgeId}));
-    }
-
-    for (size_t i = 0; i < numberOfSegments; ++i)
-    {
-        double startAngle = 2.0 * M_PI * i / numberOfSegments;
-        double endAngle   = 2.0 * M_PI * (i + 1) / numberOfSegments;
-
-        Handle(Geom2d_Circle) circleGeom = new Geom2d_Circle(circle);
-        Handle(Geom2d_TrimmedCurve) arc  = new Geom2d_TrimmedCurve(circleGeom, startAngle, endAngle);
-
-        std::string edgeId      = prefix + "_e" + std::to_string(i);
-        std::string startCornerId = prefix + "_c" + std::to_string(i);
-        std::string endCornerId   = prefix + "_c" + std::to_string((i + 1) % numberOfSegments);
-
-        geometry.addEdge(std::make_unique<Geometry2D::OpenCascade2DEdge>(arc, edgeId));
-        topologyEdges.emplace(edgeId, Topology2D::Edge2D(edgeId, startCornerId, endCornerId));
-    }
-}
-```
+`addSquare` takes an optional origin (default `(0, 0)`). `addCircle` takes the number of arc segments (see below).
 
 ---
 
@@ -214,7 +137,7 @@ holeEdgeLoops.push_back(std::move(holeLoop));
 
 ## Twin Edges (periodic boundary)
 
-Add after building geometry/topology, before `Topology2D` construction. See `SquareWithCircleAndTwinEdges.cc` for full example. Requires `TwinManager2D` and `BoundarySplitSynchronizer2D`; pass the synchronizer to `refiner.setOnBoundarySplit(...)`.
+`TwinManager2D::registerTwin` pairs mesh node ids, so register the twins after `ConstrainedDelaunay2D::triangulate` (look up the corner nodes) and before constructing `ShewchukRefiner2D`. Then pass `BoundarySplitSynchronizer2D(context, twinManager)` to `refiner.setOnBoundarySplit(...)`. See `SquareWithCircleAndTwinEdges.cc` and `FullyPeriodicSquare.cc`.
 
 ---
 
@@ -248,3 +171,6 @@ paraview <Name>.vtu
 | `NestedConcentricRings` | Square | 4 concentric | Internal | 32 | Tight annular channels |
 | `ManyCirclesInSquare` | Square | 25 (5×5) | Excluded | 16 | Multi-hole flood-fill |
 | `SpiralChannel` | Square | — | — | — | Spiral constraint |
+| `NearCoincidentConstraintEdges` | Square | — | — | — | Crack whose walls nearly coincide |
+| `FullyPeriodicSquare` | Square | — | — | — | All four edges twinned in two pairs |
+| `MeshStepFile2D` | Any STEP sketch (argv[1]) | — | — | — | Generic tool |
