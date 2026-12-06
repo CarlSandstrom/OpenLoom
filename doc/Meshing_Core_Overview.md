@@ -1,6 +1,6 @@
 # Meshing Core Module Overview
 
-**Last Updated:** 2026-09-28
+**Last Updated:** 2026-12-06
 
 ## Purpose
 
@@ -11,22 +11,19 @@ The `src/Meshing/Core` module implements constrained Delaunay triangulation for 
 ```
 src/Meshing/Core/
 ├── 2D/                                  # 2D meshing algorithms
-│   ├── MeshingContext2D.{h,cpp}
-│   ├── ConstrainedDelaunay2D.{h,cpp}
 │   ├── Delaunay2D.{h,cpp}
-│   ├── MeshOperations2D.{h,cpp}
-│   ├── MeshQueries2D.{h,cpp}
-│   ├── MeshVerifier2D.{h,cpp}
-│   ├── ElementGeometry2D.{h,cpp}
-│   ├── ElementQuality2D.{h,cpp}
-│   ├── GeometryUtilities2D.{h,cpp}
-│   ├── GeometryStructures2D.h
-│   ├── BoundaryDiscretizer2D.{h,cpp}
-│   ├── ConstraintChecker2D.{h,cpp}
-│   ├── BoundarySplitSynchronizer2D.{h,cpp}
+│   ├── ConstrainedDelaunay2D.{h,cpp}
 │   ├── ShewchukRefiner2D.{h,cpp}
 │   ├── ShewchukQualityController2D.{h,cpp}
-│   └── MeshDebugUtilities2D.{h,cpp}
+│   ├── General/                         # Shared 2D context, operations, geometry
+│   │   ├── MeshingContext2D.{h,cpp}
+│   │   ├── MeshOperations2D.{h,cpp}, MeshQueries2D.{h,cpp}, MeshVerifier2D.{h,cpp}
+│   │   ├── BoundaryDiscretizer2D.{h,cpp}, ConstraintChecker2D.{h,cpp}, NodeGrid2D.{h,cpp}
+│   │   ├── ElementGeometry2D.{h,cpp}, ElementQuality2D.{h,cpp}, GeometryUtilities2D.{h,cpp}
+│   │   └── GeometryStructures2D.h, MeshDebugUtilities2D.{h,cpp}
+│   └── Periodic/                        # Periodic 2D meshing (twinned boundaries)
+│       ├── TwinManager2D.{h,cpp}, BoundarySplitSynchronizer2D.{h,cpp}
+│       └── PeriodicDomain2D.{h,cpp}, PeriodicMeshData2D.{h,cpp}, PeriodicOffsetTable2D.{h,cpp}
 ├── 3D/
 │   ├── General/                         # Shared 3D context, operations, geometry
 │   │   ├── MeshingContext3D.{h,cpp}
@@ -59,7 +56,7 @@ src/Meshing/Core/
 ## Key Components
 
 ### Contexts
-- **MeshingContext2D** (`2D/`): Manages 2D geometry, topology, and mesh data
+- **MeshingContext2D** (`2D/General/`): Manages 2D geometry, topology, and mesh data
 - **MeshingContext3D** (`3D/General/`): Manages 3D geometry, topology, mesh data, and connectivity; `RCDTMesher` owns one per call
 
 ### 2D Algorithms

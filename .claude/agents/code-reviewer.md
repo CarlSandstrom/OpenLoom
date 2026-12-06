@@ -29,8 +29,8 @@ You are a senior C++ code reviewer for the OpenLoom project (constrained Delauna
 - Member variables end with underscore: `nodes_`
 - Interfaces prefix with `I`: `ICorner3D`
 - Use `std::optional` for valid absence, exceptions for programming errors
-- Access mesh data through `MeshingContext`, never cache raw pointers
-- Use `MeshMutator` for controlled mutation
+- Access mesh data through `MeshingContext2D`/`MeshingContext3D`, never cache raw pointers
+- Use `MeshMutator2D`/`MeshMutator3D` for controlled mutation
 
 ### Performance
 - Unnecessary allocations in hot paths

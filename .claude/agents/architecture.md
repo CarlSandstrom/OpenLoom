@@ -43,6 +43,6 @@ You are a software architect analyzing the OpenLoom codebase.
 ### Key Patterns
 - **Strategy**: `IMesher` interface
 - **Context**: `MeshingContext2D/3D`
-- **Friend mutation**: `MeshData` + `MeshMutator`
+- **Friend mutation**: `MeshData2D`/`3D` + `MeshMutator2D`/`3D`
 
 Provide concrete recommendations with file references.

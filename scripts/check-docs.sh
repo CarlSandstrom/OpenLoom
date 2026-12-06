@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# Guards the Key Modules table in CLAUDE.md against drift (OPE-188).
+# Guards the Key Modules table and the Examples list in CLAUDE.md against
+# drift (OPE-188).
 #
 # Stale architecture docs are worse than absent ones: reasoning from a wrong
 # table sends a refactor at the wrong module, or proposes deleting code that is
@@ -49,9 +50,26 @@ while IFS= read -r name; do
     fi
 done <<<"$names"
 
-if [[ $missing -eq 0 ]]; then
-    echo "OK: $checked names in the Key Modules table all resolve."
+# The Examples list must name exactly one entry per example source file.
+listed="$(awk '/^## Examples/{inList=1; next} /^## /{inList=0} inList && /^- `/' "$DOC" \
+    | sed -E 's/^- `([^`]+)`.*/\1/' | sort)"
+built="$(find "$ROOT/src/Examples/2D" "$ROOT/src/Examples/3D/Surface" "$ROOT/src/Examples/3D/Volume" \
+    -maxdepth 1 -name '*.cc' -exec basename {} .cc \; | sort)"
+exampleErrors=0
+while IFS= read -r name; do
+    [[ -z "$name" ]] && continue
+    echo "CLAUDE.md does not list example $name"
+    exampleErrors=$((exampleErrors + 1))
+done < <(comm -13 <(echo "$listed") <(echo "$built"))
+while IFS= read -r name; do
+    [[ -z "$name" ]] && continue
+    echo "CLAUDE.md lists example $name -- no such src/Examples/**/$name.cc"
+    exampleErrors=$((exampleErrors + 1))
+done < <(comm -23 <(echo "$listed") <(echo "$built"))
+
+if [[ $missing -eq 0 && $exampleErrors -eq 0 ]]; then
+    echo "OK: $checked names in the Key Modules table all resolve; the Examples list matches src/Examples/."
     exit 0
 fi
-echo "FAIL: $missing stale reference(s) in the Key Modules table."
+echo "FAIL: $missing stale reference(s) in the Key Modules table, $exampleErrors mismatch(es) in the Examples list."
 exit 1
