@@ -47,7 +47,8 @@ double resolveMinimumEdgeLength(const SurfaceMesh3DQualitySettings& qualitySetti
 void buildAmbientTriangulation(MeshingContext3D& context,
                                DiscretizationResult3D& discretizationResult,
                                const Geometry3D::GeometryCollection3D& geometry,
-                               const Topology3D::Topology3D& topology);
+                               const Topology3D::Topology3D& topology,
+                               double chordDeviationTolerance);
 void smoothSurfaceMesh(MeshingContext3D& context,
                        const Geometry3D::GeometryCollection3D& geometry,
                        const Topology3D::CompositeSurfaceCollection& composites,
@@ -198,7 +199,8 @@ double RCDTMesher::buildInitialTriangulation(MeshingContext3D& context) const
     double minimumEdgeLength = resolveMinimumEdgeLength(qualitySettings_, sizingField, discretizationResult->points);
     spdlog::info("RCDTMesher::buildInitialTriangulation: minimum edge length = {}", minimumEdgeLength);
 
-    buildAmbientTriangulation(context, *discretizationResult, *geometry_, *topology_);
+    buildAmbientTriangulation(context, *discretizationResult, *geometry_, *topology_,
+                              qualitySettings_.chordDeviationTolerance);
 
     return minimumEdgeLength;
 }
@@ -221,10 +223,11 @@ double resolveMinimumEdgeLength(const SurfaceMesh3DQualitySettings& qualitySetti
 void buildAmbientTriangulation(MeshingContext3D& context,
                                DiscretizationResult3D& discretizationResult,
                                const Geometry3D::GeometryCollection3D& geometry,
-                               const Topology3D::Topology3D& topology)
+                               const Topology3D::Topology3D& topology,
+                               double chordDeviationTolerance)
 {
     // Meshing step 2: place the protecting balls
-    auto pointWeights = ProtectingBallPlacer::place(discretizationResult, topology, geometry);
+    auto pointWeights = ProtectingBallPlacer::place(discretizationResult, topology, geometry, chordDeviationTolerance);
 
     // Meshing step 3: build the weighted Delaunay tetrahedralization, then record the curve segments
     auto& meshData = context.getMeshData();
