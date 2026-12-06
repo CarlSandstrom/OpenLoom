@@ -10,6 +10,8 @@ If you think creating a branch is a good idea, ask first.
 
 The rule for branches are: One ticket -> one branch -> review -> merge/create PR
 
+Tickets live in Plane (project OpenLoom, identifier OPE). When we start work on a ticket, move it to "In Progress" in Plane. If the Plane tools are not available, say so instead of skipping the step.
+
 Do not be too verbose when communicating. Keep it brief but do not leave out important information.
 
 ## Build & Run
@@ -146,6 +148,7 @@ When fixing a bug or adding a feature, make the right change — not the conveni
 - **No patching**: If a bug or feature reveals a structural problem, fix the structure. Do not work around it with local hacks or conditional logic bolted on top of a bad foundation.
 - **Architectural changes when needed**: If the correct fix requires refactoring or restructuring, do that. Discuss the plan with the user first, then execute it properly.
 - **One change at a time**: Apply a fix, build, and test before trying anything else. Do not layer multiple speculative fixes on top of each other.
+- **Reduce a CAD failure to a small example first**: when meshing a CAD file goes wrong, see whether a small example can reproduce that one behaviour (built in code under `src/Examples/`, like `ThinCapBoxSurface`), and debug and fix it there rather than on the full part. It is faster to run and keeps unrelated features out of the way. Check the fix on the original file afterwards. If the example is worth keeping, add it to the Examples list and, where it guards the fix, to a golden tier or a test. If no small example reproduces the behaviour, say so before going on with the full part.
 - **Remove failed attempts**: If a fix attempt didn't work, remove it entirely before trying the next approach. Never leave dead or commented-out code behind.
 - **Use the debugger to investigate**: An lldb debugger is available via MCP. Prefer it over adding `spdlog` statements — use breakpoints, backtraces, and expression evaluation to inspect state. Only add permanent `spdlog` calls when they provide ongoing diagnostic value beyond a single debugging session. (`SPDLOG_LEVEL=debug` is set by default.)
 - **Use the LSP for symbol work**: clangd is configured (it finds `build/compile_commands.json` automatically). Use `findReferences`, `goToDefinition`, and `incomingCalls` to trace a symbol rather than grepping for its name — grep matches text, the LSP matches symbols, and it sees overloads, templates, and aliases that a name search misses. The first query after a cold start returns nothing while it indexes; repeat it once.

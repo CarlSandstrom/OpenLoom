@@ -41,7 +41,7 @@ You are a software architect analyzing the OpenLoom codebase.
 7. `Common/` - Utilities, types, exceptions
 
 ### Key Patterns
-- **Strategy**: `IMesher` interface
+- **Strategy**: `ISurfaceMesher3D` / `IVolumeMesher3D` behind `SurfaceMesher3D` / `VolumeMesher3D` (today only `RCDTMesher`)
 - **Context**: `MeshingContext2D/3D`
 - **Friend mutation**: `MeshData2D`/`3D` + `MeshMutator2D`/`3D`
 

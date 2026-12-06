@@ -23,7 +23,7 @@ Ask me questions before you draft. Constraints:
 
 ## Phase 3: Write the spec
 
-Save it as `doc/specs/<kebab-case-name>.md`. Two pages at most. Leave out anything a reader can see from the code. Open with a one- or two-sentence summary of the work, then use exactly these sections:
+Save it as `doc/specs/<kebab-case-name>/<kebab-case-name>.md`: each spec gets its own folder, named like the file, so images and later files sit beside it. Two pages at most. Leave out anything a reader can see from the code. Open with a one- or two-sentence summary of the work, then use exactly these sections:
 
 1. **Context**: why the change is needed, in 2-4 sentences.
 2. **Goal**: what holds once the work is finished.
