@@ -10,6 +10,8 @@ If you think creating a branch is a good idea, ask first.
 
 The rule for branches are: One ticket -> one branch -> review -> merge/create PR
 
+The review step is `/review-code` (coding standards, separation of concerns and economy, readability, run by a reviewer that sees only the code) together with the built-in `/code-review` for correctness bugs.
+
 Tickets live in Plane (project OpenLoom, identifier OPE). When we start work on a ticket, move it to "In Progress" in Plane. If the Plane tools are not available, say so instead of skipping the step.
 
 Do not be too verbose when communicating. Keep it brief but do not leave out important information.
