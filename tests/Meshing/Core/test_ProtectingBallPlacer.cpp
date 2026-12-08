@@ -11,10 +11,15 @@
 #include "Topology/Topology3D.h"
 
 #include <BRepAlgoAPI_Cut.hxx>
+#include <BRepBuilderAPI_MakeEdge.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
+#include <BRepPrimAPI_MakePrism.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
+#include <GC_MakeArcOfCircle.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Shape.hxx>
@@ -306,6 +311,41 @@ TEST(ProtectingBallPlacerTest, ChordCheckIgnoresCornerOffset)
 
     auto checked = protect(box, settings, CHORD_DEVIATION_TOLERANCE);
     EXPECT_EQ(checked.weights, protect(box, settings, NO_CHORD_BOUND).weights);
+    expectCgalProtectionConditions(checked);
+}
+
+// A 10 x 10 square less a quarter disc of radius 10, extruded: at two of its
+// corners the straight edge and the arc leave in the same direction. The
+// corner ball's chord along the arc sags about 0.035; shrinking the corner to
+// meet a tighter tolerance let the line's and arc's balls shrink each other
+// to the minimum size in the narrow gap between them.
+TEST(ProtectingBallPlacerTest, ChordCheckKeepsTangentCornersWide)
+{
+    constexpr double SIDE = 10.0;
+    constexpr double HEIGHT = 5.0;
+    constexpr double TOLERANCE_BELOW_CORNER_SAG = 0.01;
+    gp_Pnt cusp(0.0, 0.0, 0.0);
+    gp_Pnt square(SIDE, 0.0, 0.0);
+    gp_Pnt arcEnd(SIDE, SIDE, 0.0);
+    gp_Pnt arcMiddle(SIDE * std::numbers::sqrt2 / 2.0, SIDE * (1.0 - std::numbers::sqrt2 / 2.0), 0.0);
+    auto wire = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(cusp, square), BRepBuilderAPI_MakeEdge(square, arcEnd),
+                                        BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(arcEnd, arcMiddle, cusp).Value()))
+                    .Wire();
+    auto prism = BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(wire).Face(), gp_Vec(0.0, 0.0, HEIGHT)).Shape();
+    Geometry3D::DiscretizationSettings3D settings(std::nullopt, std::numbers::pi / 8.0, 2);
+
+    auto checked = protect(prism, settings, TOLERANCE_BELOW_CORNER_SAG);
+    auto unchecked = protect(prism, settings, NO_CHORD_BOUND);
+    auto& points = checked.discretization.points;
+    auto tangentCorners = 0;
+    for (auto& [cornerId, index] : checked.discretization.cornerIdToPointIndexMap)
+    {
+        Point3D point = points[index];
+        if (point.head<2>().norm() > 1e-9 && (point.head<2>() - Point2D(SIDE, SIDE)).norm() > 1e-9) continue;
+        ++tangentCorners;
+        EXPECT_EQ(checked.weights.at(index), unchecked.weights.at(index)) << "tangent corner " << cornerId;
+    }
+    EXPECT_EQ(tangentCorners, 4);
     expectCgalProtectionConditions(checked);
 }
 

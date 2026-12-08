@@ -60,6 +60,7 @@ struct Ball
     double radius;
     std::string cornerId; // empty for a ball inside the curve
     bool atMinimumSize = false;
+    bool atTangentCorner = false; // a corner where two of its curves are G1-tangent
 };
 
 /// The cap on a ball's radius from the surfaces sharing no corner with it.
@@ -357,6 +358,10 @@ std::set<std::pair<std::string, std::string>> neighbourKeys(const std::vector<Cu
 /// DISTANCE_DIVISOR, as for intersecting balls -- and infinity elsewhere. A
 /// chord ends at its curve's end, not at a corner off it (OPE-250): no
 /// neighbour comes close enough to bring that chord within half the offset.
+/// A chord from a G1-tangent corner is not checked: it spans at least the
+/// corner's radius, and shrinking the corner to meet a tolerance below that
+/// chord's sag pulls the tangent curves' balls into the narrow gap between
+/// the curves, where they shrink each other to the minimum size (OPE-218).
 std::vector<double> approximationTargets(const std::vector<BallEntry>& balls,
                                          const std::vector<Curve>& curves,
                                          const std::vector<CurveEnds>& ends,
@@ -379,6 +384,7 @@ std::vector<double> approximationTargets(const std::vector<BallEntry>& balls,
         {
             auto index0 = indexOf.at(ballKey(chain[i].ball));
             auto index1 = indexOf.at(ballKey(chain[i + 1].ball));
+            if (balls[index0].second->atTangentCorner || balls[index1].second->atTangentCorner) continue;
             Point3D chordMiddle = (chordEnd(chain[i], index0) + chordEnd(chain[i + 1], index1)) / 2.0;
             auto middleArc = (chain[i].arc + chain[i + 1].arc) / 2.0;
             if ((chordMiddle - pointAt(curve, middleArc)).norm() <= chordDeviationTolerance)
@@ -581,6 +587,7 @@ std::map<std::string, Ball> placeCorners(const std::vector<Curve>& curves,
         auto floor = tangentCornerFloor(cornerId, curves, ends, cornerSize);
         auto radius = std::max(std::min({std::max(cornerSize, floor), nearest / 3.0, capAt(cap, point, {cornerId})}), cap.floor);
         corners[cornerId] = Ball{0.0, point, radius, cornerId};
+        corners[cornerId].atTangentCorner = floor > 0.0;
     }
     return corners;
 }

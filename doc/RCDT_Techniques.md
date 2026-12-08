@@ -217,7 +217,13 @@ Placement:
   so final segments are ~1.8x the spacing. Facets touching a ball are exempt
   from the facet criteria, so nothing else stops such a curve from fanning
   fine surface triangles into one long segment (OPE-255: Flanged_Housing had
-  segments 5.5x the surface beside them).
+  segments 5.5x the surface beside them). A chord ending at a corner off its
+  curve is measured from the curve's end, since no neighbour could bring it
+  within half the offset. A chord from a corner where two curves are
+  G1-tangent is not checked: it spans at least the corner's radius, and
+  shrinking that corner lets the two curves' balls shrink each other to the
+  minimum size in the narrow gap between them (104 such balls on a
+  line-to-arc cusp at tolerance 0.01).
 - **Minimum size** (CGAL's `minimal_size`): 1e-3 of the bounding-box
   diagonal, the same floor the surface cap uses. No corner or curve ball is
   placed smaller, and a ball that repair would shrink below it gets exactly

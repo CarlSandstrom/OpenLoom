@@ -45,7 +45,8 @@ namespace Meshing
  *    chord midpoint lies further than chordDeviationTolerance from the curve
  *    at their mid-arc are shrunk to at most their distance / 2.1 and
  *    repopulated, like an intersecting pair. The size function cannot bound
- *    this: it is angle-based, and neighbours sit 1.8 radii apart.
+ *    this: it is angle-based, and neighbours sit 1.8 radii apart. Chords
+ *    from a corner where two curves are G1-tangent are not checked.
  *  - Minimum size (CGAL's minimal_size, OPE-249): no ball is placed smaller
  *    than 1e-3 of the bounding-box diagonal, and a ball repair would shrink
  *    below it gets exactly that size and is not shrunk again, so curves touching away from a corner cannot shrink each other
