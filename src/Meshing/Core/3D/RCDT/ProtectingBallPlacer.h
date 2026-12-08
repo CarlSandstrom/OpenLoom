@@ -58,8 +58,8 @@ namespace Meshing
  * by balls that stay clear of that surface.
  *
  * chordDeviationTolerance is the surface's (SurfaceMesh3DQualitySettings), so
- * curve segments and facets meet one bound; 0 disables the approximation
- * check.
+ * curve segments and facets meet one bound; an infinite tolerance flags
+ * nothing.
  *
  * Rewrites discretization in place, replacing every protected curve's
  * interior points (corners and surface points are kept), and returns the
@@ -73,7 +73,7 @@ public:
     static std::unordered_map<std::size_t, double> place(DiscretizationResult3D& discretization,
                                                          const Topology3D::Topology3D& topology,
                                                          const Geometry3D::GeometryCollection3D& geometry,
-                                                         double chordDeviationTolerance = 0.0);
+                                                         double chordDeviationTolerance);
 };
 
 } // namespace Meshing

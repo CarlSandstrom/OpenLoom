@@ -316,6 +316,27 @@ std::vector<BallEntry> collectBalls(std::vector<Curve>& curves, std::map<std::st
     return balls;
 }
 
+/// A ball on a curve and its arc length along that curve.
+struct ChainLink
+{
+    BallReference ball;
+    double arc = 0.0;
+};
+
+/// One curve's balls in order, its start and end corners included; each
+/// corner takes the arc of the curve end it closes.
+std::vector<ChainLink> curveChain(const std::vector<Curve>& curves,
+                                  const std::vector<CurveEnds>& ends,
+                                  std::size_t curveIndex)
+{
+    auto& curve = curves[curveIndex];
+    std::vector<ChainLink> chain{{{ends[curveIndex].startCorner, 0, 0}, 0.0}};
+    for (std::size_t i = 0; i < curve.balls.size(); ++i)
+        chain.push_back({{"", curveIndex, i}, curve.balls[i].arc});
+    chain.push_back({{ends[curveIndex].endCorner, 0, 0}, curve.length});
+    return chain;
+}
+
 /// Neighbours: consecutive along a curve, corners included, as pairs of ball keys.
 std::set<std::pair<std::string, std::string>> neighbourKeys(const std::vector<Curve>& curves,
                                                             const std::vector<CurveEnds>& ends)
@@ -323,12 +344,9 @@ std::set<std::pair<std::string, std::string>> neighbourKeys(const std::vector<Cu
     std::set<std::pair<std::string, std::string>> neighbours;
     for (std::size_t curveIndex = 0; curveIndex < curves.size(); ++curveIndex)
     {
-        std::vector<std::string> chain{"v" + ends[curveIndex].startCorner};
-        for (std::size_t i = 0; i < curves[curveIndex].balls.size(); ++i)
-            chain.push_back(ballKey({"", curveIndex, i}));
-        chain.push_back("v" + ends[curveIndex].endCorner);
+        auto chain = curveChain(curves, ends, curveIndex);
         for (std::size_t i = 0; i + 1 < chain.size(); ++i)
-            neighbours.insert(std::minmax(chain[i], chain[i + 1]));
+            neighbours.insert(std::minmax(ballKey(chain[i].ball), ballKey(chain[i + 1].ball)));
     }
     return neighbours;
 }
@@ -338,14 +356,13 @@ std::set<std::pair<std::string, std::string>> neighbourKeys(const std::vector<Cu
 /// chordDeviationTolerance from the curve at their mid-arc -- their distance /
 /// DISTANCE_DIVISOR, as for intersecting balls -- and infinity elsewhere. The
 /// balls' own points are compared, so a corner off its curve's end (OPE-250)
-/// counts where it is. A tolerance of 0 flags nothing.
+/// counts where it is.
 std::vector<double> approximationTargets(const std::vector<BallEntry>& balls,
                                          const std::vector<Curve>& curves,
                                          const std::vector<CurveEnds>& ends,
                                          double chordDeviationTolerance)
 {
     std::vector<double> targets(balls.size(), std::numeric_limits<double>::infinity());
-    if (chordDeviationTolerance <= 0.0) return targets;
 
     std::map<std::string, std::size_t> indexOf;
     for (std::size_t i = 0; i < balls.size(); ++i)
@@ -353,20 +370,16 @@ std::vector<double> approximationTargets(const std::vector<BallEntry>& balls,
 
     for (std::size_t curveIndex = 0; curveIndex < curves.size(); ++curveIndex)
     {
-        auto& curve = curves[curveIndex];
-        std::vector<std::pair<std::size_t, double>> chain{{indexOf.at("v" + ends[curveIndex].startCorner), 0.0}};
-        for (std::size_t i = 0; i < curve.balls.size(); ++i)
-            chain.push_back({indexOf.at(ballKey({"", curveIndex, i})), curve.balls[i].arc});
-        chain.push_back({indexOf.at("v" + ends[curveIndex].endCorner), curve.length});
-
+        auto chain = curveChain(curves, ends, curveIndex);
         for (std::size_t i = 0; i + 1 < chain.size(); ++i)
         {
-            auto [index0, arc0] = chain[i];
-            auto [index1, arc1] = chain[i + 1];
+            auto index0 = indexOf.at(ballKey(chain[i].ball));
+            auto index1 = indexOf.at(ballKey(chain[i + 1].ball));
             auto& point0 = balls[index0].second->point;
             auto& point1 = balls[index1].second->point;
             Point3D chordMiddle = (point0 + point1) / 2.0;
-            if ((chordMiddle - pointAt(curve, (arc0 + arc1) / 2.0)).norm() <= chordDeviationTolerance)
+            auto middleArc = (chain[i].arc + chain[i + 1].arc) / 2.0;
+            if ((chordMiddle - pointAt(curves[curveIndex], middleArc)).norm() <= chordDeviationTolerance)
                 continue;
             auto target = (point1 - point0).norm() / DISTANCE_DIVISOR;
             targets[index0] = std::min(targets[index0], target);

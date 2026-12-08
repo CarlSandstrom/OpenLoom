@@ -53,9 +53,13 @@ struct Protection
     std::unordered_map<size_t, double> weights;
 };
 
+/// A chord tolerance that flags no pair of neighbours: the approximation
+/// check stays out of tests about other conditions.
+constexpr double NO_CHORD_BOUND = std::numeric_limits<double>::infinity();
+
 Protection protect(const TopoDS_Shape& shape,
                    const Geometry3D::DiscretizationSettings3D& settings,
-                   double chordDeviationTolerance = 0.0)
+                   double chordDeviationTolerance)
 {
     const Readers::TopoDS_ShapeConverter converter(shape);
     auto discretization =
@@ -112,20 +116,20 @@ void expectCgalProtectionConditions(const Protection& protection, const std::opt
 TEST(ProtectingBallPlacerTest, SaddleProtectionMeetsCgalConditions)
 {
     expectCgalProtectionConditions(
-        protect(TestSupport::buildSaddleSolid(), Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0, 2)));
+        protect(TestSupport::buildSaddleSolid(), Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0, 2), NO_CHORD_BOUND));
 }
 
 TEST(ProtectingBallPlacerTest, CylinderProtectionMeetsCgalConditions)
 {
     const TopoDS_Shape cylinder = BRepPrimAPI_MakeCylinder(3.0, 8.0).Shape();
     expectCgalProtectionConditions(
-        protect(cylinder, Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi * 2.0 / 20.0 + 0.01, 0)));
+        protect(cylinder, Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi * 2.0 / 20.0 + 0.01, 0), NO_CHORD_BOUND));
 }
 
 TEST(ProtectingBallPlacerTest, BoxProtectionMeetsCgalConditions)
 {
     const TopoDS_Shape box = BRepPrimAPI_MakeBox(4.0, 2.0, 1.0).Shape();
-    expectCgalProtectionConditions(protect(box, Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0, 0)));
+    expectCgalProtectionConditions(protect(box, Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0, 0), NO_CHORD_BOUND));
 }
 
 // A seam twin must share its original edge's protected points, in reverse.
@@ -136,7 +140,7 @@ TEST(ProtectingBallPlacerTest, SeamTwinReusesItsOriginalsPointsReversed)
     auto discretization = BoundaryDiscretizer3D::discretize(
         converter.getGeometryCollection(), converter.getTopology(),
         Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi * 2.0 / 20.0 + 0.01, 0));
-    ProtectingBallPlacer::place(*discretization, converter.getTopology(), converter.getGeometryCollection());
+    ProtectingBallPlacer::place(*discretization, converter.getTopology(), converter.getGeometryCollection(), NO_CHORD_BOUND);
 
     const auto& seams = converter.getTopology().getSeamCollection();
     const auto twins = seams.getSeamTwinEdgeIds();
@@ -164,7 +168,7 @@ TEST(ProtectingBallPlacerTest, DenseSaddleBallsFollowTheSizeFunction)
     // at the apex before it did.
     constexpr double MAXIMUM_RADIUS_TO_SPACING = 1.5;
     const auto weights =
-        ProtectingBallPlacer::place(protection, converter.getTopology(), converter.getGeometryCollection());
+        ProtectingBallPlacer::place(protection, converter.getTopology(), converter.getGeometryCollection(), NO_CHORD_BOUND);
 
     for (const auto& [edgeId, chain] : protection.edgeIdToPointIndicesMap)
     {
@@ -205,7 +209,7 @@ TEST(ProtectingBallPlacerTest, BallsStayClearOfNonIncidentSurfaces)
     auto box = BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape();
     auto pocket = BRepPrimAPI_MakeBox(gp_Pnt(2.0, 2.0, 0.0), 6.0, 6.0, CEILING_HEIGHT).Shape();
     auto protection = protect(BRepAlgoAPI_Cut(box, pocket).Shape(),
-                              Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0, 2));
+                              Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0, 2), NO_CHORD_BOUND);
 
     auto ceilingBallCount = 0;
     for (auto& [index, weight] : protection.weights)
@@ -275,7 +279,7 @@ TEST(ProtectingBallPlacerTest, LargeArcSegmentsStayWithinChordTolerance)
 
 TEST(ProtectingBallPlacerTest, WithoutChordToleranceLargeArcSegmentsSagFurther)
 {
-    auto sags = circleChordSags(protectLargeCylinder(0.0));
+    auto sags = circleChordSags(protectLargeCylinder(NO_CHORD_BOUND));
     ASSERT_FALSE(sags.empty());
     EXPECT_GT(std::ranges::max(sags), 10.0 * CHORD_DEVIATION_TOLERANCE);
 }
@@ -305,6 +309,6 @@ TEST(ProtectingBallPlacerTouchingCurvesTest, SettlesAtMinimumSize)
 
     Protection protection{std::move(*discretization), {}};
     protection.weights =
-        ProtectingBallPlacer::place(protection.discretization, converter.getTopology(), converter.getGeometryCollection());
+        ProtectingBallPlacer::place(protection.discretization, converter.getTopology(), converter.getGeometryCollection(), NO_CHORD_BOUND);
     expectCgalProtectionConditions(protection, minimumSize);
 }
