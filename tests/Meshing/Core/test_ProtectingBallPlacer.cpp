@@ -13,8 +13,14 @@
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
+#include <BRep_Builder.hxx>
+#include <BRep_Tool.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
 #include <TopoDS_Shape.hxx>
+#include <TopoDS_Vertex.hxx>
 #include <gp_Pnt.hxx>
+#include <gp_Vec.hxx>
 
 #include <algorithm>
 #include <cmath>
@@ -282,6 +288,25 @@ TEST(ProtectingBallPlacerTest, WithoutChordToleranceLargeArcSegmentsSagFurther)
     auto sags = circleChordSags(protectLargeCylinder(NO_CHORD_BOUND));
     ASSERT_FALSE(sags.empty());
     EXPECT_GT(std::ranges::max(sags), 10.0 * CHORD_DEVIATION_TOLERANCE);
+}
+
+// A STEP file may leave a corner off its curves' ends, within its tolerance
+// (0.174 on Flanged_Housing.step). A chord measured from the corner's own
+// point strays half that offset from the curve however close its neighbour
+// comes, so the chord check shrank the balls there to the minimum size. On
+// straight edges it must flag nothing.
+TEST(ProtectingBallPlacerTest, ChordCheckIgnoresCornerOffset)
+{
+    constexpr double CORNER_OFFSET = 0.3;
+    auto box = BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape();
+    auto vertex = TopoDS::Vertex(TopExp_Explorer(box, TopAbs_VERTEX).Current());
+    auto moved = BRep_Tool::Pnt(vertex).Translated(gp_Vec(1.0, 1.0, 1.0).Normalized() * CORNER_OFFSET);
+    BRep_Builder().UpdateVertex(vertex, moved, CORNER_OFFSET);
+    Geometry3D::DiscretizationSettings3D settings(std::nullopt, std::numbers::pi / 8.0, 2);
+
+    auto checked = protect(box, settings, CHORD_DEVIATION_TOLERANCE);
+    EXPECT_EQ(checked.weights, protect(box, settings, NO_CHORD_BOUND).weights);
+    expectCgalProtectionConditions(checked);
 }
 
 // On Flanged_Housing.step, edge_14 runs within 2.8e-5 of edge_113 with no

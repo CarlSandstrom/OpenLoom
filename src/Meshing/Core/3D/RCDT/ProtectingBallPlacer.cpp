@@ -354,9 +354,9 @@ std::set<std::pair<std::string, std::string>> neighbourKeys(const std::vector<Cu
 /// CGAL's approx_is_too_large: per entry of balls, the shrink target from the
 /// neighbour pairs along a curve whose chord midpoint lies further than
 /// chordDeviationTolerance from the curve at their mid-arc -- their distance /
-/// DISTANCE_DIVISOR, as for intersecting balls -- and infinity elsewhere. The
-/// balls' own points are compared, so a corner off its curve's end (OPE-250)
-/// counts where it is.
+/// DISTANCE_DIVISOR, as for intersecting balls -- and infinity elsewhere. A
+/// chord ends at its curve's end, not at a corner off it (OPE-250): no
+/// neighbour comes close enough to bring that chord within half the offset.
 std::vector<double> approximationTargets(const std::vector<BallEntry>& balls,
                                          const std::vector<Curve>& curves,
                                          const std::vector<CurveEnds>& ends,
@@ -370,18 +370,20 @@ std::vector<double> approximationTargets(const std::vector<BallEntry>& balls,
 
     for (std::size_t curveIndex = 0; curveIndex < curves.size(); ++curveIndex)
     {
+        auto& curve = curves[curveIndex];
+        auto chordEnd = [&](const ChainLink& link, std::size_t index) -> Point3D
+        { return link.ball.cornerId.empty() ? balls[index].second->point : pointAt(curve, link.arc); };
+
         auto chain = curveChain(curves, ends, curveIndex);
         for (std::size_t i = 0; i + 1 < chain.size(); ++i)
         {
             auto index0 = indexOf.at(ballKey(chain[i].ball));
             auto index1 = indexOf.at(ballKey(chain[i + 1].ball));
-            auto& point0 = balls[index0].second->point;
-            auto& point1 = balls[index1].second->point;
-            Point3D chordMiddle = (point0 + point1) / 2.0;
+            Point3D chordMiddle = (chordEnd(chain[i], index0) + chordEnd(chain[i + 1], index1)) / 2.0;
             auto middleArc = (chain[i].arc + chain[i + 1].arc) / 2.0;
-            if ((chordMiddle - pointAt(curves[curveIndex], middleArc)).norm() <= chordDeviationTolerance)
+            if ((chordMiddle - pointAt(curve, middleArc)).norm() <= chordDeviationTolerance)
                 continue;
-            auto target = (point1 - point0).norm() / DISTANCE_DIVISOR;
+            auto target = (balls[index1].second->point - balls[index0].second->point).norm() / DISTANCE_DIVISOR;
             targets[index0] = std::min(targets[index0], target);
             targets[index1] = std::min(targets[index1], target);
         }
