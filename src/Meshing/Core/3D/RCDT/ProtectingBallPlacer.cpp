@@ -60,6 +60,7 @@ struct Ball
     double radius;
     std::string cornerId; // empty for a ball inside the curve
     bool atMinimumSize = false;
+    bool atTangentCorner = false; // a corner where two of its curves are G1-tangent
 };
 
 /// The cap on a ball's radius from the surfaces sharing no corner with it.
@@ -316,6 +317,27 @@ std::vector<BallEntry> collectBalls(std::vector<Curve>& curves, std::map<std::st
     return balls;
 }
 
+/// A ball on a curve and its arc length along that curve.
+struct ChainLink
+{
+    BallReference ball;
+    double arc = 0.0;
+};
+
+/// One curve's balls in order, its start and end corners included; each
+/// corner takes the arc of the curve end it closes.
+std::vector<ChainLink> curveChain(const std::vector<Curve>& curves,
+                                  const std::vector<CurveEnds>& ends,
+                                  std::size_t curveIndex)
+{
+    auto& curve = curves[curveIndex];
+    std::vector<ChainLink> chain{{{ends[curveIndex].startCorner, 0, 0}, 0.0}};
+    for (std::size_t i = 0; i < curve.balls.size(); ++i)
+        chain.push_back({{"", curveIndex, i}, curve.balls[i].arc});
+    chain.push_back({{ends[curveIndex].endCorner, 0, 0}, curve.length});
+    return chain;
+}
+
 /// Neighbours: consecutive along a curve, corners included, as pairs of ball keys.
 std::set<std::pair<std::string, std::string>> neighbourKeys(const std::vector<Curve>& curves,
                                                             const std::vector<CurveEnds>& ends)
@@ -323,31 +345,75 @@ std::set<std::pair<std::string, std::string>> neighbourKeys(const std::vector<Cu
     std::set<std::pair<std::string, std::string>> neighbours;
     for (std::size_t curveIndex = 0; curveIndex < curves.size(); ++curveIndex)
     {
-        std::vector<std::string> chain{"v" + ends[curveIndex].startCorner};
-        for (std::size_t i = 0; i < curves[curveIndex].balls.size(); ++i)
-            chain.push_back(ballKey({"", curveIndex, i}));
-        chain.push_back("v" + ends[curveIndex].endCorner);
+        auto chain = curveChain(curves, ends, curveIndex);
         for (std::size_t i = 0; i + 1 < chain.size(); ++i)
-            neighbours.insert(std::minmax(chain[i], chain[i + 1]));
+            neighbours.insert(std::minmax(ballKey(chain[i].ball), ballKey(chain[i + 1].ball)));
     }
     return neighbours;
 }
 
-/// One shrink pass over every intersecting pair, all against the radii as they
-/// stood at the start. Returns whether any radius changed.
+/// CGAL's approx_is_too_large. For each ball, the smallest distance /
+/// DISTANCE_DIVISOR to a neighbour on its curve when their chord's midpoint
+/// lies further than chordDeviationTolerance from the curve at their mid-arc;
+/// infinity if no such neighbour. A chord ends at its curve's end, not at a
+/// corner off it (OPE-250): no neighbour comes close enough to bring that
+/// chord within half the offset.
+/// A chord from a G1-tangent corner is not checked: it spans at least the
+/// corner's radius, and shrinking the corner to meet a tolerance below that
+/// chord's sag pulls the tangent curves' balls into the narrow gap between
+/// the curves, where they shrink each other to the minimum size (OPE-218).
+std::vector<double> chordDeviationShrinkTargets(const std::vector<BallEntry>& balls,
+                                                const std::vector<Curve>& curves,
+                                                const std::vector<CurveEnds>& ends,
+                                                double chordDeviationTolerance)
+{
+    std::vector<double> targets(balls.size(), std::numeric_limits<double>::infinity());
+
+    std::map<std::string, std::size_t> indexOf;
+    for (std::size_t i = 0; i < balls.size(); ++i)
+        indexOf[ballKey(balls[i].first)] = i;
+
+    for (std::size_t curveIndex = 0; curveIndex < curves.size(); ++curveIndex)
+    {
+        auto& curve = curves[curveIndex];
+        auto chordEnd = [&](const ChainLink& link, std::size_t index) -> Point3D
+        { return link.ball.cornerId.empty() ? balls[index].second->point : pointAt(curve, link.arc); };
+
+        auto chain = curveChain(curves, ends, curveIndex);
+        for (std::size_t i = 0; i + 1 < chain.size(); ++i)
+        {
+            auto index0 = indexOf.at(ballKey(chain[i].ball));
+            auto index1 = indexOf.at(ballKey(chain[i + 1].ball));
+            if (balls[index0].second->atTangentCorner || balls[index1].second->atTangentCorner) continue;
+            Point3D chordMiddle = (chordEnd(chain[i], index0) + chordEnd(chain[i + 1], index1)) / 2.0;
+            auto middleArc = (chain[i].arc + chain[i + 1].arc) / 2.0;
+            if ((chordMiddle - pointAt(curve, middleArc)).norm() <= chordDeviationTolerance)
+                continue;
+            auto target = (balls[index1].second->point - balls[index0].second->point).norm() / DISTANCE_DIVISOR;
+            targets[index0] = std::min(targets[index0], target);
+            targets[index1] = std::min(targets[index1], target);
+        }
+    }
+    return targets;
+}
+
+/// One shrink pass over every intersecting pair of non-neighbours and every
+/// pair chordDeviationTarget flags, all against the radii as they stood at the
+/// start. Returns whether any radius changed.
 ///
 /// CGAL's minimal_size: a ball a non-neighbour would shrink below minimumSize
 /// gets exactly minimumSize instead -- raised, if it was smaller -- and is
-/// never shrunk again. Without it, two curves that touch away from a corner
-/// shrink each other's balls without bound and repair never settles
-/// (OPE-249). The radius is exact, not merely floored, so that balls at it
-/// all weigh the same and none hides another.
-bool shrinkIntersectingBalls(const std::vector<BallEntry>& balls,
-                             const std::set<std::pair<std::string, std::string>>& neighbours,
-                             double minimumSize)
+/// not shrunk by a non-neighbour or the chord check again. Without it, two
+/// curves that touch away from a corner shrink each other's balls without
+/// bound and repair never settles (OPE-249). The radius is exact, not merely
+/// floored, so that balls at it all weigh the same and none hides another.
+bool shrinkConflictingBalls(const std::vector<BallEntry>& balls,
+                            const std::set<std::pair<std::string, std::string>>& neighbours,
+                            const std::vector<double>& chordDeviationTarget,
+                            double minimumSize)
 {
     std::vector<double> newRadius;
-    std::vector<double> nonNeighbourTarget(balls.size(), std::numeric_limits<double>::infinity());
+    auto shrinkTarget = chordDeviationTarget;
     for (auto& entry : balls)
         newRadius.push_back(entry.second->radius);
     for (std::size_t i = 0; i < balls.size(); ++i)
@@ -371,8 +437,8 @@ bool shrinkIntersectingBalls(const std::vector<BallEntry>& balls,
                     newRadius[larger] = std::min(newRadius[larger], distance);
                 continue;
             }
-            nonNeighbourTarget[i] = std::min(nonNeighbourTarget[i], distance / DISTANCE_DIVISOR);
-            nonNeighbourTarget[j] = std::min(nonNeighbourTarget[j], distance / DISTANCE_DIVISOR);
+            shrinkTarget[i] = std::min(shrinkTarget[i], distance / DISTANCE_DIVISOR);
+            shrinkTarget[j] = std::min(shrinkTarget[j], distance / DISTANCE_DIVISOR);
         }
 
     bool changed = false;
@@ -380,31 +446,34 @@ bool shrinkIntersectingBalls(const std::vector<BallEntry>& balls,
     {
         auto& ball = *balls[i].second;
         auto radius = newRadius[i];
-        if (!ball.atMinimumSize && nonNeighbourTarget[i] < minimumSize)
+        if (!ball.atMinimumSize && shrinkTarget[i] < minimumSize)
         {
             radius = minimumSize;
             ball.atMinimumSize = true;
         }
         else if (!ball.atMinimumSize)
-            radius = std::min(radius, nonNeighbourTarget[i]);
+            radius = std::min(radius, shrinkTarget[i]);
         changed = changed || radius != ball.radius;
         ball.radius = radius;
     }
     return changed;
 }
 
-/// CGAL's refine_balls: shrink intersecting non-neighbours, repopulate gaps,
-/// repeat. Returns the number of rounds that changed something.
+/// CGAL's refine_balls: shrink intersecting non-neighbours and neighbours whose
+/// chord strays too far from their curve, repopulate gaps, repeat. Returns the
+/// number of rounds that changed something.
 int repairBalls(std::vector<Curve>& curves,
                 const std::vector<CurveEnds>& ends,
                 std::map<std::string, Ball>& corners,
-                double minimumSize)
+                double minimumSize,
+                double chordDeviationTolerance)
 {
     for (int round = 0; round < MAXIMUM_REPAIR_ROUNDS; ++round)
     {
         auto balls = collectBalls(curves, corners);
         auto neighbours = neighbourKeys(curves, ends);
-        bool shrunk = shrinkIntersectingBalls(balls, neighbours, minimumSize);
+        auto chordDeviationTarget = chordDeviationShrinkTargets(balls, curves, ends, chordDeviationTolerance);
+        bool shrunk = shrinkConflictingBalls(balls, neighbours, chordDeviationTarget, minimumSize);
 
         bool repopulated = false;
         for (std::size_t curveIndex = 0; curveIndex < curves.size(); ++curveIndex)
@@ -518,6 +587,7 @@ std::map<std::string, Ball> placeCorners(const std::vector<Curve>& curves,
         auto floor = tangentCornerFloor(cornerId, curves, ends, cornerSize);
         auto radius = std::max(std::min({std::max(cornerSize, floor), nearest / 3.0, capAt(cap, point, {cornerId})}), cap.floor);
         corners[cornerId] = Ball{0.0, point, radius, cornerId};
+        corners[cornerId].atTangentCorner = floor > 0.0;
     }
     return corners;
 }
@@ -651,7 +721,8 @@ std::unordered_map<std::size_t, double> rebuild(DiscretizationResult3D& discreti
 
 std::unordered_map<std::size_t, double> ProtectingBallPlacer::place(DiscretizationResult3D& discretization,
                                                                     const Topology3D::Topology3D& topology,
-                                                                    const Geometry3D::GeometryCollection3D& geometry)
+                                                                    const Geometry3D::GeometryCollection3D& geometry,
+                                                                    double chordDeviationTolerance)
 {
     NonIncidentSurfaceDistance surfaceDistance(geometry, topology);
     auto minimumSize = MINIMUM_CAP_FRACTION * boundingBoxDiagonal(discretization.points);
@@ -680,7 +751,7 @@ std::unordered_map<std::size_t, double> ProtectingBallPlacer::place(Discretizati
         curve.balls = insertBalls(curve, cornerBall(curve, ends[curveIndex].startCorner, 0.0, corners),
                                   cornerBall(curve, ends[curveIndex].endCorner, curve.length, corners), closedLoop);
     }
-    auto rounds = repairBalls(curves, ends, corners, minimumSize);
+    auto rounds = repairBalls(curves, ends, corners, minimumSize, chordDeviationTolerance);
 
     std::size_t curvePoints = 0;
     for (auto& curve : curves)

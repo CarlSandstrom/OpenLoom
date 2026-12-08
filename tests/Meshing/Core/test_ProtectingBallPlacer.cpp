@@ -11,12 +11,24 @@
 #include "Topology/Topology3D.h"
 
 #include <BRepAlgoAPI_Cut.hxx>
+#include <BRepBuilderAPI_MakeEdge.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
+#include <BRepPrimAPI_MakePrism.hxx>
+#include <BRep_Builder.hxx>
+#include <BRep_Tool.hxx>
+#include <GC_MakeArcOfCircle.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
 #include <TopoDS_Shape.hxx>
+#include <TopoDS_Vertex.hxx>
 #include <gp_Pnt.hxx>
+#include <gp_Vec.hxx>
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <numbers>
 #include <optional>
@@ -24,6 +36,7 @@
 #include <string>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -51,14 +64,20 @@ struct Protection
     std::unordered_map<size_t, double> weights;
 };
 
-Protection protect(const TopoDS_Shape& shape, const Geometry3D::DiscretizationSettings3D& settings)
+/// A chord tolerance that flags no pair of neighbours: the approximation
+/// check stays out of tests about other conditions.
+constexpr double NO_CHORD_BOUND = std::numeric_limits<double>::infinity();
+
+Protection protect(const TopoDS_Shape& shape,
+                   const Geometry3D::DiscretizationSettings3D& settings,
+                   double chordDeviationTolerance)
 {
     const Readers::TopoDS_ShapeConverter converter(shape);
     auto discretization =
         BoundaryDiscretizer3D::discretize(converter.getGeometryCollection(), converter.getTopology(), settings);
     Protection protection{std::move(*discretization), {}};
     protection.weights = ProtectingBallPlacer::place(protection.discretization, converter.getTopology(),
-                                                     converter.getGeometryCollection());
+                                                     converter.getGeometryCollection(), chordDeviationTolerance);
     return protection;
 }
 
@@ -103,25 +122,67 @@ void expectCgalProtectionConditions(const Protection& protection, const std::opt
     }
 }
 
+constexpr double LARGE_ARC_RADIUS = 65.0;
+// Tall enough that the cap from the opposite end face (half their distance)
+// stays above the pi/8 spacing of 25.4.
+constexpr double LARGE_ARC_HEIGHT = 100.0;
+constexpr double CHORD_DEVIATION_TOLERANCE = 0.1;
+// The sag of one pi/8 span of the discretization; segments the chord check
+// leaves alone are longer still, as neighbours sit 1.8 radii apart.
+const double PI_OVER_8_SAG = LARGE_ARC_RADIUS * (1.0 - std::cos(std::numbers::pi / 16.0));
+// How far a point may lie off the circle, and off the circle's plane, and
+// still count as on it.
+constexpr double ON_CIRCLE_RADIUS_TOLERANCE = 1e-6;
+constexpr double ON_CIRCLE_HEIGHT_TOLERANCE = 1e-9;
+
+/// The sag of every chord between neighbours on the cylinder's circles: the
+/// chains whose points all lie on the radius at one height.
+std::vector<double> circleChordSags(const Protection& protection)
+{
+    auto& points = protection.discretization.points;
+    std::vector<double> sags;
+    for (auto& [edgeId, chain] : protection.discretization.edgeIdToPointIndicesMap)
+    {
+        auto onCircle = std::ranges::all_of(chain, [&](size_t index)
+                                            {
+                                                auto& point = points[index];
+                                                return std::abs(std::hypot(point.x(), point.y()) - LARGE_ARC_RADIUS) < ON_CIRCLE_RADIUS_TOLERANCE &&
+                                                       std::abs(point.z() - points[chain.front()].z()) < ON_CIRCLE_HEIGHT_TOLERANCE; });
+        if (!onCircle) continue;
+        for (size_t i = 0; i + 1 < chain.size(); ++i)
+        {
+            auto halfChord = (points[chain[i + 1]] - points[chain[i]]).norm() / 2.0;
+            sags.push_back(LARGE_ARC_RADIUS - std::sqrt(LARGE_ARC_RADIUS * LARGE_ARC_RADIUS - halfChord * halfChord));
+        }
+    }
+    return sags;
+}
+
+Protection protectLargeCylinder(double chordDeviationTolerance)
+{
+    return protect(BRepPrimAPI_MakeCylinder(LARGE_ARC_RADIUS, LARGE_ARC_HEIGHT).Shape(),
+                   Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0, 2), chordDeviationTolerance);
+}
+
 } // namespace
 
 TEST(ProtectingBallPlacerTest, SaddleProtectionMeetsCgalConditions)
 {
     expectCgalProtectionConditions(
-        protect(TestSupport::buildSaddleSolid(), Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0, 2)));
+        protect(TestSupport::buildSaddleSolid(), Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0, 2), NO_CHORD_BOUND));
 }
 
 TEST(ProtectingBallPlacerTest, CylinderProtectionMeetsCgalConditions)
 {
     const TopoDS_Shape cylinder = BRepPrimAPI_MakeCylinder(3.0, 8.0).Shape();
     expectCgalProtectionConditions(
-        protect(cylinder, Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi * 2.0 / 20.0 + 0.01, 0)));
+        protect(cylinder, Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi * 2.0 / 20.0 + 0.01, 0), NO_CHORD_BOUND));
 }
 
 TEST(ProtectingBallPlacerTest, BoxProtectionMeetsCgalConditions)
 {
     const TopoDS_Shape box = BRepPrimAPI_MakeBox(4.0, 2.0, 1.0).Shape();
-    expectCgalProtectionConditions(protect(box, Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0, 0)));
+    expectCgalProtectionConditions(protect(box, Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0, 0), NO_CHORD_BOUND));
 }
 
 // A seam twin must share its original edge's protected points, in reverse.
@@ -132,7 +193,7 @@ TEST(ProtectingBallPlacerTest, SeamTwinReusesItsOriginalsPointsReversed)
     auto discretization = BoundaryDiscretizer3D::discretize(
         converter.getGeometryCollection(), converter.getTopology(),
         Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi * 2.0 / 20.0 + 0.01, 0));
-    ProtectingBallPlacer::place(*discretization, converter.getTopology(), converter.getGeometryCollection());
+    ProtectingBallPlacer::place(*discretization, converter.getTopology(), converter.getGeometryCollection(), NO_CHORD_BOUND);
 
     const auto& seams = converter.getTopology().getSeamCollection();
     const auto twins = seams.getSeamTwinEdgeIds();
@@ -160,7 +221,7 @@ TEST(ProtectingBallPlacerTest, DenseSaddleBallsFollowTheSizeFunction)
     // at the apex before it did.
     constexpr double MAXIMUM_RADIUS_TO_SPACING = 1.5;
     const auto weights =
-        ProtectingBallPlacer::place(protection, converter.getTopology(), converter.getGeometryCollection());
+        ProtectingBallPlacer::place(protection, converter.getTopology(), converter.getGeometryCollection(), NO_CHORD_BOUND);
 
     for (const auto& [edgeId, chain] : protection.edgeIdToPointIndicesMap)
     {
@@ -201,7 +262,7 @@ TEST(ProtectingBallPlacerTest, BallsStayClearOfNonIncidentSurfaces)
     auto box = BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape();
     auto pocket = BRepPrimAPI_MakeBox(gp_Pnt(2.0, 2.0, 0.0), 6.0, 6.0, CEILING_HEIGHT).Shape();
     auto protection = protect(BRepAlgoAPI_Cut(box, pocket).Shape(),
-                              Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0, 2));
+                              Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0, 2), NO_CHORD_BOUND);
 
     auto ceilingBallCount = 0;
     for (auto& [index, weight] : protection.weights)
@@ -214,6 +275,81 @@ TEST(ProtectingBallPlacerTest, BallsStayClearOfNonIncidentSurfaces)
 
     EXPECT_GT(ceilingBallCount, 0);
     expectCgalProtectionConditions(protection);
+}
+
+// A pi/8 span of an R = 65 arc sags 1.25, while the surface beside it refines
+// to a 0.1 sag. CGAL's approx_is_too_large check shrinks and repopulates any
+// pair of neighbours whose chord strays further than that from the curve.
+
+TEST(ProtectingBallPlacerTest, LargeArcSegmentsStayWithinChordTolerance)
+{
+    auto protection = protectLargeCylinder(CHORD_DEVIATION_TOLERANCE);
+    auto sags = circleChordSags(protection);
+    ASSERT_FALSE(sags.empty());
+    for (size_t i = 0; i < sags.size(); ++i)
+        EXPECT_LE(sags[i], CHORD_DEVIATION_TOLERANCE) << "chord " << i;
+    expectCgalProtectionConditions(protection);
+}
+
+TEST(ProtectingBallPlacerTest, WithoutChordToleranceLargeArcSegmentsSagFurther)
+{
+    auto sags = circleChordSags(protectLargeCylinder(NO_CHORD_BOUND));
+    ASSERT_FALSE(sags.empty());
+    EXPECT_GT(std::ranges::max(sags), PI_OVER_8_SAG);
+}
+
+// A STEP file may leave a corner off its curves' ends, within its tolerance
+// (0.174 on Flanged_Housing.step). A chord measured from the corner's own
+// point strays half that offset from the curve however close its neighbour
+// comes, so the chord check shrank the balls there to the minimum size. On
+// straight edges it must flag nothing.
+TEST(ProtectingBallPlacerTest, ChordCheckIgnoresCornerOffset)
+{
+    constexpr double CORNER_OFFSET = 0.3;
+    auto box = BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape();
+    auto vertex = TopoDS::Vertex(TopExp_Explorer(box, TopAbs_VERTEX).Current());
+    auto moved = BRep_Tool::Pnt(vertex).Translated(gp_Vec(1.0, 1.0, 1.0).Normalized() * CORNER_OFFSET);
+    BRep_Builder().UpdateVertex(vertex, moved, CORNER_OFFSET);
+    Geometry3D::DiscretizationSettings3D settings(std::nullopt, std::numbers::pi / 8.0, 2);
+
+    auto checked = protect(box, settings, CHORD_DEVIATION_TOLERANCE);
+    EXPECT_EQ(checked.weights, protect(box, settings, NO_CHORD_BOUND).weights);
+    expectCgalProtectionConditions(checked);
+}
+
+// A 10 x 10 square less a quarter disc of radius 10, extruded: at two of its
+// corners the straight edge and the arc leave in the same direction. The
+// corner ball's chord along the arc sags about 0.035; shrinking the corner to
+// meet a tighter tolerance let the line's and arc's balls shrink each other
+// to the minimum size in the narrow gap between them.
+TEST(ProtectingBallPlacerTest, ChordCheckKeepsTangentCornersWide)
+{
+    constexpr double SIDE = 10.0;
+    constexpr double HEIGHT = 5.0;
+    constexpr double TOLERANCE_BELOW_CORNER_SAG = 0.01;
+    gp_Pnt cusp(0.0, 0.0, 0.0);
+    gp_Pnt square(SIDE, 0.0, 0.0);
+    gp_Pnt arcEnd(SIDE, SIDE, 0.0);
+    gp_Pnt arcMiddle(SIDE * std::numbers::sqrt2 / 2.0, SIDE * (1.0 - std::numbers::sqrt2 / 2.0), 0.0);
+    auto wire = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(cusp, square), BRepBuilderAPI_MakeEdge(square, arcEnd),
+                                        BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(arcEnd, arcMiddle, cusp).Value()))
+                    .Wire();
+    auto prism = BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(wire).Face(), gp_Vec(0.0, 0.0, HEIGHT)).Shape();
+    Geometry3D::DiscretizationSettings3D settings(std::nullopt, std::numbers::pi / 8.0, 2);
+
+    auto checked = protect(prism, settings, TOLERANCE_BELOW_CORNER_SAG);
+    auto unchecked = protect(prism, settings, NO_CHORD_BOUND);
+    auto& points = checked.discretization.points;
+    auto tangentCorners = 0;
+    for (auto& [cornerId, index] : checked.discretization.cornerIdToPointIndexMap)
+    {
+        Point3D point = points[index];
+        if (point.head<2>().norm() > 1e-9 && (point.head<2>() - Point2D(SIDE, SIDE)).norm() > 1e-9) continue;
+        ++tangentCorners;
+        EXPECT_EQ(checked.weights.at(index), unchecked.weights.at(index)) << "tangent corner " << cornerId;
+    }
+    EXPECT_EQ(tangentCorners, 4);
+    expectCgalProtectionConditions(checked);
 }
 
 // On Flanged_Housing.step, edge_14 runs within 2.8e-5 of edge_113 with no
@@ -241,6 +377,6 @@ TEST(ProtectingBallPlacerTouchingCurvesTest, SettlesAtMinimumSize)
 
     Protection protection{std::move(*discretization), {}};
     protection.weights =
-        ProtectingBallPlacer::place(protection.discretization, converter.getTopology(), converter.getGeometryCollection());
+        ProtectingBallPlacer::place(protection.discretization, converter.getTopology(), converter.getGeometryCollection(), NO_CHORD_BOUND);
     expectCgalProtectionConditions(protection, minimumSize);
 }
