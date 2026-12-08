@@ -122,6 +122,48 @@ void expectCgalProtectionConditions(const Protection& protection, const std::opt
     }
 }
 
+constexpr double LARGE_ARC_RADIUS = 65.0;
+// Tall enough that the cap from the opposite end face (half their distance)
+// stays above the pi/8 spacing of 25.4.
+constexpr double LARGE_ARC_HEIGHT = 100.0;
+constexpr double CHORD_DEVIATION_TOLERANCE = 0.1;
+// The sag of one pi/8 span of the discretization; segments the chord check
+// leaves alone are longer still, as neighbours sit 1.8 radii apart.
+const double PI_OVER_8_SAG = LARGE_ARC_RADIUS * (1.0 - std::cos(std::numbers::pi / 16.0));
+// How far a point may lie off the circle, and off the circle's plane, and
+// still count as on it.
+constexpr double ON_CIRCLE_RADIUS_TOLERANCE = 1e-6;
+constexpr double ON_CIRCLE_HEIGHT_TOLERANCE = 1e-9;
+
+/// The sag of every chord between neighbours on the cylinder's circles: the
+/// chains whose points all lie on the radius at one height.
+std::vector<double> circleChordSags(const Protection& protection)
+{
+    auto& points = protection.discretization.points;
+    std::vector<double> sags;
+    for (auto& [edgeId, chain] : protection.discretization.edgeIdToPointIndicesMap)
+    {
+        auto onCircle = std::ranges::all_of(chain, [&](size_t index)
+                                            {
+                                                auto& point = points[index];
+                                                return std::abs(std::hypot(point.x(), point.y()) - LARGE_ARC_RADIUS) < ON_CIRCLE_RADIUS_TOLERANCE &&
+                                                       std::abs(point.z() - points[chain.front()].z()) < ON_CIRCLE_HEIGHT_TOLERANCE; });
+        if (!onCircle) continue;
+        for (size_t i = 0; i + 1 < chain.size(); ++i)
+        {
+            auto halfChord = (points[chain[i + 1]] - points[chain[i]]).norm() / 2.0;
+            sags.push_back(LARGE_ARC_RADIUS - std::sqrt(LARGE_ARC_RADIUS * LARGE_ARC_RADIUS - halfChord * halfChord));
+        }
+    }
+    return sags;
+}
+
+Protection protectLargeCylinder(double chordDeviationTolerance)
+{
+    return protect(BRepPrimAPI_MakeCylinder(LARGE_ARC_RADIUS, LARGE_ARC_HEIGHT).Shape(),
+                   Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0, 2), chordDeviationTolerance);
+}
+
 } // namespace
 
 TEST(ProtectingBallPlacerTest, SaddleProtectionMeetsCgalConditions)
@@ -236,47 +278,8 @@ TEST(ProtectingBallPlacerTest, BallsStayClearOfNonIncidentSurfaces)
 }
 
 // A pi/8 span of an R = 65 arc sags 1.25, while the surface beside it refines
-// to a 0.1 sag. CGAL's edge_distance check shrinks and repopulates any pair of
-// neighbours whose chord strays further than that from the curve (OPE-255).
-namespace
-{
-
-constexpr double LARGE_ARC_RADIUS = 65.0;
-// Tall enough that the cap from the opposite end face (half their distance)
-// stays above the pi/8 spacing of 25.4.
-constexpr double LARGE_ARC_HEIGHT = 100.0;
-constexpr double CHORD_DEVIATION_TOLERANCE = 0.1;
-
-/// The sag of every chord between neighbours on the cylinder's circles: the
-/// chains whose points all lie on the radius at one height.
-std::vector<double> circleChordSags(const Protection& protection)
-{
-    auto& points = protection.discretization.points;
-    std::vector<double> sags;
-    for (auto& [edgeId, chain] : protection.discretization.edgeIdToPointIndicesMap)
-    {
-        auto onCircle = std::ranges::all_of(chain, [&](size_t index)
-                                            {
-                                                auto& point = points[index];
-                                                return std::abs(std::hypot(point.x(), point.y()) - LARGE_ARC_RADIUS) < 1e-6 &&
-                                                       std::abs(point.z() - points[chain.front()].z()) < 1e-9; });
-        if (!onCircle) continue;
-        for (size_t i = 0; i + 1 < chain.size(); ++i)
-        {
-            auto halfChord = (points[chain[i + 1]] - points[chain[i]]).norm() / 2.0;
-            sags.push_back(LARGE_ARC_RADIUS - std::sqrt(LARGE_ARC_RADIUS * LARGE_ARC_RADIUS - halfChord * halfChord));
-        }
-    }
-    return sags;
-}
-
-Protection protectLargeCylinder(double chordDeviationTolerance)
-{
-    return protect(BRepPrimAPI_MakeCylinder(LARGE_ARC_RADIUS, LARGE_ARC_HEIGHT).Shape(),
-                   Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0, 2), chordDeviationTolerance);
-}
-
-} // namespace
+// to a 0.1 sag. CGAL's approx_is_too_large check shrinks and repopulates any
+// pair of neighbours whose chord strays further than that from the curve.
 
 TEST(ProtectingBallPlacerTest, LargeArcSegmentsStayWithinChordTolerance)
 {
@@ -292,7 +295,7 @@ TEST(ProtectingBallPlacerTest, WithoutChordToleranceLargeArcSegmentsSagFurther)
 {
     auto sags = circleChordSags(protectLargeCylinder(NO_CHORD_BOUND));
     ASSERT_FALSE(sags.empty());
-    EXPECT_GT(std::ranges::max(sags), 10.0 * CHORD_DEVIATION_TOLERANCE);
+    EXPECT_GT(std::ranges::max(sags), PI_OVER_8_SAG);
 }
 
 // A STEP file may leave a corner off its curves' ends, within its tolerance

@@ -41,7 +41,7 @@ namespace Meshing
  *    neighbours on a curve are both shrunk to at most their distance / 2.1,
  *    and neighbours that no longer overlap along the curve are repopulated
  *    between; repeated until nothing changes, at most 29 rounds.
- *  - Approximation (CGAL's edge_distance, OPE-255): two neighbours whose
+ *  - Approximation (CGAL's approx_is_too_large): two neighbours whose
  *    chord midpoint lies further than chordDeviationTolerance from the curve
  *    at their mid-arc are shrunk to at most their distance / 2.1 and
  *    repopulated, like an intersecting pair. The size function cannot bound
@@ -49,8 +49,10 @@ namespace Meshing
  *    from a corner where two curves are G1-tangent are not checked.
  *  - Minimum size (CGAL's minimal_size, OPE-249): no ball is placed smaller
  *    than 1e-3 of the bounding-box diagonal, and a ball repair would shrink
- *    below it gets exactly that size and is not shrunk again, so curves touching away from a corner cannot shrink each other
- *    without bound. Balls at the minimum size may overlap non-neighbours.
+ *    below it gets exactly that size and is not shrunk by a non-neighbour or
+ *    the chord check again, so curves touching away from a corner cannot
+ *    shrink each other without bound. Balls at the minimum size may overlap
+ *    non-neighbours.
  *
  * The size function is the spacing of the existing boundary discretization
  * along each curve. No ball is wider than half the distance from its centre

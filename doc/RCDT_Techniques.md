@@ -208,7 +208,7 @@ Placement:
   Beyond CGAL, a neighbour hidden inside a larger ball shrinks the larger one
   to their distance — possible next to a large corner ball once the size
   function varies fast.
-- **Approximation** (CGAL's `edge_distance`, `approx_is_too_large`): two
+- **Approximation** (CGAL's `approx_is_too_large`): two
   neighbours along a curve whose chord midpoint lies further than the
   surface's `chordDeviationTolerance` from the curve at their mid-arc are
   shrunk to at most their distance / 2.1, exactly as an intersecting pair, and
@@ -227,7 +227,8 @@ Placement:
 - **Minimum size** (CGAL's `minimal_size`): 1e-3 of the bounding-box
   diagonal, the same floor the surface cap uses. No corner or curve ball is
   placed smaller, and a ball that repair would shrink below it gets exactly
-  that size and is never shrunk again. Two curves that
+  that size and is not shrunk by a non-neighbour or the chord check again.
+  Two curves that
   touch away from a corner -- legal within a STEP file's tolerance -- would
   otherwise shrink each other's balls without bound: on `Flanged_Housing.step`
   the ball count tripled each round and repair never settled (OPE-249). Balls

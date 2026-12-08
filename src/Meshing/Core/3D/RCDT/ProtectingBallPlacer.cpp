@@ -352,20 +352,20 @@ std::set<std::pair<std::string, std::string>> neighbourKeys(const std::vector<Cu
     return neighbours;
 }
 
-/// CGAL's approx_is_too_large: per entry of balls, the shrink target from the
-/// neighbour pairs along a curve whose chord midpoint lies further than
-/// chordDeviationTolerance from the curve at their mid-arc -- their distance /
-/// DISTANCE_DIVISOR, as for intersecting balls -- and infinity elsewhere. A
-/// chord ends at its curve's end, not at a corner off it (OPE-250): no
-/// neighbour comes close enough to bring that chord within half the offset.
+/// CGAL's approx_is_too_large. For each ball, the smallest distance /
+/// DISTANCE_DIVISOR to a neighbour on its curve when their chord's midpoint
+/// lies further than chordDeviationTolerance from the curve at their mid-arc;
+/// infinity if no such neighbour. A chord ends at its curve's end, not at a
+/// corner off it (OPE-250): no neighbour comes close enough to bring that
+/// chord within half the offset.
 /// A chord from a G1-tangent corner is not checked: it spans at least the
 /// corner's radius, and shrinking the corner to meet a tolerance below that
 /// chord's sag pulls the tangent curves' balls into the narrow gap between
 /// the curves, where they shrink each other to the minimum size (OPE-218).
-std::vector<double> approximationTargets(const std::vector<BallEntry>& balls,
-                                         const std::vector<Curve>& curves,
-                                         const std::vector<CurveEnds>& ends,
-                                         double chordDeviationTolerance)
+std::vector<double> chordDeviationShrinkTargets(const std::vector<BallEntry>& balls,
+                                                const std::vector<Curve>& curves,
+                                                const std::vector<CurveEnds>& ends,
+                                                double chordDeviationTolerance)
 {
     std::vector<double> targets(balls.size(), std::numeric_limits<double>::infinity());
 
@@ -397,23 +397,23 @@ std::vector<double> approximationTargets(const std::vector<BallEntry>& balls,
     return targets;
 }
 
-/// One shrink pass over every intersecting pair and every pair approximationTarget
-/// flags, all against the radii as they stood at the start. Returns whether any
-/// radius changed.
+/// One shrink pass over every intersecting pair of non-neighbours and every
+/// pair chordDeviationTarget flags, all against the radii as they stood at the
+/// start. Returns whether any radius changed.
 ///
 /// CGAL's minimal_size: a ball a non-neighbour would shrink below minimumSize
 /// gets exactly minimumSize instead -- raised, if it was smaller -- and is
-/// never shrunk again. Without it, two curves that touch away from a corner
-/// shrink each other's balls without bound and repair never settles
-/// (OPE-249). The radius is exact, not merely floored, so that balls at it
-/// all weigh the same and none hides another.
-bool shrinkIntersectingBalls(const std::vector<BallEntry>& balls,
-                             const std::set<std::pair<std::string, std::string>>& neighbours,
-                             const std::vector<double>& approximationTarget,
-                             double minimumSize)
+/// not shrunk by a non-neighbour or the chord check again. Without it, two
+/// curves that touch away from a corner shrink each other's balls without
+/// bound and repair never settles (OPE-249). The radius is exact, not merely
+/// floored, so that balls at it all weigh the same and none hides another.
+bool shrinkConflictingBalls(const std::vector<BallEntry>& balls,
+                            const std::set<std::pair<std::string, std::string>>& neighbours,
+                            const std::vector<double>& chordDeviationTarget,
+                            double minimumSize)
 {
     std::vector<double> newRadius;
-    auto shrinkTarget = approximationTarget;
+    auto shrinkTarget = chordDeviationTarget;
     for (auto& entry : balls)
         newRadius.push_back(entry.second->radius);
     for (std::size_t i = 0; i < balls.size(); ++i)
@@ -472,8 +472,8 @@ int repairBalls(std::vector<Curve>& curves,
     {
         auto balls = collectBalls(curves, corners);
         auto neighbours = neighbourKeys(curves, ends);
-        auto approximationTarget = approximationTargets(balls, curves, ends, chordDeviationTolerance);
-        bool shrunk = shrinkIntersectingBalls(balls, neighbours, approximationTarget, minimumSize);
+        auto chordDeviationTarget = chordDeviationShrinkTargets(balls, curves, ends, chordDeviationTolerance);
+        bool shrunk = shrinkConflictingBalls(balls, neighbours, chordDeviationTarget, minimumSize);
 
         bool repopulated = false;
         for (std::size_t curveIndex = 0; curveIndex < curves.size(); ++curveIndex)
