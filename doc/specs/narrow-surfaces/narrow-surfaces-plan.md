@@ -156,7 +156,7 @@ What must not change:
    - Purpose: by default, a narrow surface next to a flat neighbour stops producing defects.
    - Changes: flatness measurement across a shared edge; a grouper turning stage 01's narrow list into composites (joining caller composites); `RCDTMesher` rebuilding its topology with them; `compositeNarrowSurfaces` setting; report list; tests.
    - Read it as: a topology step before protection, with no change to the meshing algorithm.
-   - Spec: `narrow-surfaces-stage-02.md` (skeleton).
+   - Spec: `narrow-surfaces-stage-02.md` (complete, 2026-12-12).
    - Validation: face_52 merged in a valid test; clip-4 face_17 not merged; goldens unchanged.
 3. **Stage 03: trim-following stand-in mesh.**
    - Purpose: restriction sees narrow faces without fine sampling.
