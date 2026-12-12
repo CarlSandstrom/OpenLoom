@@ -3,6 +3,7 @@
 #include "Meshing/Data/3D/BoundaryDefectReport3D.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <sstream>
 #include <string>
 
@@ -30,6 +31,18 @@ void BoundaryDefectPrinter::printNarrowSurfaces(std::ostream& stream, const Mesh
     for (auto& narrowSurface : report.narrowSurfaces)
         stream << "narrow surface " << narrowSurface.surfaceId << ": width " << narrowSurface.width << ", between "
                << formatPoint(narrowSurface.points[0]) << " and " << formatPoint(narrowSurface.points[1]) << "\n";
+}
+
+void BoundaryDefectPrinter::printAutomaticComposites(std::ostream& stream,
+                                                     const Meshing::BoundaryDefectReport3D& report)
+{
+    for (auto& composite : report.automaticComposites)
+    {
+        stream << "automatic composite " << composite.id << ":";
+        for (std::size_t index = 0; index < composite.surfaceIds.size(); ++index)
+            stream << (index == 0 ? " " : ", ") << composite.surfaceIds[index];
+        stream << "\n";
+    }
 }
 
 namespace

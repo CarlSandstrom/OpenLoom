@@ -142,6 +142,7 @@ void meshAndExport(const Readers::TopoDS_ShapeConverter& converter,
               << " triangles, " << surfaceMesh.faceTriangleIds.size() << " faces\n";
     std::cout << "Boundary defects: " << mesher.getBoundaryDefects()->defects.size() << "\n";
     BoundaryDefectPrinter::printNarrowSurfaces(std::cout, *mesher.getBoundaryDefects());
+    BoundaryDefectPrinter::printAutomaticComposites(std::cout, *mesher.getBoundaryDefects());
 
     Export::VtkExporter exporter;
     exporter.writeSurfaceMesh(surfaceMesh, name + "3D.vtu");

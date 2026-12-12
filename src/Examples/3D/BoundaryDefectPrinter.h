@@ -22,4 +22,8 @@ public:
     /// Writes `narrow surface <id>: width <w>, between <point> and <point>`
     /// for each surface the report lists as narrow.
     static void printNarrowSurfaces(std::ostream& stream, const Meshing::BoundaryDefectReport3D& report);
+
+    /// Writes `automatic composite <id>: <surface>, <surface>, ...` for each
+    /// composite the mesher built or extended to absorb narrow surfaces.
+    static void printAutomaticComposites(std::ostream& stream, const Meshing::BoundaryDefectReport3D& report);
 };

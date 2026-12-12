@@ -1,18 +1,24 @@
 /**
  * @file ThinStripBoxSurface.cc
  * @brief Three boxes 10, 0.01 and 10 wide fused side by side: four narrow
- * strip faces lying flat between wide faces.
+ * strip faces lying flat between wide faces, meshed with and without merging
+ * them into composites.
  *
  * Each box is 10 deep and 10 high. The fuse keeps the coplanar faces of
  * neighbouring boxes separate, so the middle box leaves strips 0.01 wide on
  * the top, bottom, front and back, each between two wide faces it continues
  * flat: the shape of face_52 between face_83 and face_84 on
  * Flanged_Housing.step (OPE-257). The strips are narrower than the default
- * minimum feature width, so they are reported as narrow surfaces.
+ * minimum feature width.
+ *
+ * The first run turns compositeNarrowSurfaces off, so the strips are meshed
+ * as they are and reported as narrow. The second, with the default settings,
+ * merges each strip with its two neighbours into an automatic composite.
  *
  * Exports:
- *   - ThinStripBoxSurface3D.vtu : surface mesh (color by SurfaceID)
- *   - ThinStripBoxSurface.nodes.tsv, ThinStripBoxSurface.cells.tsv : the same mesh as tables
+ *   - ThinStripBoxUnmergedSurface3D.vtu : strips meshed as modelled (color by SurfaceID)
+ *   - ThinStripBoxSurface3D.vtu         : strips merged into automatic composites
+ *   - and each as .nodes.tsv / .cells.tsv tables
  */
 
 #include "BoundaryDefectPrinter.h"
@@ -30,6 +36,14 @@
 #include <gp_Pnt.hxx>
 #include <iostream>
 #include <numbers>
+#include <string>
+
+namespace
+{
+void meshAndExport(const Readers::TopoDS_ShapeConverter& converter,
+                   const Meshing::SurfaceMesh3DQualitySettings& qualitySettings,
+                   const std::string& name);
+} // namespace
 
 int main()
 {
@@ -51,22 +65,41 @@ int main()
     Readers::TopoDS_ShapeConverter converter(shape);
     std::cout << "Faces: " << converter.getTopology().getAllSurfaceIds().size() << "\n";
 
+    Meshing::SurfaceMesh3DQualitySettings unmerged;
+    unmerged.compositeNarrowSurfaces = false;
+    std::cout << "\n== Narrow surfaces left as modelled\n";
+    meshAndExport(converter, unmerged, "ThinStripBoxUnmergedSurface");
+
+    std::cout << "\n== Narrow surfaces merged into automatic composites (default)\n";
+    meshAndExport(converter, Meshing::SurfaceMesh3DQualitySettings{}, "ThinStripBoxSurface");
+
+    return 0;
+}
+
+namespace
+{
+
+void meshAndExport(const Readers::TopoDS_ShapeConverter& converter,
+                   const Meshing::SurfaceMesh3DQualitySettings& qualitySettings,
+                   const std::string& name)
+{
     Geometry3D::DiscretizationSettings3D settings(std::nullopt, std::numbers::pi / 8.0, 2);
     Meshing::SurfaceMesher3D mesher(converter.getGeometryCollection(),
                                     converter.getTopology(),
                                     settings,
-                                    Meshing::SurfaceMesh3DQualitySettings{});
+                                    qualitySettings);
     mesher.mesh();
     auto& surfaceMesh = *mesher.getMesh();
     std::cout << "SurfaceMesh3D: " << surfaceMesh.nodes.size() << " nodes, " << surfaceMesh.triangles.size()
               << " triangles, " << surfaceMesh.faceTriangleIds.size() << " faces\n";
     std::cout << "Boundary defects: " << mesher.getBoundaryDefects()->defects.size() << "\n";
     BoundaryDefectPrinter::printNarrowSurfaces(std::cout, *mesher.getBoundaryDefects());
+    BoundaryDefectPrinter::printAutomaticComposites(std::cout, *mesher.getBoundaryDefects());
 
     Export::VtkExporter exporter;
-    exporter.writeSurfaceMesh(surfaceMesh, "ThinStripBoxSurface3D.vtu");
-    std::cout << "Exported surface mesh to ThinStripBoxSurface3D.vtu (color by SurfaceID)\n";
-    Export::TsvExporter::writeSurfaceMesh(surfaceMesh, "ThinStripBoxSurface");
-
-    return 0;
+    exporter.writeSurfaceMesh(surfaceMesh, name + "3D.vtu");
+    std::cout << "Exported surface mesh to " << name << "3D.vtu (color by SurfaceID)\n";
+    Export::TsvExporter::writeSurfaceMesh(surfaceMesh, name);
 }
+
+} // namespace
