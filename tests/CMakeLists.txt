@@ -61,6 +61,7 @@ set(TEST_SOURCES
     Meshing/Core/test_NonIncidentSurfaceDistance.cpp
     Meshing/Core/test_NarrowSurfaceFinder.cpp
     Meshing/Core/test_EdgeWedgeAngle.cpp
+    Meshing/Core/test_NarrowSurfaceGrouper.cpp
     Meshing/Core/test_SurfaceProjector.cpp
     Meshing/Core/test_SurfaceTessellation.cpp
     Meshing/Core/test_RestrictedFaceAudit.cpp

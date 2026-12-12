@@ -83,6 +83,7 @@ One executable per `.cc` file under `src/Examples/`, built to the same path unde
 - `ThinFinSurfaceMesh` - Stress: 100×10×0.5 fin
 - `ThinCapBoxSurface` - A curve closer to another surface than its protecting balls are wide
 - `SteppedCylinderSurfaceMesh` - Two near-equal cylinders, plain and as a composite surface
+- `ThinStripBoxSurface` - Three fused boxes leaving strips 0.01 wide flat between wide faces
 - `MeshStepFile3DSurface` - Mesh any 3D STEP file
 
 3D volume executables in `build/src/Examples/3D/Volume/`:
