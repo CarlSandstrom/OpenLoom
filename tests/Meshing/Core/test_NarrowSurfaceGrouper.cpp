@@ -91,8 +91,7 @@ TEST(NarrowSurfaceGrouperTest, MergesStripWithBothCoplanarNeighbours)
     ASSERT_EQ(grouping.composites.size(), 1u);
     EXPECT_EQ(grouping.composites[0].id, "auto_" + stripTop);
     EXPECT_EQ(grouping.composites[0].surfaceIds, sorted({leftTop, stripTop, rightTop}));
-    ASSERT_EQ(grouping.automaticComposites.size(), 1u);
-    EXPECT_EQ(grouping.automaticComposites[0].id, "auto_" + stripTop);
+    EXPECT_EQ(grouping.automaticCompositeIds, std::vector<std::string>{"auto_" + stripTop});
     EXPECT_TRUE(grouping.unmergedNarrowSurfaces.empty());
 }
 
@@ -106,7 +105,7 @@ TEST(NarrowSurfaceGrouperTest, LeavesStripAtRightAngleStepUnmerged)
         NarrowSurfaceGrouper::group(converter.getGeometryCollection(), converter.getTopology(), {strip(step)});
 
     EXPECT_TRUE(grouping.composites.empty());
-    EXPECT_TRUE(grouping.automaticComposites.empty());
+    EXPECT_TRUE(grouping.automaticCompositeIds.empty());
     ASSERT_EQ(grouping.unmergedNarrowSurfaces.size(), 1u);
     EXPECT_EQ(grouping.unmergedNarrowSurfaces[0].surfaceId, step);
 }
@@ -127,15 +126,17 @@ TEST(NarrowSurfaceGrouperTest, JoinsOneOfTwoCallerComposites)
 
     auto grouping = NarrowSurfaceGrouper::group(converter.getGeometryCollection(), topology, {strip(stripTop)});
 
-    ASSERT_EQ(grouping.automaticComposites.size(), 1u);
-    auto& extended = grouping.automaticComposites[0];
-    auto& untouched = extended.id == "left" ? callerComposites[1] : callerComposites[0];
-    auto& original = extended.id == "left" ? callerComposites[0] : callerComposites[1];
+    ASSERT_EQ(grouping.automaticCompositeIds.size(), 1u);
+    auto& extendedId = grouping.automaticCompositeIds[0];
+    auto& untouched = extendedId == "left" ? callerComposites[1] : callerComposites[0];
+    auto& original = extendedId == "left" ? callerComposites[0] : callerComposites[1];
     auto expectedMembers = original.surfaceIds;
     expectedMembers.push_back(stripTop);
-    EXPECT_EQ(extended.surfaceIds, sorted(expectedMembers));
 
     ASSERT_EQ(grouping.composites.size(), 2u);
+    auto extended = std::ranges::find(grouping.composites, extendedId, &Topology3D::CompositeSurface::id);
+    ASSERT_NE(extended, grouping.composites.end());
+    EXPECT_EQ(extended->surfaceIds, sorted(expectedMembers));
     auto kept = std::ranges::find(grouping.composites, untouched.id, &Topology3D::CompositeSurface::id);
     ASSERT_NE(kept, grouping.composites.end());
     EXPECT_EQ(kept->surfaceIds, untouched.surfaceIds);

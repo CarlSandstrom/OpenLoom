@@ -27,18 +27,13 @@
  *   - SteppedCylinderCompositeSurfaceMesh3D.vtu : step merged into the side
  */
 
-#include "BoundaryDefectPrinter.h"
 #include "Common/Logging.h"
-#include "Export/TsvExporter.h"
-#include "Export/VtkExporter.h"
-#include "Geometry/3D/Base/DiscretizationSettings3D.h"
 #include "Geometry/3D/Base/GeometryCollection3D.h"
 #include "Geometry/3D/Base/ISurface3D.h"
-#include "Meshing/Core/3D/Surface/SurfaceMesher3D.h"
-#include "Meshing/Data/3D/BoundaryDefectReport3D.h"
 #include "Meshing/Data/3D/SurfaceMesh3DQualitySettings.h"
 #include "MeshingOptions.h"
 #include "Readers/OpenCascade/TopoDS_ShapeConverter.h"
+#include "SurfaceMeshExample.h"
 #include "Topology/CompositeTopologyBuilder.h"
 #include "Topology/Topology3D.h"
 #include <BRepAlgoAPI_Fuse.hxx>
@@ -50,17 +45,12 @@
 #include <gp_Dir.hxx>
 #include <gp_Pnt.hxx>
 #include <iostream>
-#include <numbers>
 #include <string>
 #include <string_view>
 
 namespace
 {
 std::string surfaceIdAtHeight(const Readers::TopoDS_ShapeConverter& converter, double z);
-void meshAndExport(const Readers::TopoDS_ShapeConverter& converter,
-                   const Topology3D::Topology3D& topology,
-                   const Meshing::SurfaceMesh3DQualitySettings& qualitySettings,
-                   const std::string& name);
 } // namespace
 
 int main(int argc, char* argv[])
@@ -96,14 +86,16 @@ int main(int argc, char* argv[])
     std::cout << "Faces: " << converter.getTopology().getAllSurfaceIds().size() << "\n";
 
     std::cout << "\n== As modelled\n";
-    meshAndExport(converter, converter.getTopology(), qualitySettings, "SteppedCylinderSurfaceMesh");
+    SurfaceMeshExample::meshAndExport(converter.getGeometryCollection(), converter.getTopology(), qualitySettings,
+                                      "SteppedCylinderSurfaceMesh");
 
     auto stepId = surfaceIdAtHeight(converter, length);
     auto sideId = surfaceIdAtHeight(converter, 1.5 * length);
     std::cout << "\n== Composite: step " << stepId << " merged into side " << sideId << "\n";
     auto compositeTopology =
         Topology3D::CompositeTopologyBuilder::build(converter.getTopology(), {{"stepped_side", {stepId, sideId}}});
-    meshAndExport(converter, compositeTopology, qualitySettings, "SteppedCylinderCompositeSurfaceMesh");
+    SurfaceMeshExample::meshAndExport(converter.getGeometryCollection(), compositeTopology, qualitySettings,
+                                      "SteppedCylinderCompositeSurfaceMesh");
 
     return 0;
 }
@@ -124,30 +116,6 @@ std::string surfaceIdAtHeight(const Readers::TopoDS_ShapeConverter& converter, d
         if (std::abs(midpoint.z() - z) < 1e-9) return surfaceId;
     }
     return {};
-}
-
-void meshAndExport(const Readers::TopoDS_ShapeConverter& converter,
-                   const Topology3D::Topology3D& topology,
-                   const Meshing::SurfaceMesh3DQualitySettings& qualitySettings,
-                   const std::string& name)
-{
-    Geometry3D::DiscretizationSettings3D settings(std::nullopt, std::numbers::pi / 8.0, 2);
-    Meshing::SurfaceMesher3D mesher(converter.getGeometryCollection(),
-                                    topology,
-                                    settings,
-                                    qualitySettings);
-    mesher.mesh();
-    auto& surfaceMesh = *mesher.getMesh();
-    std::cout << "SurfaceMesh3D: " << surfaceMesh.nodes.size() << " nodes, " << surfaceMesh.triangles.size()
-              << " triangles, " << surfaceMesh.faceTriangleIds.size() << " faces\n";
-    std::cout << "Boundary defects: " << mesher.getBoundaryDefects()->defects.size() << "\n";
-    BoundaryDefectPrinter::printNarrowSurfaces(std::cout, *mesher.getBoundaryDefects());
-    BoundaryDefectPrinter::printAutomaticComposites(std::cout, *mesher.getBoundaryDefects());
-
-    Export::VtkExporter exporter;
-    exporter.writeSurfaceMesh(surfaceMesh, name + "3D.vtu");
-    std::cout << "Exported surface mesh to " << name << "3D.vtu (color by SurfaceID)\n";
-    Export::TsvExporter::writeSurfaceMesh(surfaceMesh, name);
 }
 
 } // namespace

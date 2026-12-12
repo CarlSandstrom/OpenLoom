@@ -1,8 +1,8 @@
 #include "Topology/CompositeTopologyBuilder.h"
+#include "Common/DisjointSets.h"
 #include "Common/Exceptions/TopologyException.h"
 #include <algorithm>
 #include <iterator>
-#include <numeric>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -110,8 +110,10 @@ void requireExistingCompositesWhole(const CompositeSurfaceCollection& existing,
         bool whole = std::ranges::all_of(memberIds, [&](const std::string& surfaceId)
                                          { return replacement.getCompositeId(surfaceId) == replacementId; });
         if (!whole)
+        {
             OPENLOOM_THROW_TOPOLOGY(INCONSISTENT_TOPOLOGY,
                                     "Composite '" + compositeId + "' must lie whole inside one new composite");
+        }
     }
 }
 
@@ -150,16 +152,6 @@ IdSet findInternalEdges(const Topology3D& topology,
     return internalEdgeIds;
 }
 
-std::size_t findRoot(std::vector<std::size_t>& parents, std::size_t index)
-{
-    while (parents[index] != index)
-    {
-        parents[index] = parents[parents[index]];
-        index = parents[index];
-    }
-    return index;
-}
-
 // The members of one existing composite count as connected: the edges that
 // joined them were dropped when that composite was built.
 void requireConnected(const CompositeSurface& composite, const Topology3D& topology, const IdSet& internalEdgeIds)
@@ -170,42 +162,29 @@ void requireConnected(const CompositeSurface& composite, const Topology3D& topol
         memberIndices.emplace(composite.surfaceIds[index], index);
     }
 
-    std::vector<std::size_t> parents(composite.surfaceIds.size());
-    std::iota(parents.begin(), parents.end(), 0);
-    std::size_t componentCount = parents.size();
-    auto unite = [&](std::size_t first, std::size_t other)
-    {
-        auto firstRoot = findRoot(parents, first);
-        auto otherRoot = findRoot(parents, other);
-        if (firstRoot == otherRoot)
-            return;
-        parents[otherRoot] = firstRoot;
-        --componentCount;
-    };
+    Common::DisjointSets members(composite.surfaceIds.size());
 
     auto& existing = topology.getCompositeSurfaceCollection();
-    std::unordered_map<std::string, std::size_t> firstMemberByExistingComposite;
+    std::unordered_map<std::string, std::size_t> memberIndexByExistingComposite;
     for (std::size_t index = 0; index < composite.surfaceIds.size(); ++index)
     {
-        auto [first, inserted] =
-            firstMemberByExistingComposite.emplace(existing.getCompositeId(composite.surfaceIds[index]), index);
-        if (!inserted)
-            unite(first->second, index);
+        auto [entry, inserted] =
+            memberIndexByExistingComposite.emplace(existing.getCompositeId(composite.surfaceIds[index]), index);
+        if (!inserted) members.unite(entry->second, index);
     }
 
     for (auto& edgeId : internalEdgeIds)
     {
         auto& adjacentSurfaceIds = topology.getEdge(edgeId).getAdjacentSurfaceIds();
-        auto first = memberIndices.find(adjacentSurfaceIds.front());
-        if (first == memberIndices.end())
-            continue;
+        auto adjacentMember = memberIndices.find(adjacentSurfaceIds.front());
+        if (adjacentMember == memberIndices.end()) continue;
         for (auto& surfaceId : adjacentSurfaceIds)
         {
-            unite(first->second, memberIndices.at(surfaceId));
+            members.unite(adjacentMember->second, memberIndices.at(surfaceId));
         }
     }
 
-    if (componentCount != 1)
+    if (members.getSetCount() != 1)
         OPENLOOM_THROW_TOPOLOGY(INVALID_CONNECTION,
                                 "Surfaces of composite '" + composite.id + "' are not connected through shared edges");
 }

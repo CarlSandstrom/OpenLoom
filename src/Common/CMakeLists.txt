@@ -3,6 +3,7 @@ add_subdirectory(Exceptions)
 
 add_library(Common STATIC
     BoundingBox2D.cpp
+    DisjointSets.cpp
 )
 
 target_include_directories(Common PUBLIC

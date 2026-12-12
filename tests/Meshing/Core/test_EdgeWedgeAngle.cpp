@@ -21,7 +21,7 @@ using namespace Meshing;
 namespace
 {
 
-constexpr double STEP_LENGTH = 0.25;
+constexpr double PROBE_DISTANCE = 0.25;
 constexpr double ANGLE_TOLERANCE_DEGREES = 0.5;
 
 // The unit square leaving the x-axis segment [0, 1] in direction
@@ -47,7 +47,7 @@ std::optional<double> measureWedge(double wedgeDegrees)
 {
     auto first = squareLeavingXAxis(90.0);
     auto second = squareLeavingXAxis(90.0 + wedgeDegrees);
-    return EdgeWedgeAngle::measure(xAxisEdge(), first, second, STEP_LENGTH);
+    return EdgeWedgeAngle::measure(xAxisEdge(), first, second, PROBE_DISTANCE);
 }
 
 /// A surface that can never be projected onto.
@@ -86,7 +86,6 @@ TEST(EdgeWedgeAngleTest, RightAngleStepIs90Degrees)
     EXPECT_NEAR(*angle, 90.0, ANGLE_TOLERANCE_DEGREES);
 }
 
-// clip-4's face_17 meets its neighbours at 17.5 degrees.
 TEST(EdgeWedgeAngleTest, SharpFoldIs17Point5Degrees)
 {
     auto angle = measureWedge(17.5);
@@ -98,10 +97,10 @@ TEST(EdgeWedgeAngleTest, FailedProjectionGivesNullopt)
 {
     auto square = squareLeavingXAxis(90.0);
     UnprojectableSurface unprojectable;
-    EXPECT_FALSE(EdgeWedgeAngle::measure(xAxisEdge(), square, unprojectable, STEP_LENGTH).has_value());
+    EXPECT_FALSE(EdgeWedgeAngle::measure(xAxisEdge(), square, unprojectable, PROBE_DISTANCE).has_value());
 }
 
-TEST(EdgeWedgeAngleTest, ThrowsOnNonPositiveStep)
+TEST(EdgeWedgeAngleTest, ThrowsOnNonPositiveProbeDistance)
 {
     auto square = squareLeavingXAxis(90.0);
     EXPECT_THROW(EdgeWedgeAngle::measure(xAxisEdge(), square, square, 0.0), OpenLoom::MeshException);

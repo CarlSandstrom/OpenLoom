@@ -45,9 +45,9 @@ struct SurfaceMesh3DQualitySettings
     std::optional<double> minimumFeatureWidth;
 
     /// Merge each surface narrower than minimumFeatureWidth with the
-    /// neighbours it continues within 10 degrees of flat, as a composite
-    /// surface, before the boundary is protected (NarrowSurfaceGrouper). The
-    /// CAD geometry is untouched. A narrow surface with no such neighbour
+    /// neighbours it continues flat, as a composite surface, before the
+    /// boundary is protected; NarrowSurfaceGrouper sets what counts as flat.
+    /// The CAD geometry is untouched. A narrow surface with no flat neighbour
     /// stays as it is and stays reported.
     bool compositeNarrowSurfaces = true;
 

@@ -56,7 +56,9 @@ struct NarrowSurface3D
 };
 
 /// A composite surface the mesher built or extended to absorb narrow
-/// surfaces (SurfaceMesh3DQualitySettings::compositeNarrowSurfaces).
+/// surfaces (SurfaceMesh3DQualitySettings::compositeNarrowSurfaces). The same
+/// shape as Topology3D::CompositeSurface, kept separate so Meshing/Data does
+/// not depend on Topology/.
 struct AutomaticComposite3D
 {
     /// The caller composite it extends, or auto_<smallest narrow id in it>.

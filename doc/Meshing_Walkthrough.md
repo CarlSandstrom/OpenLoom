@@ -26,6 +26,8 @@ One 3D tetrahedralization is built and refined. Surface triangles are not constr
 
 Walk only the **corners and curves** (where CAD faces meet) and place points along them. Spacing comes from a tangent-angle bound, which limits how far a curve may turn between two points, so it does not depend on model scale. Straight edges get only their endpoints. Each face also gets a sparse grid of interior points (one per face by default); refinement (5) adds the rest.
 
+A face narrower than the minimum feature width is then merged with the neighbours it continues flat into a composite surface (`NarrowSurfaceGrouper`), and if any merged, the boundary is sampled again without the curves between them.
+
 **Feeds step 2:** the point spacing becomes the size of each ball.
 
 ## 2. Place protecting balls

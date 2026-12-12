@@ -1,5 +1,6 @@
 #include "Meshing/Core/3D/General/NarrowSurfaceGrouper.h"
 
+#include "Common/DisjointSets.h"
 #include "Geometry/3D/Base/GeometryCollection3D.h"
 #include "Meshing/Core/3D/General/EdgeWedgeAngle.h"
 #include "Topology/CompositeSurfaceCollection.h"
@@ -9,9 +10,11 @@
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <iterator>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <string>
 #include <utility>
@@ -22,12 +25,18 @@ namespace Meshing
 namespace
 {
 
-constexpr double FLATNESS_TOLERANCE_DEGREES = 10.0;
-constexpr double STEP_PER_WIDTH = 0.25;
+constexpr double PROBE_DISTANCE_PER_WIDTH = 0.25;
 
 using MembersByComposite = std::map<std::string, std::vector<std::string>>;
 
-/// A curve between a member of the narrow unit and a member of a neighbour.
+/// The topology's labels in id order, and each one's index in that order.
+struct LabelIndex
+{
+    std::vector<std::string> labelIds;
+    std::map<std::string, std::size_t> indexById;
+};
+
+/// A curve between a member of the narrow label and a member of a neighbour.
 struct SharedEdge
 {
     std::string edgeId;
@@ -35,14 +44,115 @@ struct SharedEdge
     std::string neighbourSurfaceId;
 };
 
-std::vector<std::string> membersOf(const std::string& unitId, const MembersByComposite& callerComposites)
+LabelIndex indexLabels(const Topology3D::Topology3D& topology);
+std::vector<std::string> flatNeighboursToJoin(const Geometry3D::GeometryCollection3D& geometry,
+                                              const Topology3D::Topology3D& topology,
+                                              const MembersByComposite& callerComposites,
+                                              const NarrowSurface3D& narrow);
+bool uniteUnlessTwoCallerComposites(Common::DisjointSets& groups,
+                                    std::map<std::size_t, std::string>& callerCompositeByRoot,
+                                    std::size_t index0,
+                                    std::size_t index1);
+std::vector<std::string> expandToSurfaces(const std::vector<std::string>& labelIds,
+                                          const MembersByComposite& callerComposites);
+
+} // namespace
+
+NarrowSurfaceGrouping NarrowSurfaceGrouper::group(const Geometry3D::GeometryCollection3D& geometry,
+                                                  const Topology3D::Topology3D& topology,
+                                                  const std::vector<NarrowSurface3D>& narrowSurfaces)
 {
-    auto composite = callerComposites.find(unitId);
-    return composite == callerComposites.end() ? std::vector<std::string>{unitId} : composite->second;
+    auto callerComposites = topology.getCompositeSurfaceCollection().getMembersByComposite();
+    auto labels = indexLabels(topology);
+
+    Common::DisjointSets groups(labels.labelIds.size());
+    std::map<std::size_t, std::string> callerCompositeByRoot;
+    for (auto& compositeId : std::views::keys(callerComposites))
+    {
+        callerCompositeByRoot.emplace(labels.indexById.at(compositeId), compositeId);
+    }
+
+    auto narrowInIdOrder = narrowSurfaces;
+    std::ranges::sort(narrowInIdOrder, {}, &NarrowSurface3D::surfaceId);
+    for (auto& narrow : narrowInIdOrder)
+    {
+        auto narrowIndex = labels.indexById.at(narrow.surfaceId);
+        for (auto& neighbourId : flatNeighboursToJoin(geometry, topology, callerComposites, narrow))
+        {
+            auto neighbourIndex = labels.indexById.at(neighbourId);
+            if (uniteUnlessTwoCallerComposites(groups, callerCompositeByRoot, narrowIndex, neighbourIndex)) continue;
+            spdlog::warn("NarrowSurfaceGrouper: {} is not merged with {}: that would join caller composites {} and {}",
+                         narrow.surfaceId, neighbourId, callerCompositeByRoot.at(groups.findRoot(narrowIndex)),
+                         callerCompositeByRoot.at(groups.findRoot(neighbourIndex)));
+        }
+    }
+
+    std::map<std::size_t, std::vector<std::string>> labelIdsByRoot;
+    for (std::size_t index = 0; index < labels.labelIds.size(); ++index)
+    {
+        labelIdsByRoot[groups.findRoot(index)].push_back(labels.labelIds[index]);
+    }
+
+    std::set<std::string> narrowIds;
+    for (auto& narrow : narrowSurfaces)
+    {
+        narrowIds.insert(narrow.surfaceId);
+    }
+
+    NarrowSurfaceGrouping grouping;
+    std::set<std::string> mergedLabelIds;
+    for (auto& [root, labelIds] : labelIdsByRoot)
+    {
+        if (labelIds.size() < 2) continue;
+        mergedLabelIds.insert(labelIds.begin(), labelIds.end());
+
+        auto callerComposite = callerCompositeByRoot.find(root);
+        auto compositeId =
+            callerComposite != callerCompositeByRoot.end() ? callerComposite->second : "auto_" + std::ranges::min(labelIds | std::views::filter([&](const std::string& labelId)
+                                                                                                                                                { return narrowIds.contains(labelId); }));
+        grouping.composites.push_back({compositeId, expandToSurfaces(labelIds, callerComposites)});
+        grouping.automaticCompositeIds.push_back(compositeId);
+    }
+
+    for (auto& [compositeId, memberIds] : callerComposites)
+    {
+        if (!mergedLabelIds.contains(compositeId)) grouping.composites.push_back({compositeId, memberIds});
+    }
+
+    std::ranges::copy_if(narrowSurfaces, std::back_inserter(grouping.unmergedNarrowSurfaces),
+                         [&](const NarrowSurface3D& narrow)
+                         { return !mergedLabelIds.contains(narrow.surfaceId); });
+    return grouping;
+}
+
+namespace
+{
+
+LabelIndex indexLabels(const Topology3D::Topology3D& topology)
+{
+    auto& composites = topology.getCompositeSurfaceCollection();
+    std::set<std::string> labelIds;
+    for (auto& surfaceId : topology.getAllSurfaceIds())
+    {
+        labelIds.insert(composites.getCompositeId(surfaceId));
+    }
+
+    LabelIndex index{{labelIds.begin(), labelIds.end()}, {}};
+    for (std::size_t position = 0; position < index.labelIds.size(); ++position)
+    {
+        index.indexById.emplace(index.labelIds[position], position);
+    }
+    return index;
+}
+
+std::vector<std::string> membersOf(const std::string& labelId, const MembersByComposite& callerComposites)
+{
+    auto composite = callerComposites.find(labelId);
+    return composite == callerComposites.end() ? std::vector<std::string>{labelId} : composite->second;
 }
 
 std::map<std::string, std::vector<SharedEdge>> sharedEdgesByNeighbour(const Topology3D::Topology3D& topology,
-                                                                      const std::string& unitId,
+                                                                      const std::string& labelId,
                                                                       const std::vector<std::string>& memberIds)
 {
     auto& composites = topology.getCompositeSurfaceCollection();
@@ -53,13 +163,12 @@ std::map<std::string, std::vector<SharedEdge>> sharedEdgesByNeighbour(const Topo
     {
         for (auto& edgeId : topology.getSurface(memberId).getBoundaryEdgeIds())
         {
-            if (seams.isSeamTwin(edgeId))
-                continue;
+            if (seams.isSeamTwin(edgeId)) continue;
             for (auto& neighbourId : topology.getEdge(edgeId).getAdjacentSurfaceIds())
             {
-                auto& neighbourUnitId = composites.getCompositeId(neighbourId);
-                if (neighbourUnitId != unitId)
-                    edgesByNeighbour[neighbourUnitId].push_back({edgeId, memberId, neighbourId});
+                auto& neighbourLabelId = composites.getCompositeId(neighbourId);
+                if (neighbourLabelId != labelId)
+                    edgesByNeighbour[neighbourLabelId].push_back({edgeId, memberId, neighbourId});
             }
         }
     }
@@ -70,7 +179,7 @@ std::map<std::string, std::vector<SharedEdge>> sharedEdgesByNeighbour(const Topo
 // measured.
 std::optional<double> smallestWedgeAngle(const Geometry3D::GeometryCollection3D& geometry,
                                          const std::vector<SharedEdge>& sharedEdges,
-                                         double stepLength)
+                                         double probeDistance)
 {
     double smallest = 180.0;
     for (auto& shared : sharedEdges)
@@ -78,113 +187,72 @@ std::optional<double> smallestWedgeAngle(const Geometry3D::GeometryCollection3D&
         auto angle = EdgeWedgeAngle::measure(*geometry.getEdge(shared.edgeId),
                                              *geometry.getSurface(shared.narrowSurfaceId),
                                              *geometry.getSurface(shared.neighbourSurfaceId),
-                                             stepLength);
-        if (!angle)
-            return std::nullopt;
+                                             probeDistance);
+        if (!angle) return std::nullopt;
         smallest = std::min(smallest, *angle);
     }
     return smallest;
 }
 
 // Every flat plain-surface neighbour, and the flattest flat caller composite.
-std::vector<std::string> chooseNeighbours(const Geometry3D::GeometryCollection3D& geometry,
-                                          const Topology3D::Topology3D& topology,
-                                          const MembersByComposite& callerComposites,
-                                          const NarrowSurface3D& narrow)
+std::vector<std::string> flatNeighboursToJoin(const Geometry3D::GeometryCollection3D& geometry,
+                                              const Topology3D::Topology3D& topology,
+                                              const MembersByComposite& callerComposites,
+                                              const NarrowSurface3D& narrow)
 {
-    std::vector<std::string> chosen;
+    std::vector<std::string> neighbourIds;
     std::optional<std::pair<double, std::string>> flattestComposite;
 
     auto memberIds = membersOf(narrow.surfaceId, callerComposites);
-    for (auto& [neighbourUnitId, sharedEdges] : sharedEdgesByNeighbour(topology, narrow.surfaceId, memberIds))
+    for (auto& [neighbourId, sharedEdges] : sharedEdgesByNeighbour(topology, narrow.surfaceId, memberIds))
     {
-        auto angle = smallestWedgeAngle(geometry, sharedEdges, STEP_PER_WIDTH * narrow.width);
-        if (!angle || *angle < 180.0 - FLATNESS_TOLERANCE_DEGREES)
-            continue;
-        if (!callerComposites.contains(neighbourUnitId))
-            chosen.push_back(neighbourUnitId);
+        auto angle = smallestWedgeAngle(geometry, sharedEdges, PROBE_DISTANCE_PER_WIDTH * narrow.width);
+        if (!angle || *angle < 180.0 - NarrowSurfaceGrouper::FLATNESS_TOLERANCE_DEGREES) continue;
+        if (!callerComposites.contains(neighbourId))
+            neighbourIds.push_back(neighbourId);
         else if (!flattestComposite || *angle > flattestComposite->first)
-            flattestComposite.emplace(*angle, neighbourUnitId);
+            flattestComposite.emplace(*angle, neighbourId);
     }
 
-    if (flattestComposite)
-        chosen.push_back(flattestComposite->second);
-    return chosen;
+    if (flattestComposite) neighbourIds.push_back(flattestComposite->second);
+    return neighbourIds;
 }
 
-/// Disjoint groups of units, each holding at most one caller composite.
-class UnitGroups
+// Joins the groups of the two labels; false, and nothing changes, when each
+// group already holds a caller composite.
+bool uniteUnlessTwoCallerComposites(Common::DisjointSets& groups,
+                                    std::map<std::size_t, std::string>& callerCompositeByRoot,
+                                    std::size_t index0,
+                                    std::size_t index1)
 {
-public:
-    explicit UnitGroups(const MembersByComposite& callerComposites)
+    auto root0 = groups.findRoot(index0);
+    auto root1 = groups.findRoot(index1);
+    if (root0 == root1) return true;
+
+    auto composite0 = callerCompositeByRoot.find(root0);
+    auto composite1 = callerCompositeByRoot.find(root1);
+    if (composite0 != callerCompositeByRoot.end() && composite1 != callerCompositeByRoot.end()) return false;
+
+    std::optional<std::string> compositeId;
+    for (auto composite : {composite0, composite1})
     {
-        for (auto& [compositeId, memberIds] : callerComposites)
-        {
-            callerCompositeByRoot_.emplace(compositeId, compositeId);
-        }
+        if (composite == callerCompositeByRoot.end()) continue;
+        compositeId = composite->second;
+        callerCompositeByRoot.erase(composite);
     }
 
-    const std::string& findRoot(const std::string& unitId)
-    {
-        auto entry = parents_.try_emplace(unitId, unitId).first;
-        if (entry->second == unitId)
-            return entry->first;
-        auto& root = findRoot(entry->second);
-        entry->second = root;
-        return root;
-    }
+    groups.unite(root0, root1);
+    if (compositeId) callerCompositeByRoot.emplace(groups.findRoot(root0), *compositeId);
+    return true;
+}
 
-    std::optional<std::string> getCallerComposite(const std::string& unitId)
-    {
-        auto composite = callerCompositeByRoot_.find(findRoot(unitId));
-        if (composite == callerCompositeByRoot_.end())
-            return std::nullopt;
-        return composite->second;
-    }
-
-    // Joins the groups of the two units; false, and nothing changes, when
-    // both hold a caller composite.
-    bool unite(const std::string& unitId, const std::string& otherUnitId)
-    {
-        auto root = findRoot(unitId);
-        auto otherRoot = findRoot(otherUnitId);
-        if (root == otherRoot)
-            return true;
-
-        auto composite = getCallerComposite(root);
-        auto otherComposite = getCallerComposite(otherRoot);
-        if (composite && otherComposite)
-            return false;
-
-        parents_[otherRoot] = root;
-        if (otherComposite)
-            callerCompositeByRoot_.emplace(root, *otherComposite);
-        return true;
-    }
-
-    // The units seen so far, by the root of their group.
-    std::map<std::string, std::vector<std::string>> getUnitsByRoot()
-    {
-        std::map<std::string, std::vector<std::string>> unitsByRoot;
-        for (auto& [unitId, parent] : parents_)
-        {
-            unitsByRoot[findRoot(unitId)].push_back(unitId);
-        }
-        return unitsByRoot;
-    }
-
-private:
-    std::map<std::string, std::string> parents_;
-    std::map<std::string, std::string> callerCompositeByRoot_;
-};
-
-std::vector<std::string> expandToSurfaces(const std::vector<std::string>& unitIds,
+std::vector<std::string> expandToSurfaces(const std::vector<std::string>& labelIds,
                                           const MembersByComposite& callerComposites)
 {
     std::vector<std::string> surfaceIds;
-    for (auto& unitId : unitIds)
+    for (auto& labelId : labelIds)
     {
-        auto memberIds = membersOf(unitId, callerComposites);
+        auto memberIds = membersOf(labelId, callerComposites);
         surfaceIds.insert(surfaceIds.end(), memberIds.begin(), memberIds.end());
     }
     std::ranges::sort(surfaceIds);
@@ -192,59 +260,5 @@ std::vector<std::string> expandToSurfaces(const std::vector<std::string>& unitId
 }
 
 } // namespace
-
-NarrowSurfaceGrouping NarrowSurfaceGrouper::group(const Geometry3D::GeometryCollection3D& geometry,
-                                                  const Topology3D::Topology3D& topology,
-                                                  const std::vector<NarrowSurface3D>& narrowSurfaces)
-{
-    auto callerComposites = topology.getCompositeSurfaceCollection().getMembersByComposite();
-
-    auto narrowInIdOrder = narrowSurfaces;
-    std::ranges::sort(narrowInIdOrder, {}, &NarrowSurface3D::surfaceId);
-
-    UnitGroups groups(callerComposites);
-    std::set<std::string> narrowIds;
-    for (auto& narrow : narrowInIdOrder)
-    {
-        narrowIds.insert(narrow.surfaceId);
-        groups.findRoot(narrow.surfaceId);
-        for (auto& neighbourUnitId : chooseNeighbours(geometry, topology, callerComposites, narrow))
-        {
-            if (!groups.unite(narrow.surfaceId, neighbourUnitId))
-                spdlog::warn("NarrowSurfaceGrouper: {} is not merged with {}: that would join caller composites {} "
-                             "and {}",
-                             narrow.surfaceId, neighbourUnitId, *groups.getCallerComposite(narrow.surfaceId),
-                             *groups.getCallerComposite(neighbourUnitId));
-        }
-    }
-
-    NarrowSurfaceGrouping grouping;
-    std::set<std::string> mergedUnitIds;
-    for (auto& [root, unitIds] : groups.getUnitsByRoot())
-    {
-        if (unitIds.size() < 2)
-            continue;
-        mergedUnitIds.insert(unitIds.begin(), unitIds.end());
-
-        auto callerComposite = groups.getCallerComposite(root);
-        auto smallestNarrowId = std::ranges::find_if(unitIds, [&](const std::string& unitId)
-                                                     { return narrowIds.contains(unitId); });
-        Topology3D::CompositeSurface composite{callerComposite ? *callerComposite : "auto_" + *smallestNarrowId,
-                                               expandToSurfaces(unitIds, callerComposites)};
-        grouping.composites.push_back(composite);
-        grouping.automaticComposites.push_back(std::move(composite));
-    }
-
-    for (auto& [compositeId, memberIds] : callerComposites)
-    {
-        if (!mergedUnitIds.contains(compositeId))
-            grouping.composites.push_back({compositeId, memberIds});
-    }
-
-    std::ranges::copy_if(narrowSurfaces, std::back_inserter(grouping.unmergedNarrowSurfaces),
-                         [&](const NarrowSurface3D& narrow)
-                         { return !mergedUnitIds.contains(narrow.surfaceId); });
-    return grouping;
-}
 
 } // namespace Meshing

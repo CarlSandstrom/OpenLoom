@@ -103,7 +103,7 @@ Class names and module paths in this table are written in backticks, and `./scri
 
 | Module | Status | Purpose |
 |--------|--------|---------|
-| `Common/` | live | Types, the typed IDs `NodeId`, `ElementId` and `SegmentId` (`Identifier`), `BoundingBox2D`, exceptions |
+| `Common/` | live | Types, the typed IDs `NodeId`, `ElementId` and `SegmentId` (`Identifier`), `BoundingBox2D`, `DisjointSets` (union-find over indices), exceptions |
 | `Geometry/2D/` | live | 2D geometric entities (`ICorner2D`, `IEdge2D`) — Base and OpenCascade implementations |
 | `Geometry/3D/` | live | 3D geometric entities (`ICorner3D`, `IEdge3D`, `ISurface3D`) — Base and OpenCascade implementations |
 | `Topology/` | live | 3D topological relationships (`Corner3D`, `Edge3D`, `Surface3D`, `Topology3D`, `Volume3D`). `SeamCollection` records which edges are seam twins of a periodic surface. `CompositeTopologyBuilder` derives a topology in which caller-named groups of faces act as one surface: the edges and corners inside a group are dropped, and `CompositeSurfaceCollection` maps each member face to its composite id (OPE-259). It also extends a topology that already has composites, keeping each existing one whole (OPE-257). The CAD geometry is never changed |
