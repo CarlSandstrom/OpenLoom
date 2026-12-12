@@ -32,6 +32,9 @@ public:
 
     bool empty() const;
 
+    // Returns each composite's member surface ids, sorted, keyed by composite id.
+    std::map<std::string, std::vector<std::string>> getMembersByComposite() const;
+
     // Merges lists keyed by member surface id into one list per composite id.
     // Keys of surfaces in no composite are kept as they are.
     std::map<std::string, std::vector<std::size_t>>

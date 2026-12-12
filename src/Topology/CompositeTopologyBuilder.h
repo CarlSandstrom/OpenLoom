@@ -28,10 +28,14 @@ struct CompositeSurface
  * restriction, projection and smoothing. Volumes are not carried over, since
  * Topology3D never reads them.
  *
+ * The topology may already have composites. The given groups replace them,
+ * and each existing composite must lie whole inside one group; its members
+ * count as connected, since the edges between them are already gone.
+ *
  * Throws TopologyException on an unknown surface, a surface in two groups, a
  * group with fewer than two members, members not connected through internal
- * edges, and a composite id that is already a surface id or another
- * composite's id.
+ * edges, a composite id that is already a surface id or another composite's
+ * id, and an existing composite split across groups or left out of them.
  */
 class CompositeTopologyBuilder
 {

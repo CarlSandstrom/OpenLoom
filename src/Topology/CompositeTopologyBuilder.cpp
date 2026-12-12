@@ -16,6 +16,8 @@ using IdSet = std::unordered_set<std::string>;
 
 void validateGroups(const Topology3D& topology, const std::vector<CompositeSurface>& composites);
 CompositeSurfaceCollection makeCollection(const std::vector<CompositeSurface>& composites);
+void requireExistingCompositesWhole(const CompositeSurfaceCollection& existing,
+                                    const CompositeSurfaceCollection& replacement);
 IdSet findInternalEdges(const Topology3D& topology,
                         const std::vector<CompositeSurface>& composites,
                         const CompositeSurfaceCollection& collection);
@@ -35,6 +37,7 @@ Topology3D CompositeTopologyBuilder::build(const Topology3D& topology, const std
 {
     validateGroups(topology, composites);
     auto collection = makeCollection(composites);
+    requireExistingCompositesWhole(topology.getCompositeSurfaceCollection(), collection);
 
     auto droppedEdgeIds = findInternalEdges(topology, composites, collection);
     for (auto& composite : composites)
@@ -96,6 +99,22 @@ CompositeSurfaceCollection makeCollection(const std::vector<CompositeSurface>& c
     return collection;
 }
 
+// An existing composite has already lost its internal edges, so it cannot be
+// split again: all its members must land in one replacement composite.
+void requireExistingCompositesWhole(const CompositeSurfaceCollection& existing,
+                                    const CompositeSurfaceCollection& replacement)
+{
+    for (auto& [compositeId, memberIds] : existing.getMembersByComposite())
+    {
+        auto& replacementId = replacement.getCompositeId(memberIds.front());
+        bool whole = std::ranges::all_of(memberIds, [&](const std::string& surfaceId)
+                                         { return replacement.getCompositeId(surfaceId) == replacementId; });
+        if (!whole)
+            OPENLOOM_THROW_TOPOLOGY(INCONSISTENT_TOPOLOGY,
+                                    "Composite '" + compositeId + "' must lie whole inside one new composite");
+    }
+}
+
 bool isInternal(const Edge3D& edge, const IdSet& compositeIds, const CompositeSurfaceCollection& collection)
 {
     // One side only is an open edge: a border of the composite, never inside
@@ -141,6 +160,8 @@ std::size_t findRoot(std::vector<std::size_t>& parents, std::size_t index)
     return index;
 }
 
+// The members of one existing composite count as connected: the edges that
+// joined them were dropped when that composite was built.
 void requireConnected(const CompositeSurface& composite, const Topology3D& topology, const IdSet& internalEdgeIds)
 {
     std::unordered_map<std::string, std::size_t> memberIndices;
@@ -152,6 +173,25 @@ void requireConnected(const CompositeSurface& composite, const Topology3D& topol
     std::vector<std::size_t> parents(composite.surfaceIds.size());
     std::iota(parents.begin(), parents.end(), 0);
     std::size_t componentCount = parents.size();
+    auto unite = [&](std::size_t first, std::size_t other)
+    {
+        auto firstRoot = findRoot(parents, first);
+        auto otherRoot = findRoot(parents, other);
+        if (firstRoot == otherRoot)
+            return;
+        parents[otherRoot] = firstRoot;
+        --componentCount;
+    };
+
+    auto& existing = topology.getCompositeSurfaceCollection();
+    std::unordered_map<std::string, std::size_t> firstMemberByExistingComposite;
+    for (std::size_t index = 0; index < composite.surfaceIds.size(); ++index)
+    {
+        auto [first, inserted] =
+            firstMemberByExistingComposite.emplace(existing.getCompositeId(composite.surfaceIds[index]), index);
+        if (!inserted)
+            unite(first->second, index);
+    }
 
     for (auto& edgeId : internalEdgeIds)
     {
@@ -161,12 +201,7 @@ void requireConnected(const CompositeSurface& composite, const Topology3D& topol
             continue;
         for (auto& surfaceId : adjacentSurfaceIds)
         {
-            auto firstRoot = findRoot(parents, first->second);
-            auto otherRoot = findRoot(parents, memberIndices.at(surfaceId));
-            if (firstRoot == otherRoot)
-                continue;
-            parents[otherRoot] = firstRoot;
-            --componentCount;
+            unite(first->second, memberIndices.at(surfaceId));
         }
     }
 

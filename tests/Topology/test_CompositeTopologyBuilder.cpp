@@ -162,6 +162,50 @@ TEST(CompositeTopologyBuilderTest, NoCompositesKeepsEverything)
 }
 
 // ============================================================================
+// A topology that already has composites
+// ============================================================================
+
+// The bore's members no longer share an edge, so cap_bottom joins them only
+// because the existing composite counts as connected.
+TEST(CompositeTopologyBuilderTest, ExtendsAnExistingComposite)
+{
+    auto bore = CompositeTopologyBuilder::build(makeSplitCylinderTopology(), {{"bore", {"A", "B"}}});
+
+    auto topology = CompositeTopologyBuilder::build(bore, {{"bore", {"cap_bottom", "A", "B"}}});
+
+    EXPECT_EQ(toSet(topology.getAllEdgeIds()), (std::set<std::string>{"top"}));
+    EXPECT_EQ(toSet(topology.getAllCornerIds()), (std::set<std::string>{"v_top"}));
+    EXPECT_EQ(topology.getCompositeSurfaceCollection().getCompositeId("cap_bottom"), "bore");
+}
+
+TEST(CompositeTopologyBuilderTest, RebuildingWithTheSameCompositesChangesNothing)
+{
+    auto bore = CompositeTopologyBuilder::build(makeSplitCylinderTopology(), {{"bore", {"A", "B"}}});
+
+    auto topology = CompositeTopologyBuilder::build(bore, {{"bore", {"A", "B"}}});
+
+    EXPECT_EQ(toSet(topology.getAllEdgeIds()), toSet(bore.getAllEdgeIds()));
+    EXPECT_EQ(toSet(topology.getAllCornerIds()), toSet(bore.getAllCornerIds()));
+    EXPECT_EQ(topology.getCompositeSurfaceCollection().getMembersByComposite(),
+              bore.getCompositeSurfaceCollection().getMembersByComposite());
+}
+
+TEST(CompositeTopologyBuilderTest, ThrowsOnSplittingAnExistingComposite)
+{
+    auto bore = CompositeTopologyBuilder::build(makeSplitCylinderTopology(), {{"bore", {"A", "B"}}});
+
+    EXPECT_THROW(CompositeTopologyBuilder::build(bore, {{"lower", {"cap_bottom", "A"}}, {"upper", {"B", "cap_top"}}}),
+                 OpenLoom::TopologyException);
+}
+
+TEST(CompositeTopologyBuilderTest, ThrowsOnDroppingAnExistingComposite)
+{
+    auto bore = CompositeTopologyBuilder::build(makeSplitCylinderTopology(), {{"bore", {"A", "B"}}});
+
+    EXPECT_THROW(CompositeTopologyBuilder::build(bore, {}), OpenLoom::TopologyException);
+}
+
+// ============================================================================
 // Invalid groups
 // ============================================================================
 
@@ -300,4 +344,15 @@ TEST(CompositeSurfaceCollectionTest, GroupByCompositeMergesMembersAndKeepsOthers
     auto grouped = collection.groupByComposite({{"face_1", {0, 1}}, {"face_2", {2}}, {"face_6", {3}}});
 
     EXPECT_EQ(grouped, (std::map<std::string, std::vector<std::size_t>>{{"bore", {0, 1, 3}}, {"face_2", {2}}}));
+}
+
+TEST(CompositeSurfaceCollectionTest, GetMembersByCompositeListsSortedMembers)
+{
+    Topology3D::CompositeSurfaceCollection collection;
+    collection.add("bore", {"face_6", "face_1"});
+    collection.add("rim", {"face_9", "face_3"});
+
+    EXPECT_EQ(collection.getMembersByComposite(),
+              (std::map<std::string, std::vector<std::string>>{{"bore", {"face_1", "face_6"}},
+                                                               {"rim", {"face_3", "face_9"}}}));
 }
