@@ -28,6 +28,7 @@ namespace Meshing
 {
 
 class MeshingContext3D;
+struct DiscretizationResult3D;
 
 /**
  * @brief Ambient-space RCDT mesher: implements both ISurfaceMesher3D and
@@ -76,20 +77,35 @@ private:
     std::unique_ptr<VolumeMesh3D> volumeMesh_;
     std::unique_ptr<BoundaryDefectReport3D> boundaryDefects_;
 
-    /// The sizes buildInitialTriangulation() resolves from the settings and
-    /// the boundary discretization.
+    /// The sizes prepareBoundary() resolves from the settings and the boundary
+    /// discretization.
     struct ResolvedSizes
     {
         double minimumEdgeLength;
         double minimumFeatureWidth;
+        double minimumBallSize;
+    };
+
+    /// The boundary a run meshes, as prepareBoundary() leaves it.
+    struct PreparedBoundary
+    {
+        std::unique_ptr<DiscretizationResult3D> discretization;
+        ResolvedSizes sizes;
+        std::vector<NarrowSurface3D> narrowSurfaces;
     };
 
     /// Discretizes the boundary, resolves the size floor (qualitySettings_'s
-    /// if set, otherwise MinimumEdgeLengthEstimator's) and the minimum feature
-    /// width, places the protecting balls, no smaller than that width allows,
-    /// and seeds the weighted ambient tetrahedralization with its curve
-    /// segments. Returns the two sizes.
-    ResolvedSizes buildInitialTriangulation(MeshingContext3D& context) const;
+    /// if set, otherwise MinimumEdgeLengthEstimator's), the minimum feature
+    /// width and the protecting balls' floor that goes with it, and finds the
+    /// surfaces narrower than that width.
+    PreparedBoundary prepareBoundary() const;
+
+    /// Places the protecting balls on the discretized boundary, none smaller
+    /// than minimumBallSize, and seeds the weighted ambient tetrahedralization
+    /// with them and their curve segments.
+    void buildInitialTriangulation(MeshingContext3D& context,
+                                   DiscretizationResult3D& discretization,
+                                   double minimumBallSize) const;
 
     /// Removes the ambient tetrahedra, then extracts and smooths the surface
     /// mesh into surfaceMesh_, writing a "smoothed" snapshot when smoothing ran.

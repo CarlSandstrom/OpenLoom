@@ -60,12 +60,6 @@ std::vector<NarrowSurface3D> findNarrowSurfaces(const Geometry3D::GeometryCollec
                                                 const Topology3D::Topology3D& topology,
                                                 double minimumFeatureWidth);
 void requirePositiveIfSet(const std::optional<double>& value, const std::string& name);
-void buildAmbientTriangulation(MeshingContext3D& context,
-                               DiscretizationResult3D& discretizationResult,
-                               const Geometry3D::GeometryCollection3D& geometry,
-                               const Topology3D::Topology3D& topology,
-                               double minimumBallSize,
-                               double chordDeviationTolerance);
 void smoothSurfaceMesh(MeshingContext3D& context,
                        const Geometry3D::GeometryCollection3D& geometry,
                        const Topology3D::CompositeSurfaceCollection& composites,
@@ -109,16 +103,16 @@ void RCDTMesher::meshSurface()
     boundaryDefects_.reset();
 
     MeshSnapshotWriter::restartSequence();
+    auto boundary = prepareBoundary();
     MeshingContext3D context(*geometry_, *topology_);
-    auto sizes = buildInitialTriangulation(context);
-    auto narrowSurfaces = findNarrowSurfaces(*geometry_, *topology_, sizes.minimumFeatureWidth);
-    auto restrictedFaces = refineSurface(context, *topology_, qualitySettings_, sizes.minimumEdgeLength);
+    buildInitialTriangulation(context, *boundary.discretization, boundary.sizes.minimumBallSize);
+    auto restrictedFaces = refineSurface(context, *topology_, qualitySettings_, boundary.sizes.minimumEdgeLength);
     auto defects = BoundaryDefectReporter::audit(restrictedFaces, *topology_, context.getMeshData());
     auto renumbering = buildSurfaceMesh(context, restrictedFaces, false);
 
     boundaryDefects_ = std::make_unique<BoundaryDefectReport3D>(
         BoundaryDefectReporter::toReport(defects, context.getMeshData(), renumbering));
-    boundaryDefects_->narrowSurfaces = std::move(narrowSurfaces);
+    boundaryDefects_->narrowSurfaces = std::move(boundary.narrowSurfaces);
     BoundaryDefectReporter::logSummary(*boundaryDefects_);
 }
 
@@ -129,17 +123,17 @@ void RCDTMesher::meshVolume()
     boundaryDefects_.reset();
 
     MeshSnapshotWriter::restartSequence();
+    auto boundary = prepareBoundary();
     MeshingContext3D context(*geometry_, *topology_);
-    auto sizes = buildInitialTriangulation(context);
-    auto narrowSurfaces = findNarrowSurfaces(*geometry_, *topology_, sizes.minimumFeatureWidth);
-    auto restrictedFaces = refineVolume(context, *topology_, qualitySettings_, sizes.minimumEdgeLength);
+    buildInitialTriangulation(context, *boundary.discretization, boundary.sizes.minimumBallSize);
+    auto restrictedFaces = refineVolume(context, *topology_, qualitySettings_, boundary.sizes.minimumEdgeLength);
 
     // Meshing step 7, first part: the closed-boundary check. The report is kept
     // even when it refuses, so a caller can see where the holes are.
     auto defects = BoundaryDefectReporter::audit(restrictedFaces, *topology_, context.getMeshData());
     boundaryDefects_ = std::make_unique<BoundaryDefectReport3D>(
         BoundaryDefectReporter::toReport(defects, context.getMeshData()));
-    boundaryDefects_->narrowSurfaces = std::move(narrowSurfaces);
+    boundaryDefects_->narrowSurfaces = std::move(boundary.narrowSurfaces);
     BoundaryDefectReporter::logSummary(*boundaryDefects_);
     requireClosedBoundary(*boundaryDefects_);
 
@@ -195,9 +189,9 @@ std::vector<NodeId> RCDTMesher::buildSurfaceMesh(MeshingContext3D& context,
     return renumbering;
 }
 
-RCDTMesher::ResolvedSizes RCDTMesher::buildInitialTriangulation(MeshingContext3D& context) const
+RCDTMesher::PreparedBoundary RCDTMesher::prepareBoundary() const
 {
-    spdlog::info("RCDTMesher::buildInitialTriangulation: discretizing boundary ({} surface samples/direction)",
+    spdlog::info("RCDTMesher::prepareBoundary: discretizing boundary ({} surface samples/direction)",
                  discretizationSettings_.getNumberOfSamplesPerSurfaceDirection());
 
     // Kept, so the size floor reads the same h(x) the discretization did.
@@ -208,18 +202,46 @@ RCDTMesher::ResolvedSizes RCDTMesher::buildInitialTriangulation(MeshingContext3D
     }
 
     // Meshing step 1: sample the corners and curves (doc/Meshing_Walkthrough.md)
-    auto discretizationResult = BoundaryDiscretizer3D::discretize(*geometry_, *topology_, discretizationSettings_, sizingField);
+    auto discretization = BoundaryDiscretizer3D::discretize(*geometry_, *topology_, discretizationSettings_, sizingField);
 
-    spdlog::info("RCDTMesher::buildInitialTriangulation: {} points after discretization", discretizationResult->points.size());
+    spdlog::info("RCDTMesher::prepareBoundary: {} points after discretization", discretization->points.size());
 
-    double minimumEdgeLength = resolveMinimumEdgeLength(qualitySettings_, sizingField, discretizationResult->points);
-    spdlog::info("RCDTMesher::buildInitialTriangulation: minimum edge length = {}", minimumEdgeLength);
+    double minimumEdgeLength = resolveMinimumEdgeLength(qualitySettings_, sizingField, discretization->points);
+    spdlog::info("RCDTMesher::prepareBoundary: minimum edge length = {}", minimumEdgeLength);
 
-    auto minimumSizes = resolveMinimumSizes(qualitySettings_, discretizationResult->points);
-    buildAmbientTriangulation(context, *discretizationResult, *geometry_, *topology_, minimumSizes.ballSize,
-                              qualitySettings_.chordDeviationTolerance);
+    auto minimumSizes = resolveMinimumSizes(qualitySettings_, discretization->points);
+    auto narrowSurfaces = findNarrowSurfaces(*geometry_, *topology_, minimumSizes.featureWidth);
 
-    return {minimumEdgeLength, minimumSizes.featureWidth};
+    return {std::move(discretization),
+            {minimumEdgeLength, minimumSizes.featureWidth, minimumSizes.ballSize},
+            std::move(narrowSurfaces)};
+}
+
+// Boissonnat-Oudot protecting balls: corner and curve points enter the initial
+// triangulation as weighted points, so every crease appears as an edge chain.
+void RCDTMesher::buildInitialTriangulation(MeshingContext3D& context,
+                                           DiscretizationResult3D& discretization,
+                                           double minimumBallSize) const
+{
+    // Meshing step 2: place the protecting balls
+    auto pointWeights = ProtectingBallPlacer::place(discretization, *topology_, *geometry_, minimumBallSize,
+                                                    qualitySettings_.chordDeviationTolerance);
+
+    // Meshing step 3: build the weighted Delaunay tetrahedralization, then record the curve segments
+    auto& meshData = context.getMeshData();
+    auto delaunayResult = Delaunay3D::triangulate(context.getOperations(),
+                                                  discretization.points,
+                                                  discretization.geometryIds,
+                                                  pointWeights);
+
+    spdlog::info("RCDTMesher::buildInitialTriangulation: Delaunay3D produced {} nodes, {} elements",
+                 meshData.getNodeCount(), meshData.getElementCount());
+
+    context.getMutator().setCurveSegmentManager(
+        CurveSegmentBuilder::build(*topology_, *geometry_, discretization, delaunayResult.pointIndexToNodeIdMap));
+
+    spdlog::info("RCDTMesher::buildInitialTriangulation: {} curve segments added",
+                 meshData.getCurveSegmentManager().size());
 }
 
 namespace
@@ -277,37 +299,6 @@ void requirePositiveIfSet(const std::optional<double>& value, const std::string&
     OPENLOOM_THROW_MESH(INVALID_OPERATION, "RCDTMesher: " + name +
                                                " must be finite and strictly positive when set; "
                                                "leave it unset to derive it from the geometry");
-}
-
-// Boissonnat-Oudot protecting balls: corner and curve points enter the initial
-// triangulation as weighted points, so every crease appears as an edge chain.
-void buildAmbientTriangulation(MeshingContext3D& context,
-                               DiscretizationResult3D& discretizationResult,
-                               const Geometry3D::GeometryCollection3D& geometry,
-                               const Topology3D::Topology3D& topology,
-                               double minimumBallSize,
-                               double chordDeviationTolerance)
-{
-    // Meshing step 2: place the protecting balls
-    auto pointWeights =
-        ProtectingBallPlacer::place(discretizationResult, topology, geometry, minimumBallSize, chordDeviationTolerance);
-
-    // Meshing step 3: build the weighted Delaunay tetrahedralization, then record the curve segments
-    auto& meshData = context.getMeshData();
-    auto delaunayResult = Delaunay3D::triangulate(context.getOperations(),
-                                                  discretizationResult.points,
-                                                  discretizationResult.geometryIds,
-                                                  pointWeights);
-
-    spdlog::info("RCDTMesher::buildInitialTriangulation: Delaunay3D produced {} nodes, {} elements",
-                 meshData.getNodeCount(), meshData.getElementCount());
-
-    context.getMutator().setCurveSegmentManager(
-        CurveSegmentBuilder::build(topology, geometry, discretizationResult,
-                                   delaunayResult.pointIndexToNodeIdMap));
-
-    spdlog::info("RCDTMesher::buildInitialTriangulation: {} curve segments added",
-                 meshData.getCurveSegmentManager().size());
 }
 
 // Smoothing only moves the SurfaceMesh3D copy, but extractVolumeMesh() reads the
