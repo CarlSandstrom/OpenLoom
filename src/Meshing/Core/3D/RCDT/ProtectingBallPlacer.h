@@ -1,7 +1,10 @@
 #pragma once
 
+#include "Common/Types.h"
+
 #include <cstddef>
 #include <unordered_map>
+#include <vector>
 
 namespace Geometry3D
 {
@@ -48,8 +51,10 @@ namespace Meshing
  *    this: it is angle-based, and neighbours sit 1.8 radii apart. Chords
  *    from a corner where two curves are G1-tangent are not checked.
  *  - Minimum size (CGAL's minimal_size, OPE-249): no ball is placed smaller
- *    than 1e-3 of the bounding-box diagonal, and a ball repair would shrink
- *    below it gets exactly that size and is not shrunk by a non-neighbour or
+ *    than minimumSize, which the caller resolves from
+ *    SurfaceMesh3DQualitySettings::minimumFeatureWidth or, by default, from
+ *    defaultMinimumSize(), and a ball repair would shrink below it gets
+ *    exactly that size and is not shrunk by a non-neighbour or
  *    the chord check again, so curves touching away from a corner cannot
  *    shrink each other without bound. Balls at the minimum size may overlap
  *    non-neighbours.
@@ -73,9 +78,19 @@ namespace Meshing
 class ProtectingBallPlacer
 {
 public:
+    /// CGAL Mesh_3's: repair shrinks two intersecting balls to at most their
+    /// distance divided by this, so two curves closer than DISTANCE_DIVISOR
+    /// times the minimum size cannot be separated.
+    static constexpr double DISTANCE_DIVISOR = 2.1;
+
+    /// The minimum size when the caller names none: 1e-3 of the bounding-box
+    /// diagonal of the boundary discretization's points.
+    static double defaultMinimumSize(const std::vector<Point3D>& points);
+
     static std::unordered_map<std::size_t, double> place(DiscretizationResult3D& discretization,
                                                          const Topology3D::Topology3D& topology,
                                                          const Geometry3D::GeometryCollection3D& geometry,
+                                                         double minimumSize,
                                                          double chordDeviationTolerance);
 };
 

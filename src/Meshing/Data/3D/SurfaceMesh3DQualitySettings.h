@@ -35,6 +35,15 @@ struct SurfaceMesh3DQualitySettings
     /// set, it must be finite and strictly positive.
     std::optional<double> minimumEdgeLength;
 
+    /// The narrowest feature the mesh is meant to resolve, in model units.
+    /// The protecting balls are never placed smaller than this width divided
+    /// by ProtectingBallPlacer::DISTANCE_DIVISOR, and a surface narrower than
+    /// it is reported (BoundaryDefectReport3D::narrowSurfaces). If unset, the
+    /// ball floor is 1e-3 of the boundary's bounding-box diagonal and the
+    /// width is DISTANCE_DIVISOR times that; if set, it must be finite and
+    /// strictly positive.
+    std::optional<double> minimumFeatureWidth;
+
     /// Maximum allowed tetrahedron circumradius / shortest-edge ratio
     /// (Shewchuk's "B" bound; only guarantees refinement termination for
     /// B > 2.0). Only consumed by RCDTMesher::meshVolume() — the surface-only

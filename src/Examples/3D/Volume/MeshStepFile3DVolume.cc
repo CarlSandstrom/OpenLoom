@@ -8,12 +8,13 @@
  * proof the surface came out watertight.
  */
 
+#include "BoundaryDefectPrinter.h"
 #include "Common/Logging.h"
-#include "CompositeSurfaceArguments.h"
 #include "Export/VtkExporter.h"
 #include "Geometry/3D/Base/DiscretizationSettings3D.h"
 #include "Meshing/Core/3D/Volume/VolumeMesher3D.h"
 #include "Meshing/Data/3D/SurfaceMesh3DQualitySettings.h"
+#include "MeshingOptions.h"
 #include "Readers/OpenCascade/StepReader3D.h"
 #include "Readers/OpenCascade/TopoDS_ShapeConverter.h"
 
@@ -30,10 +31,10 @@ constexpr size_t SAMPLES_PER_SURFACE_DIRECTION = 2;
 
 int main(int argc, char* argv[])
 {
-    auto composites = CompositeSurfaceArguments::parse({argv + std::min(argc, 2), argv + argc});
-    if (argc < 2 || !composites)
+    auto options = MeshingOptions::parse({argv + std::min(argc, 2), argv + argc});
+    if (argc < 2 || !options)
     {
-        std::cerr << "Usage: " << argv[0] << " <step-file> [--composite <id>=<face>,<face>,...]..." << std::endl;
+        std::cerr << "Usage: " << argv[0] << " <step-file> " << MeshingOptions::USAGE << std::endl;
         return 1;
     }
 
@@ -44,8 +45,10 @@ int main(int argc, char* argv[])
 
     Readers::StepReader3D reader(stepFile);
     Readers::TopoDS_ShapeConverter converter(reader.getShape());
-    auto topology = Topology3D::CompositeTopologyBuilder::build(converter.getTopology(), *composites);
+    auto topology = Topology3D::CompositeTopologyBuilder::build(converter.getTopology(), options->composites);
 
+    Meshing::SurfaceMesh3DQualitySettings qualitySettings;
+    qualitySettings.minimumFeatureWidth = options->minimumFeatureWidth;
     Geometry3D::DiscretizationSettings3D discretizationSettings(std::nullopt,
                                                                 MAX_ANGLE_BETWEEN_SEGMENTS,
                                                                 SAMPLES_PER_SURFACE_DIRECTION);
@@ -53,9 +56,10 @@ int main(int argc, char* argv[])
     Meshing::VolumeMesher3D mesher(converter.getGeometryCollection(),
                                    topology,
                                    discretizationSettings,
-                                   Meshing::SurfaceMesh3DQualitySettings{});
+                                   qualitySettings);
     mesher.mesh();
-    CompositeSurfaceArguments::printDefects(std::cout, *composites, *mesher.getBoundaryDefects());
+    BoundaryDefectPrinter::printNarrowSurfaces(std::cout, *mesher.getBoundaryDefects());
+    BoundaryDefectPrinter::printCompositeDefectCounts(std::cout, options->composites, *mesher.getBoundaryDefects());
     auto& volumeMesh = *mesher.getMesh();
 
     std::cout << "VolumeMesh3D: " << volumeMesh.nodes.size() << " nodes, "

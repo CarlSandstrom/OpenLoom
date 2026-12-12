@@ -224,8 +224,13 @@ Placement:
   shrinking that corner lets the two curves' balls shrink each other to the
   minimum size in the narrow gap between them (104 such balls on a
   line-to-arc cusp at tolerance 0.01).
-- **Minimum size** (CGAL's `minimal_size`): 1e-3 of the bounding-box
-  diagonal, the same floor the surface cap uses. No corner or curve ball is
+- **Minimum size** (CGAL's `minimal_size`): the minimum feature width
+  (`SurfaceMesh3DQualitySettings::minimumFeatureWidth`) divided by 2.1, or by
+  default 1e-3 of the bounding-box diagonal; the same floor the surface cap
+  uses. Repair shrinks two balls to their distance / 2.1, so a surface whose
+  curves come closer than 2.1 floors cannot be resolved: `NarrowSurfaceFinder`
+  measures that width before protection and reports each such surface in
+  `BoundaryDefectReport3D::narrowSurfaces`. No corner or curve ball is
   placed smaller, and a ball that repair would shrink below it gets exactly
   that size and is not shrunk by a non-neighbour or the chord check again.
   Two curves that
