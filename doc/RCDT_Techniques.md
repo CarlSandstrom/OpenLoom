@@ -230,7 +230,14 @@ Placement:
   uses. Repair shrinks two balls to their distance / 2.1, so a surface whose
   curves come closer than 2.1 floors cannot be resolved: `NarrowSurfaceFinder`
   measures that width before protection and reports each such surface in
-  `BoundaryDefectReport3D::narrowSurfaces`. No corner or curve ball is
+  `BoundaryDefectReport3D::narrowSurfaces`. A narrow surface that continues
+  a neighbour within 10 degrees of flat is merged with it into a composite
+  surface first (`NarrowSurfaceGrouper`, on by default through
+  `compositeNarrowSurfaces`): the curve between them is then internal and
+  gets no balls, so there is nothing narrower than the floor left to protect.
+  On `Flanged_Housing.step` that cut the surface mismatches from 1,363 to 145
+  (OPE-257). A narrow surface at a fold has no flat neighbour and stays
+  reported. No corner or curve ball is
   placed smaller, and a ball that repair would shrink below it gets exactly
   that size and is not shrunk by a non-neighbour or the chord check again.
   Two curves that
