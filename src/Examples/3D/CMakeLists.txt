@@ -1,14 +1,16 @@
-# The --composite option shared by the STEP examples.
-add_library(CompositeSurfaceArguments STATIC
-    CompositeSurfaceArguments.cpp
+# Helpers shared by the 3D examples: their command-line options and the
+# printing of a mesher's boundary defect report.
+add_library(ExampleSupport3D STATIC
+    BoundaryDefectPrinter.cpp
+    MeshingOptions.cpp
 )
 
-target_link_libraries(CompositeSurfaceArguments PUBLIC
+target_link_libraries(ExampleSupport3D PUBLIC
     Topology
     Meshing
 )
 
-target_include_directories(CompositeSurfaceArguments PUBLIC
+target_include_directories(ExampleSupport3D PUBLIC
     ${CMAKE_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}
 )

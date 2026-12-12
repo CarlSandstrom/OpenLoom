@@ -39,6 +39,22 @@ struct BoundaryDefect3D
     std::optional<std::array<NodeId, 2>> nodeIds;
 };
 
+/// A surface narrower than the mesh can resolve
+/// (SurfaceMesh3DQualitySettings::minimumFeatureWidth): two of its boundary
+/// curves come closer than that width.
+struct NarrowSurface3D
+{
+    /// The surface's id, or its composite's id when it belongs to one.
+    std::string surfaceId;
+
+    /// The smallest distance between two different boundary curves of the
+    /// surface, away from the corners they share.
+    double width = 0.0;
+
+    /// The two points, one on each curve, that are width apart.
+    std::array<Point3D, 2> points;
+};
+
 /**
  * @brief The boundary defects a 3D mesher found in the mesh it built.
  *
@@ -48,6 +64,10 @@ struct BoundaryDefect3D
 struct BoundaryDefectReport3D
 {
     std::vector<BoundaryDefect3D> defects;
+
+    /// The surfaces narrower than the mesh can resolve. They are reported, not
+    /// refused: the defects they cause are among the defects above.
+    std::vector<NarrowSurface3D> narrowSurfaces;
 };
 
 } // namespace Meshing

@@ -76,8 +76,9 @@ Protection protect(const TopoDS_Shape& shape,
     auto discretization =
         BoundaryDiscretizer3D::discretize(converter.getGeometryCollection(), converter.getTopology(), settings);
     Protection protection{std::move(*discretization), {}};
-    protection.weights = ProtectingBallPlacer::place(protection.discretization, converter.getTopology(),
-                                                     converter.getGeometryCollection(), chordDeviationTolerance);
+    protection.weights = ProtectingBallPlacer::place(
+        protection.discretization, converter.getTopology(), converter.getGeometryCollection(),
+        ProtectingBallPlacer::defaultMinimumSize(protection.discretization.points), chordDeviationTolerance);
     return protection;
 }
 
@@ -193,7 +194,8 @@ TEST(ProtectingBallPlacerTest, SeamTwinReusesItsOriginalsPointsReversed)
     auto discretization = BoundaryDiscretizer3D::discretize(
         converter.getGeometryCollection(), converter.getTopology(),
         Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi * 2.0 / 20.0 + 0.01, 0));
-    ProtectingBallPlacer::place(*discretization, converter.getTopology(), converter.getGeometryCollection(), NO_CHORD_BOUND);
+    ProtectingBallPlacer::place(*discretization, converter.getTopology(), converter.getGeometryCollection(),
+                                ProtectingBallPlacer::defaultMinimumSize(discretization->points), NO_CHORD_BOUND);
 
     const auto& seams = converter.getTopology().getSeamCollection();
     const auto twins = seams.getSeamTwinEdgeIds();
@@ -221,7 +223,8 @@ TEST(ProtectingBallPlacerTest, DenseSaddleBallsFollowTheSizeFunction)
     // at the apex before it did.
     constexpr double MAXIMUM_RADIUS_TO_SPACING = 1.5;
     const auto weights =
-        ProtectingBallPlacer::place(protection, converter.getTopology(), converter.getGeometryCollection(), NO_CHORD_BOUND);
+        ProtectingBallPlacer::place(protection, converter.getTopology(), converter.getGeometryCollection(),
+                                    ProtectingBallPlacer::defaultMinimumSize(protection.points), NO_CHORD_BOUND);
 
     for (const auto& [edgeId, chain] : protection.edgeIdToPointIndicesMap)
     {
@@ -358,25 +361,17 @@ TEST(ProtectingBallPlacerTest, ChordCheckKeepsTangentCornersWide)
 // never settled (OPE-249). It must stop at the minimum size instead.
 TEST(ProtectingBallPlacerTouchingCurvesTest, SettlesAtMinimumSize)
 {
-    constexpr double MINIMUM_SIZE_FRACTION = 1e-3; // ProtectingBallPlacer's MINIMUM_CAP_FRACTION
-
     const Readers::StepReader3D reader(std::string(OPENLOOM_SOURCE_DIR) + "/src/Examples/3D/STEP/Flanged_Housing.step");
     const Readers::TopoDS_ShapeConverter converter(reader.getShape());
     auto discretization =
         BoundaryDiscretizer3D::discretize(converter.getGeometryCollection(), converter.getTopology(),
                                           Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0, 2));
 
-    Point3D minimum = discretization->points.front();
-    Point3D maximum = discretization->points.front();
-    for (const auto& point : discretization->points)
-    {
-        minimum = minimum.cwiseMin(point);
-        maximum = maximum.cwiseMax(point);
-    }
-    const double minimumSize = MINIMUM_SIZE_FRACTION * (maximum - minimum).norm();
+    const double minimumSize = ProtectingBallPlacer::defaultMinimumSize(discretization->points);
 
     Protection protection{std::move(*discretization), {}};
     protection.weights =
-        ProtectingBallPlacer::place(protection.discretization, converter.getTopology(), converter.getGeometryCollection(), NO_CHORD_BOUND);
+        ProtectingBallPlacer::place(protection.discretization, converter.getTopology(), converter.getGeometryCollection(),
+                                    minimumSize, NO_CHORD_BOUND);
     expectCgalProtectionConditions(protection, minimumSize);
 }

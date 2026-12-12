@@ -23,8 +23,8 @@ namespace Meshing
 namespace
 {
 
-// CGAL Mesh_3's constants (Protect_edges_sizing_field.h).
-constexpr double DISTANCE_DIVISOR = 2.1;
+// CGAL Mesh_3's constants (Protect_edges_sizing_field.h); DISTANCE_DIVISOR is
+// public in the header.
 constexpr int MAXIMUM_REPAIR_ROUNDS = 29;
 constexpr std::size_t REEVALUATE_SIZE_ABOVE = 10;
 
@@ -37,12 +37,13 @@ constexpr double NEIGHBOUR_SPACING_FACTOR = 1.8;
 // with it, so the facets of that surface stay clear of the ball.
 constexpr double SURFACE_DISTANCE_DIVISOR = 2.0;
 
-// Floor on that cap, as a fraction of the model's bounding-box diagonal: a
-// curve lying on a surface it shares no corner with (an invalid B-rep) would
-// otherwise ask for balls of no size, and repair would never settle. It is
-// also CGAL's minimal_size: no ball is placed smaller, and repair's shrink
-// stops there, for two curves touching away from a corner (OPE-249).
-constexpr double MINIMUM_CAP_FRACTION = 1e-3;
+// The default minimum size, as a fraction of the model's bounding-box
+// diagonal. The minimum size floors the surface cap -- a curve lying on a
+// surface it shares no corner with (an invalid B-rep) would otherwise ask for
+// balls of no size, and repair would never settle -- and is CGAL's
+// minimal_size: no ball is placed smaller, and repair's shrink stops there,
+// for two curves touching away from a corner (OPE-249).
+constexpr double DEFAULT_MINIMUM_SIZE_FRACTION = 1e-3;
 
 // A corner nearer a curve's end than this fraction of the curve's length is on
 // it: evaluating a closed curve at its end lands ~1e-15 off its corner, and
@@ -389,7 +390,7 @@ std::vector<double> chordDeviationShrinkTargets(const std::vector<BallEntry>& ba
             auto middleArc = (chain[i].arc + chain[i + 1].arc) / 2.0;
             if ((chordMiddle - pointAt(curve, middleArc)).norm() <= chordDeviationTolerance)
                 continue;
-            auto target = (balls[index1].second->point - balls[index0].second->point).norm() / DISTANCE_DIVISOR;
+            auto target = (balls[index1].second->point - balls[index0].second->point).norm() / ProtectingBallPlacer::DISTANCE_DIVISOR;
             targets[index0] = std::min(targets[index0], target);
             targets[index1] = std::min(targets[index1], target);
         }
@@ -437,8 +438,8 @@ bool shrinkConflictingBalls(const std::vector<BallEntry>& balls,
                     newRadius[larger] = std::min(newRadius[larger], distance);
                 continue;
             }
-            shrinkTarget[i] = std::min(shrinkTarget[i], distance / DISTANCE_DIVISOR);
-            shrinkTarget[j] = std::min(shrinkTarget[j], distance / DISTANCE_DIVISOR);
+            shrinkTarget[i] = std::min(shrinkTarget[i], distance / ProtectingBallPlacer::DISTANCE_DIVISOR);
+            shrinkTarget[j] = std::min(shrinkTarget[j], distance / ProtectingBallPlacer::DISTANCE_DIVISOR);
         }
 
     bool changed = false;
@@ -592,19 +593,6 @@ std::map<std::string, Ball> placeCorners(const std::vector<Curve>& curves,
     return corners;
 }
 
-double boundingBoxDiagonal(const std::vector<Point3D>& points)
-{
-    if (points.empty()) return 0.0;
-    Point3D minimum = points.front();
-    Point3D maximum = points.front();
-    for (auto& point : points)
-    {
-        minimum = minimum.cwiseMin(point);
-        maximum = maximum.cwiseMax(point);
-    }
-    return (maximum - minimum).norm();
-}
-
 /// How many balls, corners included, the surface cap is holding down.
 std::size_t countBallsAtCap(const std::vector<Curve>& curves, const std::map<std::string, Ball>& corners, const SurfaceCap& cap)
 {
@@ -719,13 +707,26 @@ std::unordered_map<std::size_t, double> rebuild(DiscretizationResult3D& discreti
 
 } // namespace
 
+double ProtectingBallPlacer::defaultMinimumSize(const std::vector<Point3D>& points)
+{
+    if (points.empty()) return 0.0;
+    Point3D minimum = points.front();
+    Point3D maximum = points.front();
+    for (auto& point : points)
+    {
+        minimum = minimum.cwiseMin(point);
+        maximum = maximum.cwiseMax(point);
+    }
+    return DEFAULT_MINIMUM_SIZE_FRACTION * (maximum - minimum).norm();
+}
+
 std::unordered_map<std::size_t, double> ProtectingBallPlacer::place(DiscretizationResult3D& discretization,
                                                                     const Topology3D::Topology3D& topology,
                                                                     const Geometry3D::GeometryCollection3D& geometry,
+                                                                    double minimumSize,
                                                                     double chordDeviationTolerance)
 {
     NonIncidentSurfaceDistance surfaceDistance(geometry, topology);
-    auto minimumSize = MINIMUM_CAP_FRACTION * boundingBoxDiagonal(discretization.points);
     SurfaceCap cap{&surfaceDistance, minimumSize};
 
     std::vector<Curve> curves;

@@ -58,7 +58,7 @@ Let the caller name groups of CAD faces that the mesh treats as one surface: edg
    4. `SurfaceMeshSmoother::smooth` takes the collection and pins every node that appears under two face ids of one composite.
    5. `RCDTMesher` replaces `faceTriangleIds` with `groupByComposite(...)` after smoothing and before renumbering, and `boundaryFaceTriangleIds` right after `extractVolumeMesh`.
 5. Labels stay real face ids up to that point. `restrict`, the inserted nodes' geometry ids and the smoother's projection need a real `ISurface3D`, and a composite has none.
-6. The examples parse `--composite` with `src/Examples/3D/CompositeSurfaceArguments.{h,cpp}` (linked into both). They pass `CompositeTopologyBuilder::build(converter.getTopology(), ...)` to the mesher. After meshing, they print `composite <id>: <n> boundary defects` from `getBoundaryDefects()`.
+6. The examples parse `--composite` with `src/Examples/3D/CompositeSurfaceArguments.{h,cpp}` (linked into both; now `MeshingOptions` and `BoundaryDefectPrinter`). They pass `CompositeTopologyBuilder::build(converter.getTopology(), ...)` to the mesher. After meshing, they print `composite <id>: <n> boundary defects` from `getBoundaryDefects()`.
 7. Invariants:
    1. With an empty collection, every call path behaves as today.
    2. Every edge and corner id that a surface references exists.

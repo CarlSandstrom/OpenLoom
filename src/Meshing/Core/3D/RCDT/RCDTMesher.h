@@ -76,11 +76,20 @@ private:
     std::unique_ptr<VolumeMesh3D> volumeMesh_;
     std::unique_ptr<BoundaryDefectReport3D> boundaryDefects_;
 
+    /// The sizes buildInitialTriangulation() resolves from the settings and
+    /// the boundary discretization.
+    struct ResolvedSizes
+    {
+        double minimumEdgeLength;
+        double minimumFeatureWidth;
+    };
+
     /// Discretizes the boundary, resolves the size floor (qualitySettings_'s
-    /// if set, otherwise MinimumEdgeLengthEstimator's), places the protecting
-    /// balls and seeds the weighted ambient tetrahedralization with its curve
-    /// segments. Returns the size floor.
-    double buildInitialTriangulation(MeshingContext3D& context) const;
+    /// if set, otherwise MinimumEdgeLengthEstimator's) and the minimum feature
+    /// width, places the protecting balls, no smaller than that width allows,
+    /// and seeds the weighted ambient tetrahedralization with its curve
+    /// segments. Returns the two sizes.
+    ResolvedSizes buildInitialTriangulation(MeshingContext3D& context) const;
 
     /// Removes the ambient tetrahedra, then extracts and smooths the surface
     /// mesh into surfaceMesh_, writing a "smoothed" snapshot when smoothing ran.
