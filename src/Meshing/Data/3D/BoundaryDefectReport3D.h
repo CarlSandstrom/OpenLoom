@@ -55,6 +55,17 @@ struct NarrowSurface3D
     std::array<Point3D, 2> points;
 };
 
+/// A composite surface the mesher built or extended to absorb narrow
+/// surfaces (SurfaceMesh3DQualitySettings::compositeNarrowSurfaces).
+struct AutomaticComposite3D
+{
+    /// The caller composite it extends, or auto_<smallest narrow id in it>.
+    std::string id;
+
+    /// The CAD surfaces it holds.
+    std::vector<std::string> surfaceIds;
+};
+
 /**
  * @brief The boundary defects a 3D mesher found in the mesh it built.
  *
@@ -65,9 +76,13 @@ struct BoundaryDefectReport3D
 {
     std::vector<BoundaryDefect3D> defects;
 
-    /// The surfaces narrower than the mesh can resolve. They are reported, not
-    /// refused: the defects they cause are among the defects above.
+    /// The surfaces narrower than the mesh can resolve and left unmerged. They
+    /// are reported, not refused: the defects they cause are among the
+    /// defects above.
     std::vector<NarrowSurface3D> narrowSurfaces;
+
+    /// The composites built or extended to absorb narrow surfaces.
+    std::vector<AutomaticComposite3D> automaticComposites;
 };
 
 } // namespace Meshing

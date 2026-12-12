@@ -9,6 +9,7 @@
 #include "Meshing/Data/3D/VolumeMesh3D.h"
 #include "Meshing/Interfaces/3D/ISurfaceMesher3D.h"
 #include "Meshing/Interfaces/3D/IVolumeMesher3D.h"
+#include "Topology/Topology3D.h"
 
 #include <memory>
 #include <optional>
@@ -18,11 +19,6 @@ namespace Geometry3D
 {
 class GeometryCollection3D;
 } // namespace Geometry3D
-
-namespace Topology3D
-{
-class Topology3D;
-} // namespace Topology3D
 
 namespace Meshing
 {
@@ -76,6 +72,13 @@ private:
     std::unique_ptr<SurfaceMesh3D> surfaceMesh_;
     std::unique_ptr<VolumeMesh3D> volumeMesh_;
     std::unique_ptr<BoundaryDefectReport3D> boundaryDefects_;
+    /// The caller's topology with the narrow surfaces merged into composites;
+    /// unset when the run merged nothing.
+    std::optional<Topology3D::Topology3D> compositeTopology_;
+
+    /// The topology the run meshes: compositeTopology_ if set, otherwise the
+    /// caller's.
+    const Topology3D::Topology3D& meshedTopology() const;
 
     /// The sizes prepareBoundary() resolves from the settings and the boundary
     /// discretization.
@@ -92,13 +95,19 @@ private:
         std::unique_ptr<DiscretizationResult3D> discretization;
         ResolvedSizes sizes;
         std::vector<NarrowSurface3D> narrowSurfaces;
+        std::vector<AutomaticComposite3D> automaticComposites;
     };
 
     /// Discretizes the boundary, resolves the size floor (qualitySettings_'s
     /// if set, otherwise MinimumEdgeLengthEstimator's), the minimum feature
     /// width and the protecting balls' floor that goes with it, and finds the
-    /// surfaces narrower than that width.
-    PreparedBoundary prepareBoundary() const;
+    /// surfaces narrower than that width. When compositeNarrowSurfaces merges
+    /// any of them, it sets compositeTopology_ and discretizes again on it;
+    /// the sizes stay those of the first discretization.
+    PreparedBoundary prepareBoundary();
+
+    /// The sizing field on topology when sizingFieldSettings_ is set.
+    std::optional<SizingField3D> buildSizingField(const Topology3D::Topology3D& topology) const;
 
     /// Places the protecting balls on the discretized boundary, none smaller
     /// than minimumBallSize, and seeds the weighted ambient tetrahedralization

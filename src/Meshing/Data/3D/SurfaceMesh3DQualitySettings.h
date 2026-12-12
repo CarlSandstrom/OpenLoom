@@ -44,6 +44,13 @@ struct SurfaceMesh3DQualitySettings
     /// strictly positive.
     std::optional<double> minimumFeatureWidth;
 
+    /// Merge each surface narrower than minimumFeatureWidth with the
+    /// neighbours it continues within 10 degrees of flat, as a composite
+    /// surface, before the boundary is protected (NarrowSurfaceGrouper). The
+    /// CAD geometry is untouched. A narrow surface with no such neighbour
+    /// stays as it is and stays reported.
+    bool compositeNarrowSurfaces = true;
+
     /// Maximum allowed tetrahedron circumradius / shortest-edge ratio
     /// (Shewchuk's "B" bound; only guarantees refinement termination for
     /// B > 2.0). Only consumed by RCDTMesher::meshVolume() — the surface-only

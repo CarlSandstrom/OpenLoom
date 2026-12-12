@@ -8,6 +8,7 @@
 #include "Meshing/Core/3D/General/MeshSnapshotWriter.h"
 #include "Meshing/Core/3D/General/MeshingContext3D.h"
 #include "Meshing/Core/3D/General/NarrowSurfaceFinder.h"
+#include "Meshing/Core/3D/General/NarrowSurfaceGrouper.h"
 #include "Meshing/Core/3D/General/SizingField3D.h"
 #include "Meshing/Core/3D/General/SurfaceMeshSmoother.h"
 #include "Meshing/Core/3D/General/UnreferencedNodeRemover.h"
@@ -26,6 +27,7 @@
 #include "Meshing/Data/3D/MeshData3D.h"
 #include "Meshing/Data/3D/MeshMutator3D.h"
 #include "Meshing/Data/CurveSegmentManager.h"
+#include "Topology/CompositeTopologyBuilder.h"
 #include "Topology/Topology3D.h"
 #include "spdlog/spdlog.h"
 
@@ -60,6 +62,7 @@ std::vector<NarrowSurface3D> findNarrowSurfaces(const Geometry3D::GeometryCollec
                                                 const Topology3D::Topology3D& topology,
                                                 double minimumFeatureWidth);
 void requirePositiveIfSet(const std::optional<double>& value, const std::string& name);
+std::vector<AutomaticComposite3D> reportAutomaticComposites(const std::vector<Topology3D::CompositeSurface>& composites);
 void smoothSurfaceMesh(MeshingContext3D& context,
                        const Geometry3D::GeometryCollection3D& geometry,
                        const Topology3D::CompositeSurfaceCollection& composites,
@@ -104,15 +107,16 @@ void RCDTMesher::meshSurface()
 
     MeshSnapshotWriter::restartSequence();
     auto boundary = prepareBoundary();
-    MeshingContext3D context(*geometry_, *topology_);
+    MeshingContext3D context(*geometry_, meshedTopology());
     buildInitialTriangulation(context, *boundary.discretization, boundary.sizes.minimumBallSize);
-    auto restrictedFaces = refineSurface(context, *topology_, qualitySettings_, boundary.sizes.minimumEdgeLength);
-    auto defects = BoundaryDefectReporter::audit(restrictedFaces, *topology_, context.getMeshData());
+    auto restrictedFaces = refineSurface(context, meshedTopology(), qualitySettings_, boundary.sizes.minimumEdgeLength);
+    auto defects = BoundaryDefectReporter::audit(restrictedFaces, meshedTopology(), context.getMeshData());
     auto renumbering = buildSurfaceMesh(context, restrictedFaces, false);
 
     boundaryDefects_ = std::make_unique<BoundaryDefectReport3D>(
         BoundaryDefectReporter::toReport(defects, context.getMeshData(), renumbering));
     boundaryDefects_->narrowSurfaces = std::move(boundary.narrowSurfaces);
+    boundaryDefects_->automaticComposites = std::move(boundary.automaticComposites);
     BoundaryDefectReporter::logSummary(*boundaryDefects_);
 }
 
@@ -124,16 +128,17 @@ void RCDTMesher::meshVolume()
 
     MeshSnapshotWriter::restartSequence();
     auto boundary = prepareBoundary();
-    MeshingContext3D context(*geometry_, *topology_);
+    MeshingContext3D context(*geometry_, meshedTopology());
     buildInitialTriangulation(context, *boundary.discretization, boundary.sizes.minimumBallSize);
-    auto restrictedFaces = refineVolume(context, *topology_, qualitySettings_, boundary.sizes.minimumEdgeLength);
+    auto restrictedFaces = refineVolume(context, meshedTopology(), qualitySettings_, boundary.sizes.minimumEdgeLength);
 
     // Meshing step 7, first part: the closed-boundary check. The report is kept
     // even when it refuses, so a caller can see where the holes are.
-    auto defects = BoundaryDefectReporter::audit(restrictedFaces, *topology_, context.getMeshData());
+    auto defects = BoundaryDefectReporter::audit(restrictedFaces, meshedTopology(), context.getMeshData());
     boundaryDefects_ = std::make_unique<BoundaryDefectReport3D>(
         BoundaryDefectReporter::toReport(defects, context.getMeshData()));
     boundaryDefects_->narrowSurfaces = std::move(boundary.narrowSurfaces);
+    boundaryDefects_->automaticComposites = std::move(boundary.automaticComposites);
     BoundaryDefectReporter::logSummary(*boundaryDefects_);
     requireClosedBoundary(*boundaryDefects_);
 
@@ -142,9 +147,9 @@ void RCDTMesher::meshVolume()
     // Smoothing has already synced its positions back into the live mesh that
     // extractVolumeMesh() reads.
     volumeMesh_ = std::make_unique<VolumeMesh3D>(
-        RCDTMeshExtractor::extractVolumeMesh(context.getMeshData(), restrictedFaces, *topology_));
+        RCDTMeshExtractor::extractVolumeMesh(context.getMeshData(), restrictedFaces, meshedTopology()));
     volumeMesh_->boundaryFaceTriangleIds =
-        topology_->getCompositeSurfaceCollection().groupByComposite(volumeMesh_->boundaryFaceTriangleIds);
+        meshedTopology().getCompositeSurfaceCollection().groupByComposite(volumeMesh_->boundaryFaceTriangleIds);
     auto renumbering = UnreferencedNodeRemover::remove(*volumeMesh_);
     boundaryDefects_->defects = BoundaryDefectReporter::toReport(defects, context.getMeshData(), renumbering).defects;
 }
@@ -174,9 +179,9 @@ std::vector<NodeId> RCDTMesher::buildSurfaceMesh(MeshingContext3D& context,
 
     // Meshing step 8: extract the surface mesh
     surfaceMesh_ = std::make_unique<SurfaceMesh3D>(
-        RCDTMeshExtractor::extractSurfaceMesh(context.getMeshData(), restrictedFaces, *topology_));
+        RCDTMeshExtractor::extractSurfaceMesh(context.getMeshData(), restrictedFaces, meshedTopology()));
     // Meshing step 9: smooth
-    auto& composites = topology_->getCompositeSurfaceCollection();
+    auto& composites = meshedTopology().getCompositeSurfaceCollection();
     smoothSurfaceMesh(context, *geometry_, composites, *surfaceMesh_, qualitySettings_.smoothingIterations,
                       qualitySettings_.sliverDihedralAngleDegrees, meshingVolume);
     // Labels stay real face ids up to here: the smoother projects onto them.
@@ -189,17 +194,27 @@ std::vector<NodeId> RCDTMesher::buildSurfaceMesh(MeshingContext3D& context,
     return renumbering;
 }
 
-RCDTMesher::PreparedBoundary RCDTMesher::prepareBoundary() const
+const Topology3D::Topology3D& RCDTMesher::meshedTopology() const
 {
+    return compositeTopology_ ? *compositeTopology_ : *topology_;
+}
+
+std::optional<SizingField3D> RCDTMesher::buildSizingField(const Topology3D::Topology3D& topology) const
+{
+    if (!sizingFieldSettings_)
+        return std::nullopt;
+    return SizingFieldBuilder3D::build(*geometry_, topology, *sizingFieldSettings_);
+}
+
+RCDTMesher::PreparedBoundary RCDTMesher::prepareBoundary()
+{
+    compositeTopology_.reset();
+
     spdlog::info("RCDTMesher::prepareBoundary: discretizing boundary ({} surface samples/direction)",
                  discretizationSettings_.getNumberOfSamplesPerSurfaceDirection());
 
     // Kept, so the size floor reads the same h(x) the discretization did.
-    std::optional<SizingField3D> sizingField;
-    if (sizingFieldSettings_.has_value())
-    {
-        sizingField = SizingFieldBuilder3D::build(*geometry_, *topology_, sizingFieldSettings_.value());
-    }
+    auto sizingField = buildSizingField(*topology_);
 
     // Meshing step 1: sample the corners and curves (doc/Meshing_Walkthrough.md)
     auto discretization = BoundaryDiscretizer3D::discretize(*geometry_, *topology_, discretizationSettings_, sizingField);
@@ -211,10 +226,25 @@ RCDTMesher::PreparedBoundary RCDTMesher::prepareBoundary() const
 
     auto minimumSizes = resolveMinimumSizes(qualitySettings_, discretization->points);
     auto narrowSurfaces = findNarrowSurfaces(*geometry_, *topology_, minimumSizes.featureWidth);
+    PreparedBoundary boundary{std::move(discretization),
+                              {minimumEdgeLength, minimumSizes.featureWidth, minimumSizes.ballSize},
+                              std::move(narrowSurfaces),
+                              {}};
+    if (!qualitySettings_.compositeNarrowSurfaces)
+        return boundary;
 
-    return {std::move(discretization),
-            {minimumEdgeLength, minimumSizes.featureWidth, minimumSizes.ballSize},
-            std::move(narrowSurfaces)};
+    auto grouping = NarrowSurfaceGrouper::group(*geometry_, *topology_, boundary.narrowSurfaces);
+    if (grouping.automaticComposites.empty())
+        return boundary;
+
+    compositeTopology_ = Topology3D::CompositeTopologyBuilder::build(*topology_, grouping.composites);
+    boundary.discretization = BoundaryDiscretizer3D::discretize(*geometry_, *compositeTopology_, discretizationSettings_,
+                                                                buildSizingField(*compositeTopology_));
+    spdlog::info("RCDTMesher::prepareBoundary: {} points after discretizing with {} automatic composites",
+                 boundary.discretization->points.size(), grouping.automaticComposites.size());
+    boundary.narrowSurfaces = std::move(grouping.unmergedNarrowSurfaces);
+    boundary.automaticComposites = reportAutomaticComposites(grouping.automaticComposites);
+    return boundary;
 }
 
 // Boissonnat-Oudot protecting balls: corner and curve points enter the initial
@@ -224,7 +254,7 @@ void RCDTMesher::buildInitialTriangulation(MeshingContext3D& context,
                                            double minimumBallSize) const
 {
     // Meshing step 2: place the protecting balls
-    auto pointWeights = ProtectingBallPlacer::place(discretization, *topology_, *geometry_, minimumBallSize,
+    auto pointWeights = ProtectingBallPlacer::place(discretization, meshedTopology(), *geometry_, minimumBallSize,
                                                     qualitySettings_.chordDeviationTolerance);
 
     // Meshing step 3: build the weighted Delaunay tetrahedralization, then record the curve segments
@@ -238,7 +268,7 @@ void RCDTMesher::buildInitialTriangulation(MeshingContext3D& context,
                  meshData.getNodeCount(), meshData.getElementCount());
 
     context.getMutator().setCurveSegmentManager(
-        CurveSegmentBuilder::build(*topology_, *geometry_, discretization, delaunayResult.pointIndexToNodeIdMap));
+        CurveSegmentBuilder::build(meshedTopology(), *geometry_, discretization, delaunayResult.pointIndexToNodeIdMap));
 
     spdlog::info("RCDTMesher::buildInitialTriangulation: {} curve segments added",
                  meshData.getCurveSegmentManager().size());
@@ -291,6 +321,23 @@ std::vector<NarrowSurface3D> findNarrowSurfaces(const Geometry3D::GeometryCollec
                      points[1].x(), points[1].y(), points[1].z(), minimumFeatureWidth);
     }
     return narrowSurfaces;
+}
+
+// Logs each automatic composite and converts it for the report.
+std::vector<AutomaticComposite3D> reportAutomaticComposites(const std::vector<Topology3D::CompositeSurface>& composites)
+{
+    std::vector<AutomaticComposite3D> report;
+    for (auto& composite : composites)
+    {
+        std::string members;
+        for (auto& surfaceId : composite.surfaceIds)
+        {
+            members += (members.empty() ? "" : ", ") + surfaceId;
+        }
+        spdlog::info("RCDTMesher: narrow surfaces merged as composite {}: {}", composite.id, members);
+        report.push_back({composite.id, composite.surfaceIds});
+    }
+    return report;
 }
 
 void requirePositiveIfSet(const std::optional<double>& value, const std::string& name)
