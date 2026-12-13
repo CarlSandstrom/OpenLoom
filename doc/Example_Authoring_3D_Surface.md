@@ -220,4 +220,5 @@ paraview <Name>.vtu
 | `ThinFinSurfaceMesh` | 100×10×0.5 box | Edges + mesh | Thin plate; slow (OPE-213) |
 | `HexNutChamferedSurfaceMesh` | Hex nut, chamfered bore | Edges + mesh | Many coplanar boundary points (OPE-173) |
 | `SteppedCylinderSurfaceMesh` | Two coaxial cylinders, r 10 and 10.2 | Mesh, plain and composite | Step below the ball floor with r2 = 10.02; the composite clears it (OPE-259) |
+| `ThinStripBoxSurface` | Three fused boxes 10, 0.01 and 10 wide | Mesh, merging off and default | Four strips 0.01 wide flat between wide faces; merged into automatic composites by default (OPE-257). Clean either way, so not a golden |
 | `MeshStepFile3DSurface` | Any STEP file (argv[1]) | Mesh only | Generic tool, not tied to one part (OPE-177); `--composite id=face_a,face_b` (OPE-259) |

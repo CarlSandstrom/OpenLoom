@@ -1,4 +1,5 @@
 #include "Topology/CompositeSurfaceCollection.h"
+#include <algorithm>
 
 namespace Topology3D
 {
@@ -21,6 +22,20 @@ const std::string& CompositeSurfaceCollection::getCompositeId(const std::string&
 bool CompositeSurfaceCollection::empty() const
 {
     return memberToComposite_.empty();
+}
+
+std::map<std::string, std::vector<std::string>> CompositeSurfaceCollection::getMembersByComposite() const
+{
+    std::map<std::string, std::vector<std::string>> membersByComposite;
+    for (auto& [surfaceId, compositeId] : memberToComposite_)
+    {
+        membersByComposite[compositeId].push_back(surfaceId);
+    }
+    for (auto& [compositeId, memberIds] : membersByComposite)
+    {
+        std::ranges::sort(memberIds);
+    }
+    return membersByComposite;
 }
 
 std::map<std::string, std::vector<std::size_t>>

@@ -56,7 +56,7 @@ A `CurveSegment [a, b]` is a straight mesh edge whose endpoints are consecutive 
 
 ---
 
-## Phase 1 — Initial triangulation (`RCDTMesher::buildInitialTriangulation`)
+## Phase 1 — Initial triangulation (`RCDTMesher::prepareBoundary`, `RCDTMesher::buildInitialTriangulation`)
 
 **Goal:** a weighted Delaunay tetrahedralization with every corner and curve point protected, and none of its faces classified yet.
 
@@ -66,7 +66,8 @@ A `CurveSegment [a, b]` is a straight mesh edge whose endpoints are consecutive 
 - Beyond those few seeds, surface interiors are populated by Phase 2.
 
 **R1.2 — Place protecting balls** (`ProtectingBallPlacer`) — *new relative to the historical path*
-- First, `NarrowSurfaceFinder` lists every surface (composites as one) on which two different boundary curves come closer than the minimum feature width, away from the corners they share. Balls at the minimum size cannot resolve such a surface. The list is logged as warnings and returned in `BoundaryDefectReport3D::narrowSurfaces`; nothing is refused for it.
+- First, `NarrowSurfaceFinder` lists every surface (composites as one) on which two different boundary curves come closer than the minimum feature width, away from the corners they share. Balls at the minimum size cannot resolve such a surface. The list is logged as warnings; nothing is refused for it.
+- Then, unless `SurfaceMesh3DQualitySettings::compositeNarrowSurfaces` is off, `NarrowSurfaceGrouper` merges each narrow surface with every neighbour it continues within 10° of flat, and with at most one caller composite, as a composite surface. Flatness is `EdgeWedgeAngle`'s smallest angle over 5 samples on each shared curve. The curves between them are then internal, so they get no balls and nothing narrower than the minimum size is left to protect there. If anything merged, `RCDTMesher` rebuilds the topology with `CompositeTopologyBuilder` and discretizes the boundary again on it (R1.1); the minimum sizes stay those of the first discretization. Everything from here on meshes the merged topology. The merges are listed in `BoundaryDefectReport3D::automaticComposites`; the narrow surfaces left unmerged, such as one meeting its neighbours at a fold, stay in `BoundaryDefectReport3D::narrowSurfaces`.
 - Size every corner and curve ball from the discretization's existing point spacing (the size function), capped at half the distance from its centre to the nearest surface sharing no corner with it (`NonIncidentSurfaceDistance`), so a ball never reaches a surface its curve has nothing to do with.
 - Repair overlaps iteratively (`refine_balls`): shrink any pair of non-neighbour balls that intersect, and any pair of neighbours whose chord midpoint lies further than `chordDeviationTolerance` from the curve at their mid-arc (CGAL's `approx_is_too_large`, OPE-255; chords from a G1-tangent corner are not checked), to at most their distance / 2.1; repopulate gaps between neighbours; repeat to a fixed point, at most 29 rounds.
 - Minimum size (CGAL's `minimal_size`): `SurfaceMesh3DQualitySettings::minimumFeatureWidth` / 2.1 when set, otherwise 1e-3 of the bounding-box diagonal (and the width is 2.1 times that). `RCDTMesher` resolves it and passes it in. No ball is placed smaller. A ball that repair would shrink below it gets exactly that size, is not shrunk by a non-neighbour or the chord check again, and may keep overlapping. Without it, two curves touching away from a corner shrink each other's balls without bound (OPE-249).

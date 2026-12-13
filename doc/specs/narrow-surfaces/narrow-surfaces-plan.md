@@ -120,6 +120,13 @@ Narrow surfaces reported by stage 01 (default threshold), measured 2026-12-12:
 - SteppedCylinder 10.02: the step face_2 at 0.01998 as modelled; nothing in the composite run.
 - Enclosure, CylinderWithThinBottom: none.
 
+Stage 02 measured 2026-12-12 on branch `ope-257-stage-02` (after `22eef58`), Release, `MeshStepFile3DSurface`, default settings:
+- `TIER=full ./scripts/refactor-check.sh`: 60 outputs unchanged. `ctest -LE slow`: 308/308.
+- clip-4, Enclosure, CylinderWithThinBottom, PartDesignExample-Body: every row above unchanged (defects, insertions, nodes / triangles, sample-cap warnings). Nothing merges: clip-4 face_17 (17.5° folds) and PartDesignExample-Body face_21 have no flat neighbour and stay reported.
+- SteppedCylinder 10.02: unchanged, 1,500 / 0 and 6,932 / 340 insertions. The step meets both sides at 90°, so it is stage 03's.
+- Flanged_Housing with `bore`: 415 s, 89 / 0 / 145 (from 152 / 0 / 1,363), 21,045 insertions, 27,569 / 54,523, 74 sample-cap warnings; `bore` holds 112 of the 234. Five automatic composites: `auto_face_52` (face_52, face_83, face_84), `auto_face_16` (face_16, face_17), `auto_face_20` (face_19, face_20), `auto_face_22` (face_22, face_23, face_25), `auto_face_56` (face_50, face_56). Still narrow: face_21 0.029, face_33/34 0.898.
+- `ThinStripBoxSurface`: merging off, 0 defects with 4 narrow strips (6,793 insertions, 8,963 / 17,922); default, 0 defects with 4 automatic composites (504 insertions, 622 / 1,240). Off shows no defects, so it is a merge example only and is not in the golden tier.
+
 What must not change:
 - Stages 01–02: all goldens and every row above, except the narrow surfaces now reported and the defects stage 02 removes.
 - Stage 03: no valid model gains defects.
@@ -156,7 +163,7 @@ What must not change:
    - Purpose: by default, a narrow surface next to a flat neighbour stops producing defects.
    - Changes: flatness measurement across a shared edge; a grouper turning stage 01's narrow list into composites (joining caller composites); `RCDTMesher` rebuilding its topology with them; `compositeNarrowSurfaces` setting; report list; tests.
    - Read it as: a topology step before protection, with no change to the meshing algorithm.
-   - Spec: `narrow-surfaces-stage-02.md` (skeleton).
+   - Spec: `narrow-surfaces-stage-02.md` (complete, 2026-12-12).
    - Validation: face_52 merged in a valid test; clip-4 face_17 not merged; goldens unchanged.
 3. **Stage 03: trim-following stand-in mesh.**
    - Purpose: restriction sees narrow faces without fine sampling.

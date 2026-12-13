@@ -28,6 +28,7 @@ namespace Meshing
 {
 
 class MeshingContext3D;
+struct DiscretizationResult3D;
 
 /**
  * @brief Ambient-space RCDT mesher: implements both ISurfaceMesher3D and
@@ -76,26 +77,43 @@ private:
     std::unique_ptr<VolumeMesh3D> volumeMesh_;
     std::unique_ptr<BoundaryDefectReport3D> boundaryDefects_;
 
-    /// The sizes buildInitialTriangulation() resolves from the settings and
-    /// the boundary discretization.
+    /// The sizes prepareBoundary() resolves from the settings and the boundary
+    /// discretization.
     struct ResolvedSizes
     {
         double minimumEdgeLength;
-        double minimumFeatureWidth;
+        double minimumBallSize;
+    };
+
+    /// The boundary a run meshes, as prepareBoundary() leaves it.
+    struct PreparedBoundary
+    {
+        /// The caller's topology with narrow surfaces merged into composites;
+        /// null when nothing merged.
+        std::unique_ptr<Topology3D::Topology3D> compositeTopology;
+        /// The topology the run meshes: compositeTopology if set, otherwise
+        /// the caller's.
+        const Topology3D::Topology3D* topology;
+        std::unique_ptr<DiscretizationResult3D> discretization;
+        ResolvedSizes sizes;
+        std::vector<NarrowSurface3D> narrowSurfaces;
+        std::vector<AutomaticComposite3D> automaticComposites;
     };
 
     /// Discretizes the boundary, resolves the size floor (qualitySettings_'s
-    /// if set, otherwise MinimumEdgeLengthEstimator's) and the minimum feature
-    /// width, places the protecting balls, no smaller than that width allows,
-    /// and seeds the weighted ambient tetrahedralization with its curve
-    /// segments. Returns the two sizes.
-    ResolvedSizes buildInitialTriangulation(MeshingContext3D& context) const;
+    /// if set, otherwise MinimumEdgeLengthEstimator's), the minimum feature
+    /// width and the protecting balls' floor that goes with it, and finds the
+    /// surfaces narrower than that width. When compositeNarrowSurfaces merges
+    /// any of them, the boundary is discretized again on the merged topology;
+    /// the sizes stay those of the first discretization.
+    PreparedBoundary prepareBoundary() const;
 
     /// Removes the ambient tetrahedra, then extracts and smooths the surface
     /// mesh into surfaceMesh_, writing a "smoothed" snapshot when smoothing ran.
     /// meshingVolume keeps smoothing from inverting tetrahedra. Returns the
     /// surface mesh's node renumbering (see UnreferencedNodeRemover).
     std::vector<NodeId> buildSurfaceMesh(MeshingContext3D& context,
+                                         const Topology3D::Topology3D& topology,
                                          const RestrictedFaceMap& restrictedFaces,
                                          bool meshingVolume);
 };

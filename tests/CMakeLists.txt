@@ -8,6 +8,7 @@ set(TEST_SOURCES
     # Common tests
     Common/Exceptions/test_Exception.cpp
     Common/test_Identifier.cpp
+    Common/test_DisjointSets.cpp
 
     # Geometry tests
     Geometry/test_Corner.cpp
@@ -60,6 +61,8 @@ set(TEST_SOURCES
     Meshing/Core/test_CurveSegmentManager.cpp
     Meshing/Core/test_NonIncidentSurfaceDistance.cpp
     Meshing/Core/test_NarrowSurfaceFinder.cpp
+    Meshing/Core/test_EdgeWedgeAngle.cpp
+    Meshing/Core/test_NarrowSurfaceGrouper.cpp
     Meshing/Core/test_SurfaceProjector.cpp
     Meshing/Core/test_SurfaceTessellation.cpp
     Meshing/Core/test_RestrictedFaceAudit.cpp

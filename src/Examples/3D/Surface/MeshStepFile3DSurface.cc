@@ -52,6 +52,7 @@ int main(int argc, char* argv[])
                                     qualitySettings);
     mesher.mesh();
     BoundaryDefectPrinter::printNarrowSurfaces(std::cout, *mesher.getBoundaryDefects());
+    BoundaryDefectPrinter::printAutomaticComposites(std::cout, *mesher.getBoundaryDefects());
     BoundaryDefectPrinter::printCompositeDefectCounts(std::cout, options->composites, *mesher.getBoundaryDefects());
     auto& surfaceMesh = *mesher.getMesh();
 
