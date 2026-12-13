@@ -95,6 +95,21 @@ TEST(NarrowSurfaceGrouperTest, MergesStripWithBothCoplanarNeighbours)
     EXPECT_TRUE(grouping.unmergedNarrowSurfaces.empty());
 }
 
+// Where two curves of a surface touch, the finder reports width 0. There is
+// no room to probe into such a strip, so it stays unmerged instead of failing.
+TEST(NarrowSurfaceGrouperTest, LeavesStripOfNoWidthUnmerged)
+{
+    Readers::TopoDS_ShapeConverter converter(fusedBoxes({{10.0, HEIGHT}, {STRIP_WIDTH, HEIGHT}, {10.0, HEIGHT}}));
+    auto stripTop = surfaceAt(converter, {10.0 + 0.5 * STRIP_WIDTH, 5.0, HEIGHT});
+
+    auto grouping = NarrowSurfaceGrouper::group(converter.getGeometryCollection(), converter.getTopology(),
+                                                {{stripTop, 0.0, {}}});
+
+    EXPECT_TRUE(grouping.composites.empty());
+    ASSERT_EQ(grouping.unmergedNarrowSurfaces.size(), 1u);
+    EXPECT_EQ(grouping.unmergedNarrowSurfaces[0].surfaceId, stripTop);
+}
+
 // A box 10.01 high beside one 10 high: the step face meets both tops at 90°.
 TEST(NarrowSurfaceGrouperTest, LeavesStripAtRightAngleStepUnmerged)
 {

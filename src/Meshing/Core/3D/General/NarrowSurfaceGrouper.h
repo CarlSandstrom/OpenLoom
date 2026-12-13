@@ -50,7 +50,7 @@ struct NarrowSurfaceGrouping
  * of its flat caller composites (ties by id). Joins are made in narrow-id
  * order; one that would put two caller composites in one group is skipped,
  * with a warning. A group keeps its caller composite's id, or else is named
- * auto_<its smallest narrow id>.
+ * auto_<its smallest narrow id>. A narrow label of width 0 joins nothing.
  */
 class NarrowSurfaceGrouper
 {

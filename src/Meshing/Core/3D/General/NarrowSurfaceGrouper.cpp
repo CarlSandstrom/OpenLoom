@@ -195,11 +195,15 @@ std::optional<double> smallestWedgeAngle(const Geometry3D::GeometryCollection3D&
 }
 
 // Every flat plain-surface neighbour, and the flattest flat caller composite.
+// None for a surface of no width, as where two of its curves touch: there is
+// no room to probe into it.
 std::vector<std::string> flatNeighboursToJoin(const Geometry3D::GeometryCollection3D& geometry,
                                               const Topology3D::Topology3D& topology,
                                               const MembersByComposite& callerComposites,
                                               const NarrowSurface3D& narrow)
 {
+    if (narrow.width <= 0.0) return {};
+
     std::vector<std::string> neighbourIds;
     std::optional<std::pair<double, std::string>> flattestComposite;
 
