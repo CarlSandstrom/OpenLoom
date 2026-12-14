@@ -2,7 +2,7 @@
 
 Each surface's restriction stand-in mesh gets a second set of triangles: a BRepMesh triangulation that follows the trim curves, reached through a new `ISurface3D` method and added to the jittered UV grid. Restriction then sees faces narrower than a grid cell, such as the 0.02 step ring of `SteppedCylinderSurfaceMesh 10.02`.
 
-- Status: implemented 2026-12-14 on `ope-257-stage-03`; measurements in the plan's Behavior Baseline
+- Status: merged 2026-12-14 (PR #88); measurements in the plan's Behavior Baseline
 - Stage: 03 of 03. Parent plan: [narrow-surfaces-plan.md](narrow-surfaces-plan.md). Plane: OPE-257
 - Branch: `ope-257-stage-03`, cut from `main` after PR #87 (stage 02) merges
 - Updated: 2026-12-13

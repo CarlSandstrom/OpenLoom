@@ -2,7 +2,7 @@
 
 ## Metadata
 
-- Status: stages 01 and 02 merged (PRs #86, #87); stage 03 implemented on `ope-257-stage-03`, awaiting review
+- Status: all three stages merged (PRs #86, #87, #88)
 - Created: 2026-12-12
 - Owner: Carl Sandström
 - Area: `Meshing/Core/3D/RCDT/`, `Meshing/Core/3D/General/`, `Geometry/3D/`, `Topology/`
@@ -222,5 +222,5 @@ What must not change:
 ## Handoff Notes
 
 - Read first: this file, then the stage spec in hand, then memory `project_ope257_thin_strip_faces`.
-- Next: review stage 03 (`/review-code`, `/code-review`), then its PR. All three stages are then done; what remains on OPE-257 is clip-4 face_17 (no flat neighbour) and follow-up OPE-276.
+- All three stages are merged. What remains on OPE-257 is clip-4 face_17 (no flat neighbour), plus follow-ups OPE-276 and OPE-277 (the trim-following deflection when the sample cap binds).
 - The untracked files `clip-4.stp` and `Flanged_Housing_vFULL.stp` (with its `:Zone.Identifier`) are not part of any stage; decide separately whether clip-4 is committed as a test model.
