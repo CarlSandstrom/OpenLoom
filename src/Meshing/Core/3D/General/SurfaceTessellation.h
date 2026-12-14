@@ -32,15 +32,15 @@ namespace Meshing
  * same for a plane or a NURBS patch and does not tie the mesher to
  * OpenCascade.
  *
- * This class is the UV sampling half of that job: where to place samples and
- * which cells to emit. The triangles are held in a TriangleSoupIndex, which
+ * This class builds the triangles: a UV sampling grid, where to place samples
+ * and which cells to emit, plus the surface's own triangulation. The triangles are held in a TriangleSoupIndex, which
  * knows nothing about surfaces and answers the crossing query.
  */
 class SurfaceTessellation
 {
 public:
-    /// Builds a UV-grid tessellation of surface's trimmed patch with triangle
-    /// edges at most targetCellSize long, for flat surfaces too: the jittered
+    /// Builds a tessellation of surface's trimmed patch. Its UV grid has
+    /// triangle edges at most targetCellSize long, for flat surfaces too: the jittered
     /// grid's coverage gap near the trim boundary needs the resolution even
     /// where the triangles themselves are exact. The sample count per
     /// direction is capped to bound cost, and the cap warns when it binds.

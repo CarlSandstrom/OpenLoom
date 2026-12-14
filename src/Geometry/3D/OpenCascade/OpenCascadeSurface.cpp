@@ -6,6 +6,7 @@
 #include <BRep_Tool.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <GeomLProp_SLProps.hxx>
+#include <IMeshData_Status.hxx>
 #include <Poly_Triangulation.hxx>
 #include <Precision.hxx>
 #include <ShapeAnalysis_Surface.hxx>
@@ -157,14 +158,17 @@ std::optional<SurfaceTriangulation> OpenCascadeSurface::triangulateTrimmedPatch(
     auto copy = TopoDS::Face(BRepBuilderAPI_Copy(face_).Shape());
     BRepMesh_IncrementalMesh mesher(copy, deflection);
 
+    // ReMesh (edge deflection tightened) and the reuse flags describe a complete mesh; the others a
+    // partial or unreliable one.
+    constexpr int DEFECT_FLAGS = IMeshData_OpenWire | IMeshData_SelfIntersectingWire | IMeshData_Failure |
+                                 IMeshData_UnorientedWire | IMeshData_TooFewPoints | IMeshData_UserBreak;
     TopLoc_Location location;
     auto triangulation = BRep_Tool::Triangulation(copy, location);
-    if (!mesher.IsDone() || triangulation.IsNull() || triangulation->NbTriangles() == 0 ||
-        !triangulation->HasUVNodes())
+    if (!mesher.IsDone() || (mesher.GetStatusFlags() & DEFECT_FLAGS) != 0 || triangulation.IsNull() ||
+        triangulation->NbTriangles() == 0 || !triangulation->HasUVNodes())
     {
-        spdlog::warn("OpenCascadeSurface: BRepMesh could not triangulate {} at deflection {}; restriction "
-                     "sees this surface through its sampling grid alone",
-                     getId(), deflection);
+        spdlog::warn("OpenCascadeSurface: BRepMesh could not triangulate {} at deflection {} (status {:#x})",
+                     getId(), deflection, mesher.GetStatusFlags());
         return std::nullopt;
     }
     return toSurfaceTriangulation(*triangulation, location);

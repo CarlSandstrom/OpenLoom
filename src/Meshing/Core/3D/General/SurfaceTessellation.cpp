@@ -30,11 +30,9 @@ constexpr double GRID_JITTER_U = 0.37;
 constexpr double GRID_JITTER_V = 0.61;
 
 // The surface's own trim-following triangulation is added to the grid, at this fraction of the
-// cell as its deflection. The grid alone misses a face narrower than a cell (a 0.02 step ring
-// under 0.17 cells); the triangulation alone splits planar faces along symmetry lines, where dual
-// edges cross exactly (OPE-169). At 0.1 the two disagreed about which side of the surface a
-// sliver's centre lay on, its triangulation chords sagging 0.017 against the grid's 0.0004, and
-// produced excess faces; at 0.03 and finer they agreed on every model measured (OPE-257).
+// cell as its deflection: the grid alone misses a face narrower than a cell. The deflection must
+// stay small, or the triangulation's chords sag far more than the grid's and the two disagree
+// about which side of the surface a point lies on, producing excess faces (OPE-257).
 constexpr double TRIM_FOLLOWING_DEFLECTION_FACTOR = 0.03;
 
 // One parameter direction of the sampling grid.

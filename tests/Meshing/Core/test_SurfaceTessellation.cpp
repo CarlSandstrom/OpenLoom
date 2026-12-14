@@ -94,7 +94,6 @@ public:
 
     MockStripSurface(double size, double stripStart, bool hasTriangulation) :
         MockPlanarSurface(size),
-        size_(size),
         stripStart_(stripStart),
         hasTriangulation_(hasTriangulation)
     {
@@ -111,7 +110,8 @@ public:
 
         Geometry3D::SurfaceTriangulation triangulation;
         auto stripEnd = stripStart_ + STRIP_WIDTH;
-        triangulation.parameters = {{stripStart_, 0.0}, {stripEnd, 0.0}, {stripEnd, size_}, {stripStart_, size_}};
+        auto vMax = getParameterBounds().getVMax();
+        triangulation.parameters = {{stripStart_, 0.0}, {stripEnd, 0.0}, {stripEnd, vMax}, {stripStart_, vMax}};
         for (auto& parameters : triangulation.parameters)
         {
             triangulation.points.push_back(getPoint(parameters.x(), parameters.y()));
@@ -121,7 +121,6 @@ public:
     }
 
 private:
-    double size_;
     double stripStart_;
     bool hasTriangulation_;
 };
