@@ -29,6 +29,12 @@ namespace
 constexpr double GRID_JITTER_U = 0.37;
 constexpr double GRID_JITTER_V = 0.61;
 
+// The surface's own trim-following triangulation is added to the grid, at this fraction of the
+// cell as its deflection: the grid alone misses a face narrower than a cell. The deflection must
+// stay small, or the triangulation's chords sag far more than the grid's and the two disagree
+// about which side of the surface a point lies on, producing excess faces (OPE-257).
+constexpr double TRIM_FOLLOWING_DEFLECTION_FACTOR = 0.03;
+
 // One parameter direction of the sampling grid.
 struct SampledDirection
 {
@@ -92,6 +98,7 @@ Periodicity detectPeriodicity(const Geometry3D::ISurface3D& surface, const Commo
                               double diameter);
 SampleGrid sampleSurface(const Geometry3D::ISurface3D& surface, const SampledDirection& u, const SampledDirection& v);
 ParameterizedTriangles emitTriangles(const SampleGrid& grid);
+void appendTriangulation(const Geometry3D::SurfaceTriangulation& triangulation, ParameterizedTriangles& emitted);
 
 } // namespace
 
@@ -116,6 +123,10 @@ void SurfaceTessellation::build(const Geometry3D::ISurface3D& surface, double ta
     auto v = sampledDirection(bounds.getVMin(), bounds.getVMax(), periodicity.inV, samplesPerDirection, GRID_JITTER_V);
 
     auto parameterizedTriangles = emitTriangles(sampleSurface(surface, u, v));
+    if (auto triangulation = surface.triangulateTrimmedPatch(TRIM_FOLLOWING_DEFLECTION_FACTOR * targetCellSize))
+    {
+        appendTriangulation(*triangulation, parameterizedTriangles);
+    }
     triangles_.build(parameterizedTriangles.triangles);
     triangleParameters_ = std::move(parameterizedTriangles.parameters);
 }
@@ -316,6 +327,17 @@ ParameterizedTriangles emitTriangles(const SampleGrid& grid)
     }
 
     return emitted;
+}
+
+void appendTriangulation(const Geometry3D::SurfaceTriangulation& triangulation, ParameterizedTriangles& emitted)
+{
+    auto& points = triangulation.points;
+    auto& parameters = triangulation.parameters;
+    for (auto& triangle : triangulation.triangles)
+    {
+        emitted.triangles.push_back({points[triangle[0]], points[triangle[1]], points[triangle[2]]});
+        emitted.parameters.push_back({parameters[triangle[0]], parameters[triangle[1]], parameters[triangle[2]]});
+    }
 }
 
 } // namespace

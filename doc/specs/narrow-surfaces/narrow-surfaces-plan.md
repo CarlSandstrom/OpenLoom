@@ -2,12 +2,12 @@
 
 ## Metadata
 
-- Status: stage 01 implemented (uncommitted, awaiting review); stages 02–03 are skeletons
+- Status: stages 01 and 02 merged (PRs #86, #87); stage 03 implemented on `ope-257-stage-03`, awaiting review
 - Created: 2026-12-12
 - Owner: Carl Sandström
 - Area: `Meshing/Core/3D/RCDT/`, `Meshing/Core/3D/General/`, `Geometry/3D/`, `Topology/`
 - Plane ticket: OPE-257 (Flanged_Housing: find the cause of the remaining boundary defects)
-- Intended delivery: three stages on branch `ope-257-thin-strip-faces`, each reviewed (`/review-code` + `/code-review`) before the next
+- Delivery: one branch and PR per stage (`ope-257-stage-02`, `ope-257-stage-03`), each reviewed (`/review-code` + `/code-review`) before the next
 
 ## Goal
 
@@ -127,6 +127,24 @@ Stage 02 measured 2026-12-12 on branch `ope-257-stage-02` (after `22eef58`), Rel
 - Flanged_Housing with `bore`: 415 s, 89 / 0 / 145 (from 152 / 0 / 1,363), 21,045 insertions, 27,569 / 54,523, 74 sample-cap warnings; `bore` holds 112 of the 234. Five automatic composites: `auto_face_52` (face_52, face_83, face_84), `auto_face_16` (face_16, face_17), `auto_face_20` (face_19, face_20), `auto_face_22` (face_22, face_23, face_25), `auto_face_56` (face_50, face_56). Still narrow: face_21 0.029, face_33/34 0.898.
 - `ThinStripBoxSurface`: merging off, 0 defects with 4 narrow strips (6,793 insertions, 8,963 / 17,922); default, 0 defects with 4 automatic composites (504 insertions, 622 / 1,240). Off shows no defects, so it is a merge example only and is not in the golden tier.
 
+Stage 03 measured 2026-12-14 on branch `ope-257-stage-03`, Release, before (`af6b613`, output identical to main) → after, run back to back:
+
+| Model | Time (s) | Defects (missing / excess / mismatch) | Insertions | Nodes / triangles |
+|---|---|---|---|---|
+| CylinderSurfaceMesh, HexNutSurfaceMesh, ThinCapBoxSurface, CreateBox, ThinCapBoxVolume, TorusSurfaceMesh, SharpCreaseBracket, HexNutChamferedSurfaceMesh | within 0.2 s | 0 → 0 | unchanged | unchanged |
+| BoxWithHoleSurface | 0.7 → 0.7 | 0 → 0 | 167 → 175 | 248 / 496 → 256 / 512 |
+| BoxWithHole (volume) | 1.4 → 1.3 | 0 → 0 | 236 → 234 | 377 / 1,087 tets → 375 / 1,079 |
+| SaddleSurfaceMesh | 1.18 → 1.90 | 0 → 0 | 330 → 330 | unchanged |
+| SteppedCylinder 10.02 (as modelled / composite) | 26.5 → 28.0 | 1,500 → **0** / 0 → 0 | 6,932 / 340 → 6,964 / 340 | 9,082 / 16,794 → 9,114 / 18,224 |
+| clip-4 | 9.3 → 9.5 | 6 / 6 / 122 → 6 / 6 / 118 | 2,248 → 2,248 | unchanged |
+| Enclosure | 11.1 → 11.1 | 0 → 0 | 6,130 → 6,130 | unchanged |
+| CylinderWithThinBottom | 2.3 → 2.4 | 0 → 0 | 3,418 → 3,386 | 3,740 / 7,476 → 3,708 / 7,412 |
+| PartDesignExample-Body | 1.9 → 2.0 | 0 → 0 | 1,861 → 1,864 | 2,299 / 4,594 → 2,302 / 4,600 |
+
+- No BRepMesh failure on any model; sample-cap warnings unchanged.
+- The saddle's +0.7 s is BRepMesh itself, about 30% of the run (perf): its B-spline surface at the tight deflection. It is not a baseline model, so the 1.5× budget does not apply to it.
+- Goldens of the 10 3D models with OpenCascade surfaces re-blessed (approved); the 2D goldens and `CreateBox` did not move.
+
 What must not change:
 - Stages 01–02: all goldens and every row above, except the narrow surfaces now reported and the defects stage 02 removes.
 - Stage 03: no valid model gains defects.
@@ -169,7 +187,7 @@ What must not change:
    - Purpose: restriction sees narrow faces without fine sampling.
    - Changes: `ISurface3D` triangulation method; `OpenCascadeSurface` BRepMesh implementation (TKMesh link); `SurfaceTessellation` adding its triangles to the grid's; fallback warning; tests; golden re-bless after approval.
    - Read it as: an intended behaviour change in restriction, with the per-model numbers in the PR.
-   - Spec: `narrow-surfaces-stage-03.md` (skeleton).
+   - Spec: `narrow-surfaces-stage-03.md` (complete, 2026-12-13).
    - Validation: stepped cylinder at 0 defects; no valid model gains defects; run time on the baseline models.
 
 ## Validation Strategy
@@ -181,8 +199,8 @@ What must not change:
 
 ## Open Questions
 
-1. Should stage 03's deflection be a fixed 0.03 × cell, or tied to the chord tolerance? Only 0.03 and tighter are measured clean.
-2. What does stage 03 cost on a large valid part? It has only been timed on models under 30 s.
+1. Answered 2026-12-13: a fixed 0.03 × cell.
+2. Answered 2026-12-14: within 1.06× on every baseline model, Enclosure the largest (11 s). No larger valid part exists to time.
 3. Should a sharp corner wedge (below 9.6°) with a flat neighbour also be merged in stage 02, or only strips?
 4. Should stage 02 re-measure a composite after merging, in case the merged surface is itself narrow? The current plan measures once.
 5. Should the defect-location dump used during the investigation (nearest CAD curve per defect) become a permanent diagnostic? Not planned.
@@ -198,11 +216,11 @@ What must not change:
 - 2026-12-12: order A, C, B. The triangulation goes through `ISurface3D`. B re-blesses goldens with approval. C groups with every neighbour within 10°, runs inside `RCDTMesher`, and is on by default.
 - 2026-12-12: `/code-review` found that a wide face with one short edge was reported as narrow. Corners joined through short boundary curves now count as shared (user approved). It removed 2 reports on clip-4 and 4 on Flanged_Housing.
 - 2026-12-12: spec A moved from `doc/specs/narrow-surface-report/` into this plan as stage 01, unchanged in content.
+- 2026-12-13: stage 03 design: deflection 0.03 × cell; BRepMesh meshes a copy of the face; `OpenCascadeSurface` warns when BRepMesh fails and the grid falls back silently; at most 1.5× Release time per baseline model.
+- 2026-12-14: stage 03 goldens re-blessed (approved). The stepped cylinder is guarded by a `slow` ctest (`RCDTMesherSteppedCylinderTest`, length 1, 1,086 missing faces before the change) instead of a golden: the example takes ~340 s in Debug, and a shorter cylinder costs as much, because the step ring's circumference sets the cost.
 
 ## Handoff Notes
 
-- Read first: this file, then `narrow-surfaces-stage-01.md`, then memory `project_ope257_thin_strip_faces`.
-- Next: implement stage 01. Its spec is complete.
-- Stage spec to write next: `narrow-surfaces-stage-02.md`, after stage 01 is merged, because it consumes `NarrowSurfaceFinder`'s output.
-- Stage 03 doesn't depend on stage 01 or 02 and could be written in parallel if priorities change.
-- Branch `ope-257-thin-strip-faces` has no commits yet. The untracked files `clip-4.stp` and `Flanged_Housing_vFULL.stp` (with its `:Zone.Identifier`) are not part of any stage; decide separately whether clip-4 is committed as a test model.
+- Read first: this file, then the stage spec in hand, then memory `project_ope257_thin_strip_faces`.
+- Next: review stage 03 (`/review-code`, `/code-review`), then its PR. All three stages are then done; what remains on OPE-257 is clip-4 face_17 (no flat neighbour) and follow-up OPE-276.
+- The untracked files `clip-4.stp` and `Flanged_Housing_vFULL.stp` (with its `:Zone.Identifier`) are not part of any stage; decide separately whether clip-4 is committed as a test model.

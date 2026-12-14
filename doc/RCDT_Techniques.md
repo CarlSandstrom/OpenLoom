@@ -323,6 +323,20 @@ uncovered band exactly where creases are, and every crossing the dense saddle
 missed lay in it. The grid now starts before the minimum and ends past the
 maximum.
 
+The grid alone cannot see a face narrower than a cell: the 0.02 step ring of
+`SteppedCylinderSurfaceMesh 10.02`, sampled over its whole 28-wide parameter
+square at cells of 0.17, got no triangles and left 1,500 faces missing. So each
+surface also contributes its own triangulation, which follows the trim curves
+(`ISurface3D::triangulateTrimmedPatch`; OpenCASCADE's BRepMesh on a copy of the
+face, so the CAD shape is never written to), and its triangles are added to the
+grid's. Neither replaces the other. BRepMesh alone splits a planar face into a
+few triangles whose edges lie on symmetry lines, where dual edges cross exactly
+— the touch the grid's jitter exists to avoid — and left faces missing on three
+models. The triangulation's deflection is 0.03 of a cell: at 0.1 its chords
+and the grid's disagreed about which side of the surface a sliver's centre lay
+on, and gave excess faces. A surface without a triangulation, or one BRepMesh
+fails on (with a warning), uses the grid alone (OPE-257).
+
 ### Triangle soup index
 `Core/3D/General/TriangleSoupIndex`
 

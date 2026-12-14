@@ -50,6 +50,7 @@ set(TEST_SOURCES
     Meshing/Core/SaddleShape.cpp
     Meshing/Core/OffsetCylindersShape.cpp
     Meshing/Core/test_RCDTMesherOffsetCylinders.cpp
+    Meshing/Core/test_RCDTMesherSteppedCylinder.cpp
     Meshing/Core/test_RCDTMesher.cpp
     Meshing/Core/test_RCDTMesherBox.cpp
     Meshing/Core/test_VolumeMesher3DBoxWithHole.cpp
@@ -118,7 +119,7 @@ include(GoogleTest)
 # loop can skip them (ctest -j$(nproc) -LE slow) and run them before a commit.
 set(SLOW_TEST_FILTER
     "RCDTMesherTorusTest.*:RCDTMesherSphereTest.*:RCDTMesherCylinderTest.*"
-    ":VolumeMesher3DBoxWithHoleTest.*:RCDTMesherOffsetCylindersTest.*:RCDTMesherVolumeWithHoleInBoundaryTest.*:SizingFieldBuilder3DTest.*:SliverExuderTest.*"
+    ":VolumeMesher3DBoxWithHoleTest.*:RCDTMesherOffsetCylindersTest.*:RCDTMesherSteppedCylinderTest.*:RCDTMesherVolumeWithHoleInBoundaryTest.*:SizingFieldBuilder3DTest.*:SliverExuderTest.*"
     ":ShewchukRefiner2D.*CurvedConstraintSplitProducesValidMesh"
     ":ShewchukRefiner2D.SquareWithInternalCirclesTerminates")
 string(JOIN "" SLOW_TEST_FILTER ${SLOW_TEST_FILTER})

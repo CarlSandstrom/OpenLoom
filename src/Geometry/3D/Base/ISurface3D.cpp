@@ -14,4 +14,9 @@ bool ISurface3D::isUVWithinTrimmedBoundary(double /*u*/, double /*v*/) const
     return true;
 }
 
+std::optional<SurfaceTriangulation> ISurface3D::triangulateTrimmedPatch(double /*deflection*/) const
+{
+    return std::nullopt;
+}
+
 } // namespace Geometry3D

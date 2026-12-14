@@ -1,7 +1,10 @@
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "Common/BoundingBox2D.h"
 #include "Common/Types.h"
@@ -37,6 +40,17 @@ struct SurfaceDerivatives
     Meshing::Point3D point;
     Meshing::Vector3D derivativeU;
     Meshing::Vector3D derivativeV;
+};
+
+/**
+ * @brief A triangulation of a surface's trimmed patch: points on the surface,
+ * the surface parameters of each, and triangles indexing into both.
+ */
+struct SurfaceTriangulation
+{
+    std::vector<Meshing::Point3D> points;
+    std::vector<Meshing::Point2D> parameters; // one per point
+    std::vector<std::array<size_t, 3>> triangles;
 };
 
 /**
@@ -98,6 +112,16 @@ public:
      * simple analytic surfaces used in tests) are trimmed nowhere.
      */
     virtual bool isUVWithinTrimmedBoundary(double u, double v) const;
+
+    /**
+     * @brief A triangulation of the trimmed patch whose triangles deviate
+     * from the surface by at most deflection, following the trim curves.
+     *
+     * Returns nullopt when the surface cannot provide one. Default returns
+     * nullopt: surfaces with no trim concept of their own (e.g. simple
+     * analytic surfaces used in tests) have nothing to follow.
+     */
+    virtual std::optional<SurfaceTriangulation> triangulateTrimmedPatch(double deflection) const;
 };
 
 } // namespace Geometry3D
