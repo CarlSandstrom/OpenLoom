@@ -2,7 +2,7 @@
 
 Each surface's restriction stand-in mesh gets a second set of triangles: a BRepMesh triangulation that follows the trim curves, reached through a new `ISurface3D` method and added to the jittered UV grid. Restriction then sees faces narrower than a grid cell, such as the 0.02 step ring of `SteppedCylinderSurfaceMesh 10.02`.
 
-- Status: complete, ready to implement
+- Status: implemented 2026-12-14 on `ope-257-stage-03`; measurements in the plan's Behavior Baseline
 - Stage: 03 of 03. Parent plan: [narrow-surfaces-plan.md](narrow-surfaces-plan.md). Plane: OPE-257
 - Branch: `ope-257-stage-03`, cut from `main` after PR #87 (stage 02) merges
 - Updated: 2026-12-13
@@ -77,7 +77,7 @@ Each surface's restriction stand-in mesh gets a second set of triangles: a BRepM
    - Trim-following triangles never cross a periodic seam, because BRepMesh duplicates seam nodes. UV interpolation inside one of its triangles is therefore continuous without unwrapping.
    - The crossing's UV is only a seed for `refineAlongDualSegment`, and acceptance still checks the true trim. Small differences between BRepMesh UV and the grid's UV cannot change which surface accepts a crossing.
 5. **Why the union and not BRepMesh alone.** BRepMesh splits a planar face into a few triangles, whose edges fall on symmetry lines, where the dual edges cross exactly (OPE-169). The jittered grid covers those crossings; the trim-following triangles cover faces narrower than a cell.
-6. **Guard.** `SteppedCylinderSurfaceMesh` joins `FULL_EXAMPLES` with the argument 10.02 and is blessed in the same re-bless as the other goldens. To allow that, `refactor-check.sh` splits each entry into a binary and its arguments.
+6. **Guard.** Planned as a golden in `FULL_EXAMPLES`. Implemented as the `slow` ctest `RCDTMesherSteppedCylinderTest` (decision 2): the example took ~340 s in Debug.
 
 ## 6. Acceptance criteria
 
@@ -94,7 +94,7 @@ Each surface's restriction stand-in mesh gets a second set of triangles: a BRepM
    - `MeshStepFile3DSurface` on `Enclosure.step`, `CylinderWithThinBottom.step` and `PartDesignExample-Body.step`.
 5. `MeshStepFile3DSurface src/Examples/3D/STEP/clip-4.stp` gives at most 6 / 6 / 122 missing / excess / mismatch.
 6. Each run time in criteria 4 and 5 for the Behavior Baseline models is at most 1.5× the plan's Behavior Baseline, measured in Release.
-7. After approval: `./scripts/refactor-check.sh --accept` and `TIER=full ./scripts/refactor-check.sh --accept`. Then `TIER=full ./scripts/refactor-check.sh` passes, including `SteppedCylinderSurfaceMesh`, and so does the full `ctest --test-dir build/tests -j$(nproc)`.
+7. After approval: `./scripts/refactor-check.sh --accept` and `TIER=full ./scripts/refactor-check.sh --accept`. Then `TIER=full ./scripts/refactor-check.sh` passes, and so does the full `ctest --test-dir build/tests -j$(nproc)`, including `RCDTMesherSteppedCylinderTest`.
 8. `./scripts/check-docs.sh` passes.
 
 ## 7. Assumptions
@@ -114,7 +114,7 @@ Each surface's restriction stand-in mesh gets a second set of triangles: a BRepM
 None left. Decided 2026-12-13, all as recommended:
 
 1. **How the tier passes 10.02.** A `FULL_EXAMPLES` entry may carry arguments: `refactor-check.sh` splits the entry into the binary and its arguments, so the entry reads `"3D/Surface/SteppedCylinderSurfaceMesh 10.02"`. The example's default stays 10.2, so its documented plain case is unchanged.
-2. **If the tier gets too slow.** Step 4 measures the stepped cylinder in Debug. If it adds more than ~60 s to the full tier, it is guarded by a `slow`-labelled ctest that asserts 0 defects, and stays out of the tier.
+2. **If the tier gets too slow.** Step 4 measures the stepped cylinder in Debug. If it adds more than ~60 s to the full tier, it is guarded by a `slow`-labelled ctest that asserts 0 defects, and stays out of the tier. **Outcome (2026-12-14):** ~340 s in Debug, so the ctest. It meshes length 1 (no cheaper: the ring's circumference sets the cost) and only the as-modelled run, since the composite run had 0 defects before stage 03. Decision 1's script change then had no caller and was not made.
 3. **Where `SurfaceTriangulation` lives.** In `ISurface3D.h`, beside `PrincipalCurvatures` and `SurfaceDerivatives`.
 
 ## 9. Implementation steps
