@@ -1,12 +1,17 @@
 #include "OpenCascadeSurface.h"
 #include <BRepAdaptor_Surface.hxx>
+#include <BRepBuilderAPI_Copy.hxx>
+#include <BRepMesh_IncrementalMesh.hxx>
 #include <BRepTopAdaptor_FClass2d.hxx>
 #include <BRep_Tool.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <GeomLProp_SLProps.hxx>
+#include <Poly_Triangulation.hxx>
 #include <Precision.hxx>
 #include <ShapeAnalysis_Surface.hxx>
 #include <TopAbs_State.hxx>
+#include <TopLoc_Location.hxx>
+#include <TopoDS.hxx>
 #include <TopoDS_Shape.hxx>
 #include <algorithm>
 #include <cmath>
@@ -14,6 +19,7 @@
 #include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_Vec.hxx>
+#include <spdlog/spdlog.h>
 #include <sstream>
 #include <utility>
 
@@ -22,6 +28,8 @@ namespace
 template <typename T, typename... Arguments>
 T& getOrCreate(std::unique_ptr<T>& cache, Arguments&&... arguments);
 gp_Pnt toOpenCascadePoint(const Meshing::Point3D& point);
+Geometry3D::SurfaceTriangulation toSurfaceTriangulation(const Poly_Triangulation& triangulation,
+                                                        const TopLoc_Location& location);
 } // namespace
 
 namespace Geometry3D
@@ -142,6 +150,26 @@ bool OpenCascadeSurface::isUVWithinTrimmedBoundary(double u, double v) const
     return state == TopAbs_IN || state == TopAbs_ON;
 }
 
+std::optional<SurfaceTriangulation> OpenCascadeSurface::triangulateTrimmedPatch(double deflection) const
+{
+    // BRepMesh stores its result on the face and its edges, which the face shares with the whole
+    // solid. Meshing a copy keeps the CAD shape unwritten.
+    auto copy = TopoDS::Face(BRepBuilderAPI_Copy(face_).Shape());
+    BRepMesh_IncrementalMesh mesher(copy, deflection);
+
+    TopLoc_Location location;
+    auto triangulation = BRep_Tool::Triangulation(copy, location);
+    if (!mesher.IsDone() || triangulation.IsNull() || triangulation->NbTriangles() == 0 ||
+        !triangulation->HasUVNodes())
+    {
+        spdlog::warn("OpenCascadeSurface: BRepMesh could not triangulate {} at deflection {}; restriction "
+                     "sees this surface through its sampling grid alone",
+                     getId(), deflection);
+        return std::nullopt;
+    }
+    return toSurfaceTriangulation(*triangulation, location);
+}
+
 } // namespace Geometry3D
 
 namespace
@@ -157,6 +185,31 @@ T& getOrCreate(std::unique_ptr<T>& cache, Arguments&&... arguments)
 gp_Pnt toOpenCascadePoint(const Meshing::Point3D& point)
 {
     return gp_Pnt(point.x(), point.y(), point.z());
+}
+
+// Poly_Triangulation numbers its nodes and triangles from 1; the result numbers them from 0.
+Geometry3D::SurfaceTriangulation toSurfaceTriangulation(const Poly_Triangulation& triangulation,
+                                                        const TopLoc_Location& location)
+{
+    Geometry3D::SurfaceTriangulation result;
+    auto& transformation = location.Transformation();
+    for (int node = 1; node <= triangulation.NbNodes(); ++node)
+    {
+        auto point = triangulation.Node(node).Transformed(transformation);
+        auto parameters = triangulation.UVNode(node);
+        result.points.emplace_back(point.X(), point.Y(), point.Z());
+        result.parameters.emplace_back(parameters.X(), parameters.Y());
+    }
+    for (int triangle = 1; triangle <= triangulation.NbTriangles(); ++triangle)
+    {
+        int node0 = 0;
+        int node1 = 0;
+        int node2 = 0;
+        triangulation.Triangle(triangle).Get(node0, node1, node2);
+        result.triangles.push_back({static_cast<size_t>(node0 - 1), static_cast<size_t>(node1 - 1),
+                                    static_cast<size_t>(node2 - 1)});
+    }
+    return result;
 }
 
 } // namespace

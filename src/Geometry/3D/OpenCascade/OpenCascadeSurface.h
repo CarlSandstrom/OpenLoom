@@ -36,6 +36,9 @@ public:
     std::string getId() const override;
     std::optional<PrincipalCurvatures> getPrincipalCurvatures(double u, double v) const override;
     bool isUVWithinTrimmedBoundary(double u, double v) const override;
+    /// Meshes a copy of the face with BRepMesh, so the CAD shape is never
+    /// written to; warns and returns nullopt when BRepMesh fails.
+    std::optional<SurfaceTriangulation> triangulateTrimmedPatch(double deflection) const override;
 
 private:
     // The adaptor, analyzer and classifier are built lazily on first use and

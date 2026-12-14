@@ -19,6 +19,7 @@ target_include_directories(GeometryOpenCascade PUBLIC
 target_link_libraries(GeometryOpenCascade PUBLIC
     Common
     GeometryBase
+    spdlog::spdlog
     TKernel
     TKMath
     TKG3d
@@ -27,6 +28,7 @@ target_link_libraries(GeometryOpenCascade PUBLIC
     TKBRep
     TKGeomAlgo
     TKTopAlgo
+    TKMesh
     TKDESTEP
     # TKSTEPBase
     # TKSTEPAttr
