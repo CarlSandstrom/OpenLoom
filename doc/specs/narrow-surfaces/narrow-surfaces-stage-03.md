@@ -1,103 +1,137 @@
 # Narrow surfaces: Stage 03
 
-## Metadata
+Each surface's restriction stand-in mesh gets a second set of triangles: a BRepMesh triangulation that follows the trim curves, reached through a new `ISurface3D` method and added to the jittered UV grid. Restriction then sees faces narrower than a grid cell, such as the 0.02 step ring of `SteppedCylinderSurfaceMesh 10.02`.
 
-- Status: skeleton; write in full when this stage is next
-- Stage: 03 of 03, trim-following stand-in mesh for restriction
-- Created: 2026-12-12
+- Status: complete, ready to implement
+- Stage: 03 of 03. Parent plan: [narrow-surfaces-plan.md](narrow-surfaces-plan.md). Plane: OPE-257
+- Branch: `ope-257-stage-03`, cut from `main` after PR #87 (stage 02) merges
+- Updated: 2026-12-13
 
-## Parent Plan
+## 1. Context
 
-[narrow-surfaces-plan.md](narrow-surfaces-plan.md)
+1. `SurfaceTessellation` samples a jittered grid over each surface's whole UV rectangle, with cell = 0.5 × minimum edge length. The stepped cylinder's step face is 28.3 across in UV, so its cell is 0.17, against a ring 0.02 wide. The ring gets no stand-in triangles, which leaves 1,500 faces missing.
+2. A uniformly finer grid fixes the stepped cylinder but ran out of memory on clip-4 (about 11 GB).
+3. Measured with scratch code (since reverted): the grid plus a BRepMesh triangulation at deflection 0.03 × cell is clean on every valid model. BRepMesh alone fails on symmetric planar faces. At 0.1 × cell, the stepped cylinder gets 4 excess faces. Plan, Context and memory `project_ope257_thin_strip_faces` have the numbers.
 
-## Stage Goal
+## 2. Goal
 
-Restriction sees narrow faces without fine sampling. `SurfaceTessellation` adds a triangulation that follows the trim curves, from OCC BRepMesh through `ISurface3D`, to its jittered UV grid. The deflection is ≤ 0.03 × the tessellation cell. SteppedCylinder 10.02 goes from 1,500 missing faces to 0, and no valid model gains defects.
+1. `SteppedCylinderSurfaceMesh 10.02` has 0 boundary defects in both of its runs.
+2. No valid model gains defects, and each Behavior Baseline model runs in at most 1.5× its baseline Release time.
+3. `Meshing/Core/3D/General/` still depends on no OpenCascade header. It reaches the triangulation only through `ISurface3D`.
+4. The CAD shape is never written to: BRepMesh meshes a copy of the face.
 
-## Context
+## 3. Non-goals
 
-Measured 2026-12-09/12 with temporary code, since reverted (memory `project_ope257_thin_strip_faces`):
+1. Removing or changing the grid: the jitter, the sample cap of 400, and the cell factor of 0.5 all stay.
+2. A restriction resolution that changes during a run (reverted in OPE-172). The triangulation is built once, in `SurfaceTessellation::build`.
+3. clip-4 face_17 (a ball-floor problem at 17.5° folds) and Flanged_Housing, which is invalid CAD.
+4. Any change to how surfaces other than OpenCascade ones behave.
 
-| Model | Grid (today) | BRepMesh alone | Grid + BRepMesh, 0.03 |
-|---|---|---|---|
-| SteppedCylinder 10.02 | 1,500 missing | 0 | 0 |
-| ThinCapBoxSurface | 0 | 28 missing | 0 |
-| SharpCreaseBracket | 0 | 4 missing | 0 |
-| Enclosure | 0 | 8–12 missing | 0 |
-| clip-4 | 6 / 6 / 122 | 6 / 6 / 118 | 6 / 6 / 118 (at 0.1) |
+## 4. Current state
 
-- The six other surface examples, CylinderWithThinBottom and PartDesignExample-Body were clean in every mode at 0.1.
-- BRepMesh alone fails on planar faces split into a few triangles, in mirror pairs on symmetry lines. That fits the OPE-169 exact touch the grid's jitter exists to avoid.
-- Grid + BRepMesh at 0.1 gave 4 excess on the stepped cylinder: a flat sliver with all 4 facets restricted. BRepMesh's chords (sag 0.017) and the grid's (0.0004) disagreed about which side of the surface the sliver's centre lay on. At 0.03 and tighter it gave 0.
-- Grid + a second jittered grid gives no excess anywhere, so combining stand-in meshes is not unsafe in itself.
+1. `SurfaceTessellation::build(surface, targetCellSize)` (`src/Meshing/Core/3D/General/SurfaceTessellation.cpp`):
+   - `sampleSurface` samples the grid, and `emitTriangles` keeps a cell if any of its corners is inside the trim.
+   - Its output, `ParameterizedTriangles`, goes into `triangles_.build(...)` and `triangleParameters_`.
+   - `findCrossingNearest` interpolates UV from `triangleParameters_` by barycentric weights.
+2. `WeightedDualRestriction` (`src/Meshing/Core/3D/RCDT/`):
+   - It builds one tessellation per topology surface, with `cellSize_` = `TESSELLATION_CELL_SIZE_FACTOR` (0.5) × `minimumEdgeLength`.
+   - It refines each crossing onto the CAD surface, seeded from the crossing's UV (`refineAlongDualSegment`).
+   - It accepts a crossing only inside the trim (`isWithinTrimmedPatch`).
+3. `ISurface3D` (`src/Geometry/3D/Base/ISurface3D.h`):
+   - It has no triangulation method.
+   - Its optional capabilities have defaults in `ISurface3D.cpp`: `getPrincipalCurvatures` returns `nullopt` and `isUVWithinTrimmedBoundary` returns `true`.
+4. `OpenCascadeSurface` (`src/Geometry/3D/OpenCascade/`) wraps `TopoDS_Face face_`, which shares its `TShape` with the solid read by `TopoDS_ShapeConverter`. TKMesh is not linked in `src/Geometry/3D/OpenCascade/CMakeLists.txt`; the 7.9.2 library is at `~/lib/opencascade/lib/libTKMesh.so`.
+5. Nothing in `src/` reads or writes OCC triangulations, and 3D meshing is single-threaded.
+6. Tests:
+   - `tests/Meshing/Core/test_SurfaceTessellation.cpp` builds mock surfaces, among them `MockSpikeSurface` and the `Crosses_CoarseTargetCellSizeMissesNarrowSpike` test.
+   - `tests/Geometry/test_OpenCascadeSurface.cpp` builds faces with `BRepBuilderAPI_MakeFace`.
+7. `scripts/refactor-check.sh` runs each example in the `FULL_EXAMPLES` list without arguments. `SteppedCylinderSurfaceMesh` defaults to `radius1` = 10.2 and is in no tier.
 
-## Scope
+## 5. Design
 
-In scope:
-- an `ISurface3D` method returning a trimmed-patch triangulation (3D points + UV per vertex) or nothing;
-- the `OpenCascadeSurface` implementation with `BRepMesh_IncrementalMesh`, linking TKMesh;
-- `SurfaceTessellation::build` adding those triangles to the grid's;
-- a warning when the method returns nothing;
-- tests;
-- a golden re-bless, after approval.
+1. **Interface.** `ISurface3D.h` gains:
+   ```cpp
+   struct SurfaceTriangulation
+   {
+       std::vector<Meshing::Point3D> points;
+       std::vector<Meshing::Point2D> parameters;       // one per point
+       std::vector<std::array<size_t, 3>> triangles;   // indices into points
+   };
+   /// Triangulation of the trimmed patch with chordal deviation at most
+   /// deflection; nullopt when the surface cannot provide one. Default: nullopt.
+   virtual std::optional<SurfaceTriangulation> triangulateTrimmedPatch(double deflection) const;
+   ```
+   The default lives in `ISurface3D.cpp`, beside the other defaults. Mock and analytic surfaces keep the grid alone, as they do today.
+2. **The OpenCascade implementation.** `OpenCascadeSurface::triangulateTrimmedPatch`:
+   - It makes `BRepBuilderAPI_Copy(face_)`, runs `BRepMesh_IncrementalMesh(copy, deflection, /*isRelative=*/false)` with the default angular deflection, single-threaded, then reads `BRep_Tool::Triangulation(copy, location)`.
+   - Points are `Node(i)` transformed by `location`; parameters come from `UVNode(i)`; triangles are converted to 0-based indices.
+   - The copy is discarded, so `face_` and the shared solid get no triangulation and no edge polygons.
+   - **Failure:** if the mesher does not finish, the triangulation is null or empty, or it has no UV nodes, it logs `spdlog::warn` naming the face id and the deflection, then returns `nullopt`.
+3. **The union.** `SurfaceTessellation::build`:
+   - After `emitTriangles`, it calls `surface.triangulateTrimmedPatch(TRIM_FOLLOWING_DEFLECTION_FACTOR * targetCellSize)`, with `TRIM_FOLLOWING_DEFLECTION_FACTOR = 0.03`.
+   - It appends the triangles and their per-vertex parameters after the grid's, then builds `triangles_` once.
+   - If the call returns `nullopt`, it keeps the grid alone and logs nothing; the OpenCascade surface has already warned.
+   - The constant's comment records why the value is 0.03: at 0.1, the two stand-ins' chords disagreed about which side a sliver's centre lay on.
+4. **Invariants.**
+   - The grid's triangles are the same as today, in the same order.
+   - Trim-following triangles never cross a periodic seam, because BRepMesh duplicates seam nodes. UV interpolation inside one of its triangles is therefore continuous without unwrapping.
+   - The crossing's UV is only a seed for `refineAlongDualSegment`, and acceptance still checks the true trim. Small differences between BRepMesh UV and the grid's UV cannot change which surface accepts a crossing.
+5. **Why the union and not BRepMesh alone.** BRepMesh splits a planar face into a few triangles, whose edges fall on symmetry lines, where the dual edges cross exactly (OPE-169). The jittered grid covers those crossings; the trim-following triangles cover faces narrower than a cell.
+6. **Guard.** `SteppedCylinderSurfaceMesh` joins `FULL_EXAMPLES` with the argument 10.02 and is blessed in the same re-bless as the other goldens. To allow that, `refactor-check.sh` splits each entry into a binary and its arguments.
 
-Out of scope:
-- removing the grid;
-- the sample cap (400) and the cell factor (0.5);
-- restriction resolution that changes during a run (reverted in OPE-172).
+## 6. Acceptance criteria
 
-## Assumptions
+1. `cmake --build build -j$(nproc)` builds cleanly, and `ctest --test-dir build/tests -j$(nproc) -LE slow --output-on-failure` passes, including these new tests:
+   1. `OpenCascadeSurfaceTriangulationTest.CylinderNodesLieOnSurfaceAndMatchTheirParameters`: every point is within 1e-9 × radius of `getPoint(parameters[i])`, and every triangle centroid is within the deflection plus 1e-9 of the surface (`getGap`).
+   2. `OpenCascadeSurfaceTriangulationTest.AnnulusTrianglesStayInsideTrim`: on a plane face with a circular hole, every triangle centroid's UV passes `isUVWithinTrimmedBoundary`, and the total area matches the annulus area within 1%.
+   3. `OpenCascadeSurfaceTriangulationTest.LeavesTheFaceUntriangulated`: after the call, `BRep_Tool::Triangulation(face, location)` on the original face is null.
+   4. `SurfaceTessellationTest.Crosses_TrimFollowingTriangulationFindsStripNarrowerThanCell`: a mock plane trimmed to a strip 0.02 wide, built with cell 5. Without a triangulation, no crossing is found. With one, the crossing is found and its UV equals the strip's interpolated parameters within 1e-12.
+2. `./scripts/check-layers.sh` passes, and `grep -rlE '#include <(BRep|TopoDS|Poly_|Geom)' src/Meshing/Core/3D/General` prints nothing.
+3. After implementation steps 1 and 2, `TIER=full ./scripts/refactor-check.sh` reports every output unchanged.
+4. Each of these Release commands prints `Boundary defects: 0` for every run, and no triangulation warning:
+   - `build-release/src/Examples/3D/Surface/SteppedCylinderSurfaceMesh 10.02` (both runs);
+   - `ThinCapBoxSurface`, `SharpCreaseBracket` and every 3D example in `refactor-check.sh`;
+   - `MeshStepFile3DSurface` on `Enclosure.step`, `CylinderWithThinBottom.step` and `PartDesignExample-Body.step`.
+5. `MeshStepFile3DSurface src/Examples/3D/STEP/clip-4.stp` gives at most 6 / 6 / 122 missing / excess / mismatch.
+6. Each run time in criteria 4 and 5 for the Behavior Baseline models is at most 1.5× the plan's Behavior Baseline, measured in Release.
+7. After approval: `./scripts/refactor-check.sh --accept` and `TIER=full ./scripts/refactor-check.sh --accept`. Then `TIER=full ./scripts/refactor-check.sh` passes, including `SteppedCylinderSurfaceMesh`, and so does the full `ctest --test-dir build/tests -j$(nproc)`.
+8. `./scripts/check-docs.sh` passes.
 
-1. A deflection of 0.03 × cell is enough (plan assumption 1).
-2. Meshing one face with BRepMesh after `BRepTools::Clean` doesn't disturb anything else; it writes a triangulation into the shared `TopoDS` data.
-3. UV from BRepMesh's `UVNode` is consistent with `isUVWithinTrimmedBoundary` and the projection seeds `WeightedDualRestriction` uses, including at seams.
+## 7. Assumptions
 
-## Current State
+1. The method's name is `triangulateTrimmedPatch` and it returns the indexed `SurfaceTriangulation` struct, declared in `ISurface3D.h` like `PrincipalCurvatures`.
+2. The deflection is absolute (`isRelative=false`) at 0.03 × the tessellation cell. BRepMesh's angular deflection stays at its default (0.5 rad), which is what the scratch measurements used; that the scratch used it is unconfirmed.
+3. The trim-following triangles are appended after the grid's. Which order the scratch used is unknown, and order can only matter for exact ties in `findCrossingNearest`.
+4. `BRepBuilderAPI_Copy` of one face is cheap next to meshing it, and the copy meshes the same as the original would.
+5. Seam nodes are duplicated in BRepMesh's UV output, so no trim-following triangle spans a seam. Test 1.1 exercises a periodic face, but it does not assert this directly.
+6. A triangulation failure on a valid model counts as a failure of acceptance criterion 4, even if the defects stay at 0, because it means the model ran on the grid alone.
+7. The goldens will move: the triangle soup changes for every OpenCascade surface. All 3D goldens are expected to change, and the 2D goldens are not.
+8. Scratch output from model runs goes to `build-release/scratch-*`, as the plan says.
+9. No OCC triangulation from an earlier run is reused. Each `build` meshes a new copy.
 
-- `SurfaceTessellation::build(surface, targetCellSize)` (`src/Meshing/Core/3D/General/SurfaceTessellation.cpp`):
-  - jittered grid (`GRID_JITTER_U/V` 0.37/0.61), `samplesPerDirectionFor` capped at 400;
-  - cells kept if any corner is within the trim;
-  - triangles go into `TriangleSoupIndex::build`, with UV in `triangleParameters_`.
-- `ISurface3D` has no triangulation method. `OpenCascadeSurface` holds `TopoDS_Face face_`.
-- TKMesh is not linked (`src/Geometry/3D/OpenCascade/CMakeLists.txt`).
-- The scratch version (reverted) added `scratchTriangulate(deflection)` to `OpenCascadeSurface`, `dynamic_cast` in `SurfaceTessellation`, and concatenated the triangle lists. The `dynamic_cast` violates the layering and must not return.
+## 8. Open questions
 
-## Design
+None left. Decided 2026-12-13, all as recommended:
 
-TODO. To decide:
-1. The method's name and return type on `ISurface3D`, and the default for non-OCC surfaces (nothing).
-2. Whether deflection is relative to the cell or to the chord tolerance (plan Open Question 1).
-3. Thread safety and mutation: BRepMesh writes into the face's shape. Should it mesh a copy (`BRepBuilderAPI_Copy`) instead?
+1. **How the tier passes 10.02.** A `FULL_EXAMPLES` entry may carry arguments: `refactor-check.sh` splits the entry into the binary and its arguments, so the entry reads `"3D/Surface/SteppedCylinderSurfaceMesh 10.02"`. The example's default stays 10.2, so its documented plain case is unchanged.
+2. **If the tier gets too slow.** Step 4 measures the stepped cylinder in Debug. If it adds more than ~60 s to the full tier, it is guarded by a `slow`-labelled ctest that asserts 0 defects, and stays out of the tier.
+3. **Where `SurfaceTriangulation` lives.** In `ISurface3D.h`, beside `PrincipalCurvatures` and `SurfaceDerivatives`.
 
-## Acceptance Criteria
+## 9. Implementation steps
 
-TODO; candidates:
-1. `SteppedCylinderSurfaceMesh 10.02` prints `Boundary defects: 0` for both runs.
-2. ThinCapBoxSurface, SharpCreaseBracket, Enclosure, CylinderWithThinBottom, PartDesignExample-Body and all golden models: no defects. clip-4: no more than 6 / 6 / 122.
-3. Release run times on the Behavior Baseline models are within an agreed factor (TODO: agree the factor).
-4. `./scripts/check-layers.sh` passes; `Meshing/Core/3D/General/` includes no OpenCascade header.
-5. Goldens re-blessed with `--accept` only after approval, with a per-model table of defects, nodes and time in the PR.
+1. Add `SurfaceTriangulation` and `triangulateTrimmedPatch` with the default `nullopt`. Check: build, `ctest -LE slow`, and `./scripts/refactor-check.sh` all unchanged.
+2. Add the `OpenCascadeSurface` implementation and link TKMesh, with tests 1.1–1.3. Check: the tests pass, and `TIER=full ./scripts/refactor-check.sh` is unchanged, since nothing calls the method yet.
+3. Make `SurfaceTessellation::build` take the union, with test 1.4. Check: `ctest -LE slow` passes. Then measure criteria 4–6 in Release. **Stop and show a per-model table of defects, insertions, nodes / triangles and time against the Behavior Baseline, and ask before re-blessing.**
+4. After approval:
+   1. Teach `refactor-check.sh` to accept arguments in an entry.
+   2. Add `"3D/Surface/SteppedCylinderSurfaceMesh 10.02"` to `FULL_EXAMPLES` and time it in Debug. If it adds more than ~60 s, use a `slow` ctest instead (decision 2).
+   3. Run `--accept` on both tiers.
 
-## Open Questions
+   Check: criterion 7.
+5. Update the docs:
+   - `doc/RCDT_Techniques.md`, the stand-in mesh section;
+   - `doc/RCDT_Current.md`;
+   - the `Meshing/Core/3D/General/` row in CLAUDE.md, saying `SurfaceTessellation` is the grid plus a trim-following triangulation;
+   - the plan's Behavior Baseline, Decision Log and Status.
 
-1. The deflection rule (plan Open Question 1).
-2. Cost on a large valid part (plan Open Question 2). Which model is the large valid part?
-3. Should a BRepMesh failure on a face be a warning or a debug message? Flanged_Housing had one failure in 86 faces.
-
-## Implementation Steps
-
-TODO; rough order:
-1. `ISurface3D` method with an empty default; build, goldens unchanged.
-2. `OpenCascadeSurface` implementation and TKMesh link, with a unit test on a cylinder and a trimmed plane; goldens unchanged, since it isn't used yet.
-3. `SurfaceTessellation` uses it. This is the behaviour change: measure, show the numbers, ask, then re-bless.
-4. Docs (`doc/RCDT_Techniques.md` stand-in mesh section, the CLAUDE.md General row) and the full tier.
-
-## Validation
-
-- Steps 1–2: goldens unchanged.
-- Step 3: the full Behavior Baseline table plus the stepped cylinder and the three symmetric models above, in Release, before asking to re-bless.
-
-## Handoff Notes
-
-- Independent of stages 01 and 02, so it could be done earlier if priorities change; update the plan's Stage Plan and Decision Log if so.
-- The illustration ticket OPE-266 (Documentation module) explains the restriction mechanism this stage changes.
+   Check: `./scripts/check-docs.sh`, the full tier and the full ctest all pass.

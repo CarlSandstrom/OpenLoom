@@ -169,7 +169,7 @@ What must not change:
    - Purpose: restriction sees narrow faces without fine sampling.
    - Changes: `ISurface3D` triangulation method; `OpenCascadeSurface` BRepMesh implementation (TKMesh link); `SurfaceTessellation` adding its triangles to the grid's; fallback warning; tests; golden re-bless after approval.
    - Read it as: an intended behaviour change in restriction, with the per-model numbers in the PR.
-   - Spec: `narrow-surfaces-stage-03.md` (skeleton).
+   - Spec: `narrow-surfaces-stage-03.md` (complete, 2026-12-13).
    - Validation: stepped cylinder at 0 defects; no valid model gains defects; run time on the baseline models.
 
 ## Validation Strategy
