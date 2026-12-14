@@ -84,6 +84,48 @@ private:
     double holeRadius_;
 };
 
+// The plane trimmed to a strip STRIP_WIDTH wide along v, at u in [stripStart, stripStart + STRIP_WIDTH]:
+// far narrower than a coarse grid's cells, so no grid cell has a corner inside it. With a
+// triangulation, the strip is covered by two triangles of its own.
+class MockStripSurface : public MockPlanarSurface
+{
+public:
+    static constexpr double STRIP_WIDTH = 0.02;
+
+    MockStripSurface(double size, double stripStart, bool hasTriangulation) :
+        MockPlanarSurface(size),
+        size_(size),
+        stripStart_(stripStart),
+        hasTriangulation_(hasTriangulation)
+    {
+    }
+
+    bool isUVWithinTrimmedBoundary(double u, double /*v*/) const override
+    {
+        return u >= stripStart_ && u <= stripStart_ + STRIP_WIDTH;
+    }
+
+    std::optional<Geometry3D::SurfaceTriangulation> triangulateTrimmedPatch(double /*deflection*/) const override
+    {
+        if (!hasTriangulation_) return std::nullopt;
+
+        Geometry3D::SurfaceTriangulation triangulation;
+        auto stripEnd = stripStart_ + STRIP_WIDTH;
+        triangulation.parameters = {{stripStart_, 0.0}, {stripEnd, 0.0}, {stripEnd, size_}, {stripStart_, size_}};
+        for (auto& parameters : triangulation.parameters)
+        {
+            triangulation.points.push_back(getPoint(parameters.x(), parameters.y()));
+        }
+        triangulation.triangles = {{0, 1, 2}, {0, 2, 3}};
+        return triangulation;
+    }
+
+private:
+    double size_;
+    double stripStart_;
+    bool hasTriangulation_;
+};
+
 // A height field with a narrow spike at u=0, much narrower than a coarse
 // tessellation's grid spacing -- mirrors the cylinder's curved lateral
 // surface, where a fixed low-resolution tessellation misses fine mesh-scale
@@ -398,4 +440,25 @@ TEST(SurfaceTessellationTest, ClosedBandIsSampledForItsCircumference)
         ASSERT_TRUE(crossing.has_value()) << "angle " << angle;
         EXPECT_NEAR(std::hypot(crossing->point.x(), crossing->point.y()), RADIUS, 0.01) << "angle " << angle;
     }
+}
+
+// A cell of 5 on a 10-wide plane leaves the 0.02 strip between grid columns: the grid alone has no
+// triangle there, and the surface's own triangulation is what covers it.
+TEST(SurfaceTessellationTest, Crosses_TrimFollowingTriangulationFindsStripNarrowerThanCell)
+{
+    constexpr double STRIP_START = 4.31;
+    Point3D below(STRIP_START + 0.01, 3.3, -1.0);
+    Point3D above(STRIP_START + 0.01, 3.3, 1.0);
+
+    SurfaceTessellation gridOnly;
+    gridOnly.build(MockStripSurface(10.0, STRIP_START, /*hasTriangulation=*/false), 5.0);
+    EXPECT_FALSE(crosses(gridOnly, below, above));
+
+    SurfaceTessellation withTriangulation;
+    withTriangulation.build(MockStripSurface(10.0, STRIP_START, /*hasTriangulation=*/true), 5.0);
+    auto crossing = withTriangulation.findCrossingNearest(below, above, below);
+
+    ASSERT_TRUE(crossing.has_value());
+    EXPECT_NEAR(crossing->uv.x(), STRIP_START + 0.01, 1e-12);
+    EXPECT_NEAR(crossing->uv.y(), 3.3, 1e-12);
 }

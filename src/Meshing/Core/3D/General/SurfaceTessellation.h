@@ -28,8 +28,9 @@ namespace Meshing
  * evaluated exactly however close to degenerate the input is.
  *
  * Built from the ISurface3D interface alone (getPoint(), getParameterBounds(),
- * isUVWithinTrimmedBoundary()), so it works the same for a plane or a NURBS
- * patch and does not tie the mesher to OpenCascade.
+ * isUVWithinTrimmedBoundary(), triangulateTrimmedPatch()), so it works the
+ * same for a plane or a NURBS patch and does not tie the mesher to
+ * OpenCascade.
  *
  * This class is the UV sampling half of that job: where to place samples and
  * which cells to emit. The triangles are held in a TriangleSoupIndex, which
@@ -43,6 +44,10 @@ public:
     /// grid's coverage gap near the trim boundary needs the resolution even
     /// where the triangles themselves are exact. The sample count per
     /// direction is capped to bound cost, and the cap warns when it binds.
+    ///
+    /// The surface's own trim-following triangulation, where it has one, is
+    /// added to the grid's triangles, so a face narrower than a cell is still
+    /// covered.
     ///
     /// A cell is not clipped to the trim curve, so the tessellation can extend
     /// up to one cell past the trimmed patch. That is harmless: the caller
