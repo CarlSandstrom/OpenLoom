@@ -84,6 +84,7 @@ One executable per `.cc` file under `src/Examples/`, built to the same path unde
 - `ThinCapBoxSurface` - A curve closer to another surface than its protecting balls are wide
 - `SteppedCylinderSurfaceMesh` - Two near-equal cylinders, plain and as a composite surface
 - `ThinStripBoxSurface` - Strips 0.01 wide flat between wide faces, meshed with and without automatic composites
+- `ZFoldSurface` - A strip folded between two faces 0.004 apart, narrower than the minimum feature width; every defect is flagged below it
 - `MeshStepFile3DSurface` - Mesh any 3D STEP file
 
 3D volume executables in `build/src/Examples/3D/Volume/`:

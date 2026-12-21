@@ -61,7 +61,8 @@ struct Ball
     double radius;
     std::string cornerId; // empty for a ball inside the curve
     bool atMinimumSize = false;
-    bool atTangentCorner = false; // a corner where two of its curves are G1-tangent
+    bool atTangentCorner = false;     // a corner where two of its curves are G1-tangent
+    bool flooredBySurfaceCap = false; // the surface cap is below the minimum size here
 };
 
 /// The cap on a ball's radius from the surfaces sharing no corner with it.
@@ -71,16 +72,28 @@ struct SurfaceCap
     double floor;
 };
 
-/// The largest radius a ball at point may have, for a ball belonging to the
-/// named corners: its own, or the two ends of its curve.
-double capAt(const SurfaceCap& cap, const Point3D& point, const std::vector<std::string>& cornerIds)
+/// The surface cap before the floor: half the distance from point to the
+/// nearest surface sharing none of the named corners (a ball's own corner, or
+/// the two ends of its curve).
+double surfaceCapRadiusAt(const SurfaceCap& cap, const Point3D& point, const std::vector<std::string>& cornerIds)
 {
-    auto radius = cap.surfaceDistance->distance(point, cornerIds) / SURFACE_DISTANCE_DIVISOR;
+    return cap.surfaceDistance->distance(point, cornerIds) / SURFACE_DISTANCE_DIVISOR;
+}
+
+/// radius, the surface cap at point, raised to the floor; warns when it is raised.
+double flooredCap(const SurfaceCap& cap, const Point3D& point, double radius)
+{
     if (radius >= cap.floor) return radius;
     spdlog::warn("ProtectingBallPlacer: a surface sharing no corner with the ball at ({}, {}, {}) is {} away; "
                  "its radius is floored at {}",
                  point.x(), point.y(), point.z(), radius * SURFACE_DISTANCE_DIVISOR, cap.floor);
     return cap.floor;
+}
+
+/// The largest radius a ball at point may have.
+double capAt(const SurfaceCap& cap, const Point3D& point, const std::vector<std::string>& cornerIds)
+{
+    return flooredCap(cap, point, surfaceCapRadiusAt(cap, point, cornerIds));
 }
 
 /// A protected curve: its geometry, the size function read from the existing
@@ -593,11 +606,16 @@ std::map<std::string, Ball> placeCorners(const std::vector<Curve>& curves,
     return corners;
 }
 
-/// How many balls, corners included, the surface cap is holding down.
-std::size_t countBallsAtCap(const std::vector<Curve>& curves, const std::map<std::string, Ball>& corners, const SurfaceCap& cap)
+/// Marks every ball, corners included, whose surface cap is below the floor,
+/// and returns how many balls the surface cap is holding down.
+std::size_t markBallsAtSurfaceCap(std::vector<Curve>& curves, std::map<std::string, Ball>& corners, const SurfaceCap& cap)
 {
-    auto atCap = [&](const Ball& ball, const std::vector<std::string>& cornerIds)
-    { return ball.radius >= capAt(cap, ball.point, cornerIds) * (1.0 - AT_CAP_TOLERANCE); };
+    auto atCap = [&](Ball& ball, const std::vector<std::string>& cornerIds)
+    {
+        auto radius = surfaceCapRadiusAt(cap, ball.point, cornerIds);
+        ball.flooredBySurfaceCap = radius < cap.floor;
+        return ball.radius >= flooredCap(cap, ball.point, radius) * (1.0 - AT_CAP_TOLERANCE);
+    };
 
     std::size_t count = 0;
     for (auto& [cornerId, ball] : corners)
@@ -669,12 +687,12 @@ void reverseSeamTwins(DiscretizationResult3D& result, const Topology3D::SeamColl
 
 /// Rebuilds discretization: kept points (corners, surface points, degenerate
 /// edges) first, then every protected curve's new interior points. Returns
-/// the weights by new index.
-std::unordered_map<std::size_t, double> rebuild(DiscretizationResult3D& discretization,
-                                                const std::vector<Curve>& curves,
-                                                const std::vector<CurveEnds>& ends,
-                                                const std::map<std::string, Ball>& corners,
-                                                const Topology3D::Topology3D& topology)
+/// the balls by new index.
+ProtectingBalls rebuild(DiscretizationResult3D& discretization,
+                        const std::vector<Curve>& curves,
+                        const std::vector<CurveEnds>& ends,
+                        const std::map<std::string, Ball>& corners,
+                        const Topology3D::Topology3D& topology)
 {
     std::set<std::string> protectedEdges;
     for (auto& curve : curves)
@@ -683,16 +701,21 @@ std::unordered_map<std::size_t, double> rebuild(DiscretizationResult3D& discreti
 
     auto result = keepUnprotected(discretization, protectedEdges, seams);
 
-    std::unordered_map<std::size_t, double> weights;
+    ProtectingBalls balls;
+    auto add = [&](std::size_t index, const Ball& ball)
+    {
+        balls.weights[index] = ball.radius * ball.radius;
+        if (ball.flooredBySurfaceCap) balls.flooredBySurfaceCap.insert(index);
+    };
     for (auto& [cornerId, ball] : corners)
-        weights[result.cornerIdToPointIndexMap.at(cornerId)] = ball.radius * ball.radius;
+        add(result.cornerIdToPointIndexMap.at(cornerId), ball);
     for (std::size_t curveIndex = 0; curveIndex < curves.size(); ++curveIndex)
     {
         auto& chain = result.edgeIdToPointIndicesMap[curves[curveIndex].edgeId];
         chain.push_back(result.cornerIdToPointIndexMap.at(ends[curveIndex].startCorner));
         for (auto& ball : curves[curveIndex].balls)
         {
-            weights[result.points.size()] = ball.radius * ball.radius;
+            add(result.points.size(), ball);
             chain.push_back(result.points.size());
             result.points.push_back(ball.point);
             result.geometryIds.push_back({curves[curveIndex].edgeId});
@@ -702,7 +725,7 @@ std::unordered_map<std::size_t, double> rebuild(DiscretizationResult3D& discreti
     }
     reverseSeamTwins(result, seams);
     discretization = std::move(result);
-    return weights;
+    return balls;
 }
 
 } // namespace
@@ -720,11 +743,11 @@ double ProtectingBallPlacer::defaultMinimumSize(const std::vector<Point3D>& poin
     return DEFAULT_MINIMUM_SIZE_FRACTION * (maximum - minimum).norm();
 }
 
-std::unordered_map<std::size_t, double> ProtectingBallPlacer::place(DiscretizationResult3D& discretization,
-                                                                    const Topology3D::Topology3D& topology,
-                                                                    const Geometry3D::GeometryCollection3D& geometry,
-                                                                    double minimumSize,
-                                                                    double chordDeviationTolerance)
+ProtectingBalls ProtectingBallPlacer::place(DiscretizationResult3D& discretization,
+                                            const Topology3D::Topology3D& topology,
+                                            const Geometry3D::GeometryCollection3D& geometry,
+                                            double minimumSize,
+                                            double chordDeviationTolerance)
 {
     NonIncidentSurfaceDistance surfaceDistance(geometry, topology);
     SurfaceCap cap{&surfaceDistance, minimumSize};
@@ -757,9 +780,10 @@ std::unordered_map<std::size_t, double> ProtectingBallPlacer::place(Discretizati
     std::size_t curvePoints = 0;
     for (auto& curve : curves)
         curvePoints += curve.balls.size();
+    auto ballsAtSurfaceCap = markBallsAtSurfaceCap(curves, corners, cap);
     spdlog::info("ProtectingBallPlacer: {} corners, {} curve points on {} curves after {} repair rounds, "
                  "{} balls at their surface cap, {} at their minimum size",
-                 corners.size(), curvePoints, curves.size(), rounds, countBallsAtCap(curves, corners, cap),
+                 corners.size(), curvePoints, curves.size(), rounds, ballsAtSurfaceCap,
                  countBallsAtMinimumSize(curves, corners));
     return rebuild(discretization, curves, ends, corners, topology);
 }

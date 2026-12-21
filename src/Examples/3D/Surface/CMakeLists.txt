@@ -12,6 +12,7 @@ set(EXAMPLE_SOURCES_3D_SURFACE
     ThinCapBoxSurface.cc
     SteppedCylinderSurfaceMesh.cc
     ThinStripBoxSurface.cc
+    ZFoldSurface.cc
     MeshStepFile3DSurface.cc
 )
 

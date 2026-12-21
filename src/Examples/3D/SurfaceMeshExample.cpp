@@ -23,7 +23,7 @@ void SurfaceMeshExample::meshAndExport(const Geometry3D::GeometryCollection3D& g
     auto& surfaceMesh = *mesher.getMesh();
     std::cout << "SurfaceMesh3D: " << surfaceMesh.nodes.size() << " nodes, " << surfaceMesh.triangles.size()
               << " triangles, " << surfaceMesh.faceTriangleIds.size() << " faces\n";
-    std::cout << "Boundary defects: " << mesher.getBoundaryDefects()->defects.size() << "\n";
+    BoundaryDefectPrinter::printDefectCount(std::cout, *mesher.getBoundaryDefects());
     BoundaryDefectPrinter::printNarrowSurfaces(std::cout, *mesher.getBoundaryDefects());
     BoundaryDefectPrinter::printAutomaticComposites(std::cout, *mesher.getBoundaryDefects());
 

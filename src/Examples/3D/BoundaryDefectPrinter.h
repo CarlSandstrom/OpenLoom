@@ -14,6 +14,10 @@ struct BoundaryDefectReport3D;
 class BoundaryDefectPrinter
 {
 public:
+    /// Writes `Boundary defects: <n>`, followed by
+    /// ` (<m> below the minimum feature width)` when m is above 0.
+    static void printDefectCount(std::ostream& stream, const Meshing::BoundaryDefectReport3D& report);
+
     /// Writes `composite <id>: <n> boundary defects` for each composite.
     static void printCompositeDefectCounts(std::ostream& stream,
                                            const std::vector<Topology3D::CompositeSurface>& composites,

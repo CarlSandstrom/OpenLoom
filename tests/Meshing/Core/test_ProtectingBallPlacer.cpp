@@ -1,5 +1,6 @@
 #include "Meshing/Core/3D/RCDT/ProtectingBallPlacer.h"
 
+#include "ExampleShapes3D.h"
 #include "SaddleShape.h"
 
 #include "Geometry/3D/Base/DiscretizationSettings3D.h"
@@ -35,6 +36,7 @@
 #include <set>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -62,6 +64,7 @@ struct Protection
 {
     DiscretizationResult3D discretization;
     std::unordered_map<size_t, double> weights;
+    std::unordered_set<size_t> flooredBySurfaceCap;
 };
 
 /// A chord tolerance that flags no pair of neighbours: the approximation
@@ -75,11 +78,11 @@ Protection protect(const TopoDS_Shape& shape,
     const Readers::TopoDS_ShapeConverter converter(shape);
     auto discretization =
         BoundaryDiscretizer3D::discretize(converter.getGeometryCollection(), converter.getTopology(), settings);
-    Protection protection{std::move(*discretization), {}};
-    protection.weights = ProtectingBallPlacer::place(
-        protection.discretization, converter.getTopology(), converter.getGeometryCollection(),
-        ProtectingBallPlacer::defaultMinimumSize(protection.discretization.points), chordDeviationTolerance);
-    return protection;
+    auto balls = ProtectingBallPlacer::place(*discretization, converter.getTopology(),
+                                             converter.getGeometryCollection(),
+                                             ProtectingBallPlacer::defaultMinimumSize(discretization->points),
+                                             chordDeviationTolerance);
+    return {std::move(*discretization), std::move(balls.weights), std::move(balls.flooredBySurfaceCap)};
 }
 
 std::set<std::pair<size_t, size_t>> neighbours(const DiscretizationResult3D& discretization)
@@ -222,9 +225,10 @@ TEST(ProtectingBallPlacerTest, DenseSaddleBallsFollowTheSizeFunction)
     // Measured at most 1.14 once the placer follows the size function; ~28
     // at the apex before it did.
     constexpr double MAXIMUM_RADIUS_TO_SPACING = 1.5;
-    const auto weights =
+    auto weights =
         ProtectingBallPlacer::place(protection, converter.getTopology(), converter.getGeometryCollection(),
-                                    ProtectingBallPlacer::defaultMinimumSize(protection.points), NO_CHORD_BOUND);
+                                    ProtectingBallPlacer::defaultMinimumSize(protection.points), NO_CHORD_BOUND)
+            .weights;
 
     for (const auto& [edgeId, chain] : protection.edgeIdToPointIndicesMap)
     {
@@ -278,6 +282,34 @@ TEST(ProtectingBallPlacerTest, BallsStayClearOfNonIncidentSurfaces)
 
     EXPECT_GT(ceilingBallCount, 0);
     expectCgalProtectionConditions(protection);
+}
+
+// The Z-fold's two parallel faces are 0.004 apart, so each fold curve lies
+// that close to the face beyond the strip, which shares no corner with it:
+// the surface cap is below the minimum size there, and only there.
+TEST(ProtectingBallPlacerTest, ZFoldCurvesAreFlooredBySurfaceCap)
+{
+    // Both fold curves run along x within 0.014 of the x-axis.
+    constexpr double FOLD_NEIGHBOURHOOD_RADIUS = 0.05;
+
+    auto protection = protect(ExampleShapes3D::buildZFoldPrism(),
+                              Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0, 2), NO_CHORD_BOUND);
+
+    EXPECT_FALSE(protection.flooredBySurfaceCap.empty());
+    for (auto index : protection.flooredBySurfaceCap)
+    {
+        auto& point = protection.discretization.points[index];
+        EXPECT_TRUE(protection.weights.contains(index));
+        EXPECT_LT(std::hypot(point.y(), point.z()), FOLD_NEIGHBOURHOOD_RADIUS) << "ball at " << point.transpose();
+    }
+}
+
+TEST(ProtectingBallPlacerTest, PlainBoxHasNoBallFlooredBySurfaceCap)
+{
+    auto protection = protect(BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape(),
+                              Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0, 2), NO_CHORD_BOUND);
+
+    EXPECT_TRUE(protection.flooredBySurfaceCap.empty());
 }
 
 // A pi/8 span of an R = 65 arc sags 1.25, while the surface beside it refines
@@ -369,9 +401,8 @@ TEST(ProtectingBallPlacerTouchingCurvesTest, SettlesAtMinimumSize)
 
     const double minimumSize = ProtectingBallPlacer::defaultMinimumSize(discretization->points);
 
-    Protection protection{std::move(*discretization), {}};
-    protection.weights =
-        ProtectingBallPlacer::place(protection.discretization, converter.getTopology(), converter.getGeometryCollection(),
-                                    minimumSize, NO_CHORD_BOUND);
+    auto balls = ProtectingBallPlacer::place(*discretization, converter.getTopology(),
+                                             converter.getGeometryCollection(), minimumSize, NO_CHORD_BOUND);
+    Protection protection{std::move(*discretization), std::move(balls.weights), {}};
     expectCgalProtectionConditions(protection, minimumSize);
 }

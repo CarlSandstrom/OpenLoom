@@ -14,6 +14,15 @@ std::string formatPoint(const Meshing::Point3D& point);
 
 } // namespace
 
+void BoundaryDefectPrinter::printDefectCount(std::ostream& stream, const Meshing::BoundaryDefectReport3D& report)
+{
+    auto belowMinimumFeatureWidth = std::ranges::count_if(report.defects, [](const Meshing::BoundaryDefect3D& defect)
+                                                          { return defect.belowMinimumFeatureWidth; });
+    stream << "Boundary defects: " << report.defects.size();
+    if (belowMinimumFeatureWidth > 0) stream << " (" << belowMinimumFeatureWidth << " below the minimum feature width)";
+    stream << "\n";
+}
+
 void BoundaryDefectPrinter::printCompositeDefectCounts(std::ostream& stream,
                                                        const std::vector<Topology3D::CompositeSurface>& composites,
                                                        const Meshing::BoundaryDefectReport3D& report)
