@@ -237,7 +237,12 @@ Placement:
   gets no balls, so there is nothing narrower than the floor left to protect.
   On `Flanged_Housing.step` that cut the surface mismatches from 1,363 to 145
   (OPE-257). A narrow surface at a fold has no flat neighbour and stays
-  reported. No corner or curve ball is
+  reported. A ball whose surface cap is below the floor (a surface sharing
+  no corner with it is closer than two floors) is recorded as floored, and a
+  boundary defect on an edge with such a node carries
+  `BoundaryDefect3D::belowMinimumFeatureWidth`: on clip-4, 120 of 130
+  defects, all at the 0.004 Z-fold of face_17 (OPE-278, `ZFoldSurface`).
+  Balls stopped at the floor by two close curves are not flagged. No corner or curve ball is
   placed smaller, and a ball that repair would shrink below it gets exactly
   that size and is not shrunk by a non-neighbour or the chord check again.
   Two curves that
@@ -434,7 +439,8 @@ that breaks the invariant to the caller (`BoundaryDefectReporter`,
 `getBoundaryDefects()`). `meshVolume()` also throws if any edge is missing a
 face — the ambient flood fill below would otherwise walk through a hole into
 the solid. Excess and surface-mismatched faces don't open such a path, so they
-are reported but not refused. Read-only: nothing is removed.
+are reported but not refused, and a missing face is refused even when it is
+flagged as below the minimum feature width. Read-only: nothing is removed.
 
 ### Ambient classification and removal
 `Core/3D/RCDT/AmbientTetrahedronClassifier`, `Core/3D/RCDT/AmbientTetrahedronRemover`

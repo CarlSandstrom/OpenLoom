@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace Geometry3D
@@ -23,6 +24,18 @@ struct DiscretizationResult3D;
 
 namespace Meshing
 {
+
+/// What ProtectingBallPlacer::place() returns, by discretization index.
+struct ProtectingBalls
+{
+    /// The weight (squared radius) of every protected point.
+    std::unordered_map<std::size_t, double> weights;
+
+    /// The balls whose surface cap -- half the distance to the nearest
+    /// surface sharing no corner with them -- is below the minimum size, so
+    /// they are held at that size instead.
+    std::unordered_set<std::size_t> flooredBySurfaceCap;
+};
 
 /**
  * @brief Places the protected points and ball radii on every CAD corner and
@@ -71,9 +84,9 @@ namespace Meshing
  *
  * Rewrites discretization in place, replacing every protected curve's
  * interior points (corners and surface points are kept), and returns the
- * weight (squared radius) of every protected point by index. Seam twins get
- * their original edge's points in reverse; degenerate edges are left as they
- * are.
+ * balls by index (ProtectingBalls): their weights, and which of them the
+ * surface cap floored. Seam twins get their original edge's points in
+ * reverse; degenerate edges are left as they are.
  */
 class ProtectingBallPlacer
 {
@@ -87,11 +100,11 @@ public:
     /// diagonal of the boundary discretization's points.
     static double defaultMinimumSize(const std::vector<Point3D>& points);
 
-    static std::unordered_map<std::size_t, double> place(DiscretizationResult3D& discretization,
-                                                         const Topology3D::Topology3D& topology,
-                                                         const Geometry3D::GeometryCollection3D& geometry,
-                                                         double minimumSize,
-                                                         double chordDeviationTolerance);
+    static ProtectingBalls place(DiscretizationResult3D& discretization,
+                                 const Topology3D::Topology3D& topology,
+                                 const Geometry3D::GeometryCollection3D& geometry,
+                                 double minimumSize,
+                                 double chordDeviationTolerance);
 };
 
 } // namespace Meshing

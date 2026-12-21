@@ -34,6 +34,14 @@ struct BoundaryDefect3D
 
     std::array<Point3D, 2> endpoints;
 
+    /// A node of the edge is a protecting ball held at the minimum size
+    /// because a surface sharing no corner with it is closer than that size
+    /// allows, so the defect sits at a feature narrower than
+    /// SurfaceMesh3DQualitySettings::minimumFeatureWidth. Only that case is
+    /// flagged: a defect at a sub-width feature with neither node on such a
+    /// ball, or at two curves closer than the width, is not.
+    bool belowMinimumFeatureWidth = false;
+
     /// The edge's nodes in the numbering of the mesh the run produced; unset
     /// when the run produced no mesh.
     std::optional<std::array<NodeId, 2>> nodeIds;
@@ -41,7 +49,8 @@ struct BoundaryDefect3D
 
 /// A surface narrower than the mesh can resolve
 /// (SurfaceMesh3DQualitySettings::minimumFeatureWidth): two of its boundary
-/// curves come closer than that width.
+/// curves come closer than that width. Not every defect on a narrow surface
+/// carries BoundaryDefect3D::belowMinimumFeatureWidth; see there.
 struct NarrowSurface3D
 {
     /// The surface's id, or its composite's id when it belongs to one.

@@ -35,9 +35,11 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -68,12 +70,14 @@ std::vector<NarrowSurface3D> findNarrowSurfaces(const Geometry3D::GeometryCollec
 void warnNarrowSurfaces(const std::vector<NarrowSurface3D>& narrowSurfaces, double minimumFeatureWidth);
 std::vector<AutomaticComposite3D> reportAutomaticComposites(const NarrowSurfaceGrouping& grouping);
 void requirePositiveIfSet(const std::optional<double>& value, const std::string& name);
-void buildInitialTriangulation(MeshingContext3D& context,
-                               DiscretizationResult3D& discretization,
-                               const Geometry3D::GeometryCollection3D& geometry,
-                               const Topology3D::Topology3D& topology,
-                               double minimumBallSize,
-                               double chordDeviationTolerance);
+std::unordered_set<NodeId> toNodeIds(const std::unordered_set<std::size_t>& pointIndices,
+                                     const std::map<size_t, NodeId>& pointIndexToNodeIdMap);
+std::unordered_set<NodeId> buildInitialTriangulation(MeshingContext3D& context,
+                                                     DiscretizationResult3D& discretization,
+                                                     const Geometry3D::GeometryCollection3D& geometry,
+                                                     const Topology3D::Topology3D& topology,
+                                                     double minimumBallSize,
+                                                     double chordDeviationTolerance);
 void smoothSurfaceMesh(MeshingContext3D& context,
                        const Geometry3D::GeometryCollection3D& geometry,
                        const Topology3D::CompositeSurfaceCollection& composites,
@@ -120,14 +124,15 @@ void RCDTMesher::meshSurface()
     auto boundary = prepareBoundary();
     auto& topology = *boundary.topology;
     MeshingContext3D context(*geometry_, topology);
-    buildInitialTriangulation(context, *boundary.discretization, *geometry_, topology, boundary.sizes.minimumBallSize,
-                              qualitySettings_.chordDeviationTolerance);
+    auto flooredNodes = buildInitialTriangulation(context, *boundary.discretization, *geometry_, topology,
+                                                  boundary.sizes.minimumBallSize,
+                                                  qualitySettings_.chordDeviationTolerance);
     auto restrictedFaces = refineSurface(context, topology, qualitySettings_, boundary.sizes.minimumEdgeLength);
     auto defects = BoundaryDefectReporter::audit(restrictedFaces, topology, context.getMeshData());
     auto renumbering = buildSurfaceMesh(context, topology, restrictedFaces, false);
 
     boundaryDefects_ = std::make_unique<BoundaryDefectReport3D>(
-        BoundaryDefectReporter::toReport(defects, context.getMeshData(), renumbering));
+        BoundaryDefectReporter::toReport(defects, context.getMeshData(), flooredNodes, renumbering));
     boundaryDefects_->narrowSurfaces = std::move(boundary.narrowSurfaces);
     boundaryDefects_->automaticComposites = std::move(boundary.automaticComposites);
     BoundaryDefectReporter::logSummary(*boundaryDefects_);
@@ -143,15 +148,16 @@ void RCDTMesher::meshVolume()
     auto boundary = prepareBoundary();
     auto& topology = *boundary.topology;
     MeshingContext3D context(*geometry_, topology);
-    buildInitialTriangulation(context, *boundary.discretization, *geometry_, topology, boundary.sizes.minimumBallSize,
-                              qualitySettings_.chordDeviationTolerance);
+    auto flooredNodes = buildInitialTriangulation(context, *boundary.discretization, *geometry_, topology,
+                                                  boundary.sizes.minimumBallSize,
+                                                  qualitySettings_.chordDeviationTolerance);
     auto restrictedFaces = refineVolume(context, topology, qualitySettings_, boundary.sizes.minimumEdgeLength);
 
     // Meshing step 7, first part: the closed-boundary check. The report is kept
     // even when it refuses, so a caller can see where the holes are.
     auto defects = BoundaryDefectReporter::audit(restrictedFaces, topology, context.getMeshData());
     boundaryDefects_ = std::make_unique<BoundaryDefectReport3D>(
-        BoundaryDefectReporter::toReport(defects, context.getMeshData()));
+        BoundaryDefectReporter::toReport(defects, context.getMeshData(), flooredNodes));
     boundaryDefects_->narrowSurfaces = std::move(boundary.narrowSurfaces);
     boundaryDefects_->automaticComposites = std::move(boundary.automaticComposites);
     BoundaryDefectReporter::logSummary(*boundaryDefects_);
@@ -166,7 +172,8 @@ void RCDTMesher::meshVolume()
     volumeMesh_->boundaryFaceTriangleIds =
         topology.getCompositeSurfaceCollection().groupByComposite(volumeMesh_->boundaryFaceTriangleIds);
     auto renumbering = UnreferencedNodeRemover::remove(*volumeMesh_);
-    boundaryDefects_->defects = BoundaryDefectReporter::toReport(defects, context.getMeshData(), renumbering).defects;
+    boundaryDefects_->defects =
+        BoundaryDefectReporter::toReport(defects, context.getMeshData(), flooredNodes, renumbering).defects;
 }
 
 const SurfaceMesh3D* RCDTMesher::getSurfaceMesh() const
@@ -345,15 +352,16 @@ void requirePositiveIfSet(const std::optional<double>& value, const std::string&
 
 // Boissonnat-Oudot protecting balls: corner and curve points enter the initial
 // triangulation as weighted points, so every crease appears as an edge chain.
-void buildInitialTriangulation(MeshingContext3D& context,
-                               DiscretizationResult3D& discretization,
-                               const Geometry3D::GeometryCollection3D& geometry,
-                               const Topology3D::Topology3D& topology,
-                               double minimumBallSize,
-                               double chordDeviationTolerance)
+// Returns the nodes of the balls the surface cap floored, for the defect report.
+std::unordered_set<NodeId> buildInitialTriangulation(MeshingContext3D& context,
+                                                     DiscretizationResult3D& discretization,
+                                                     const Geometry3D::GeometryCollection3D& geometry,
+                                                     const Topology3D::Topology3D& topology,
+                                                     double minimumBallSize,
+                                                     double chordDeviationTolerance)
 {
     // Meshing step 2: place the protecting balls
-    auto pointWeights =
+    auto balls =
         ProtectingBallPlacer::place(discretization, topology, geometry, minimumBallSize, chordDeviationTolerance);
 
     // Meshing step 3: build the weighted Delaunay tetrahedralization, then record the curve segments
@@ -361,7 +369,7 @@ void buildInitialTriangulation(MeshingContext3D& context,
     auto delaunayResult = Delaunay3D::triangulate(context.getOperations(),
                                                   discretization.points,
                                                   discretization.geometryIds,
-                                                  pointWeights);
+                                                  balls.weights);
 
     spdlog::info("RCDTMesher::buildInitialTriangulation: Delaunay3D produced {} nodes, {} elements",
                  meshData.getNodeCount(), meshData.getElementCount());
@@ -371,6 +379,17 @@ void buildInitialTriangulation(MeshingContext3D& context,
 
     spdlog::info("RCDTMesher::buildInitialTriangulation: {} curve segments added",
                  meshData.getCurveSegmentManager().size());
+
+    return toNodeIds(balls.flooredBySurfaceCap, delaunayResult.pointIndexToNodeIdMap);
+}
+
+std::unordered_set<NodeId> toNodeIds(const std::unordered_set<std::size_t>& pointIndices,
+                                     const std::map<size_t, NodeId>& pointIndexToNodeIdMap)
+{
+    std::unordered_set<NodeId> nodeIds;
+    for (auto index : pointIndices)
+        nodeIds.insert(pointIndexToNodeIdMap.at(index));
+    return nodeIds;
 }
 
 // Smoothing only moves the SurfaceMesh3D copy, but extractVolumeMesh() reads the

@@ -5,6 +5,7 @@
 #include "Meshing/Data/3D/BoundaryDefectReport3D.h"
 
 #include <optional>
+#include <unordered_set>
 #include <vector>
 
 namespace Topology3D
@@ -32,15 +33,19 @@ public:
                                                         const Topology3D::Topology3D& topology,
                                                         const MeshData3D& meshData);
 
-    /// Endpoint coordinates are read from meshData as it stands. renumbering
-    /// is UnreferencedNodeRemover's old-to-new map for the output mesh.
+    /// Endpoint coordinates are read from meshData as it stands. A defect is
+    /// flagged below the minimum feature width when either node of its edge
+    /// is in nodesBelowMinimumFeatureWidth (working-mesh ids). renumbering is
+    /// UnreferencedNodeRemover's old-to-new map for the output mesh.
     static BoundaryDefectReport3D toReport(const std::vector<NonManifoldRestrictedEdge>& defects,
                                            const MeshData3D& meshData,
+                                           const std::unordered_set<NodeId>& nodesBelowMinimumFeatureWidth,
                                            const std::optional<std::vector<NodeId>>& renumbering = std::nullopt);
 
     static size_t count(const BoundaryDefectReport3D& report, BoundaryDefectKind3D kind);
 
-    /// One warning with the count of each kind; nothing for a clean report.
+    /// One warning with the count of each kind, and of the flagged defects
+    /// when there are any; nothing for a clean report.
     static void logSummary(const BoundaryDefectReport3D& report);
 };
 

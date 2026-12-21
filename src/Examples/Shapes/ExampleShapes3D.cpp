@@ -41,4 +41,23 @@ TopoDS_Shape buildHexNut()
     return BRepAlgoAPI_Cut(hexPrism, bore).Shape();
 }
 
+TopoDS_Shape buildZFoldPrism()
+{
+    double angle = Z_FOLD_ANGLE_DEGREES * std::numbers::pi / 180.0;
+    double stepY = Z_FOLD_STRIP_LENGTH * std::sin(angle);
+    double stepZ = -Z_FOLD_STRIP_LENGTH * std::cos(angle);
+
+    BRepBuilderAPI_MakePolygon profile;
+    profile.Add(gp_Pnt(0.0, 0.0, -Z_FOLD_HEIGHT));
+    profile.Add(gp_Pnt(0.0, 0.0, 0.0));
+    profile.Add(gp_Pnt(0.0, stepY, stepZ));
+    profile.Add(gp_Pnt(0.0, stepY, Z_FOLD_HEIGHT));
+    profile.Add(gp_Pnt(0.0, Z_FOLD_THICKNESS, Z_FOLD_HEIGHT));
+    profile.Add(gp_Pnt(0.0, Z_FOLD_THICKNESS, -Z_FOLD_HEIGHT));
+    profile.Close();
+
+    TopoDS_Face face = BRepBuilderAPI_MakeFace(profile.Wire()).Face();
+    return BRepPrimAPI_MakePrism(face, gp_Vec(Z_FOLD_DEPTH, 0.0, 0.0)).Shape();
+}
+
 } // namespace ExampleShapes3D

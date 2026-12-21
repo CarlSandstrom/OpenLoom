@@ -64,7 +64,7 @@ TEST(BoundaryDefectReporterTest, ReportsEveryAuditedEdgeWithItsEndpointCoordinat
 {
     OpenSquare square;
 
-    auto report = BoundaryDefectReporter::toReport(square.defects, square.meshData);
+    auto report = BoundaryDefectReporter::toReport(square.defects, square.meshData, {});
 
     ASSERT_EQ(report.defects.size(), 4u);
     for (size_t index = 0; index < report.defects.size(); ++index)
@@ -76,6 +76,22 @@ TEST(BoundaryDefectReporterTest, ReportsEveryAuditedEdgeWithItsEndpointCoordinat
         EXPECT_EQ(entry.endpoints[0], square.coordinatesOf(edge.nodeIds[0]));
         EXPECT_EQ(entry.endpoints[1], square.coordinatesOf(edge.nodeIds[1]));
         EXPECT_FALSE(entry.nodeIds.has_value());
+        EXPECT_FALSE(entry.belowMinimumFeatureWidth);
+    }
+}
+
+TEST(BoundaryDefectReporterTest, FlagsDefectsTouchingANodeBelowMinimumFeatureWidth)
+{
+    OpenSquare square;
+
+    auto report = BoundaryDefectReporter::toReport(square.defects, square.meshData, {square.n0});
+
+    ASSERT_EQ(report.defects.size(), 4u);
+    for (size_t index = 0; index < report.defects.size(); ++index)
+    {
+        auto& edge = square.defects[index].edge;
+        auto touchesN0 = edge.nodeIds[0] == square.n0 || edge.nodeIds[1] == square.n0;
+        EXPECT_EQ(report.defects[index].belowMinimumFeatureWidth, touchesN0);
     }
 }
 
@@ -84,7 +100,7 @@ TEST(BoundaryDefectReporterTest, TranslatesNodeIdsThroughTheRenumbering)
     OpenSquare square;
     auto renumbering = reversedRenumbering();
 
-    auto report = BoundaryDefectReporter::toReport(square.defects, square.meshData, renumbering);
+    auto report = BoundaryDefectReporter::toReport(square.defects, square.meshData, {}, renumbering);
 
     ASSERT_EQ(report.defects.size(), 4u);
     for (size_t index = 0; index < report.defects.size(); ++index)
@@ -102,6 +118,6 @@ TEST(BoundaryDefectReporterTest, ThrowsWhenADefectNodeIsNotInTheOutputMesh)
     auto renumbering = reversedRenumbering();
     renumbering[square.n1.value()] = NodeId::INVALID;
 
-    EXPECT_THROW(BoundaryDefectReporter::toReport(square.defects, square.meshData, renumbering),
+    EXPECT_THROW(BoundaryDefectReporter::toReport(square.defects, square.meshData, {}, renumbering),
                  OpenLoom::MeshException);
 }

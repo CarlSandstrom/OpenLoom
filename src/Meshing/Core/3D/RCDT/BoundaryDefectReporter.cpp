@@ -20,6 +20,7 @@ namespace
 BoundaryDefectKind3D toKind(RestrictedEdgeDefect defect);
 Point3D nodeCoordinates(const MeshData3D& meshData, NodeId nodeId);
 NodeId renumberNode(const std::vector<NodeId>& renumbering, NodeId nodeId);
+std::string belowMinimumFeatureWidthSuffix(const BoundaryDefectReport3D& report);
 
 } // namespace
 
@@ -35,6 +36,7 @@ std::vector<NonManifoldRestrictedEdge> BoundaryDefectReporter::audit(const Restr
 
 BoundaryDefectReport3D BoundaryDefectReporter::toReport(const std::vector<NonManifoldRestrictedEdge>& defects,
                                                         const MeshData3D& meshData,
+                                                        const std::unordered_set<NodeId>& nodesBelowMinimumFeatureWidth,
                                                         const std::optional<std::vector<NodeId>>& renumbering)
 {
     BoundaryDefectReport3D report;
@@ -46,6 +48,8 @@ BoundaryDefectReport3D BoundaryDefectReporter::toReport(const std::vector<NonMan
         entry.kind = toKind(defect.defect);
         entry.surfaceId = defect.surfaceId;
         entry.endpoints = {nodeCoordinates(meshData, node0), nodeCoordinates(meshData, node1)};
+        entry.belowMinimumFeatureWidth =
+            nodesBelowMinimumFeatureWidth.contains(node0) || nodesBelowMinimumFeatureWidth.contains(node1);
         if (renumbering)
             entry.nodeIds = std::array<NodeId, 2>{renumberNode(*renumbering, node0), renumberNode(*renumbering, node1)};
         report.defects.push_back(std::move(entry));
@@ -64,10 +68,11 @@ void BoundaryDefectReporter::logSummary(const BoundaryDefectReport3D& report)
 {
     if (report.defects.empty()) return;
 
-    spdlog::warn("RCDTMesher: boundary defects -- {} missing face, {} excess face, {} surface mismatch",
+    spdlog::warn("RCDTMesher: boundary defects -- {} missing face, {} excess face, {} surface mismatch{}",
                  count(report, BoundaryDefectKind3D::MissingFace),
                  count(report, BoundaryDefectKind3D::ExcessFace),
-                 count(report, BoundaryDefectKind3D::SurfaceMismatch));
+                 count(report, BoundaryDefectKind3D::SurfaceMismatch),
+                 belowMinimumFeatureWidthSuffix(report));
 }
 
 namespace
@@ -92,6 +97,15 @@ Point3D nodeCoordinates(const MeshData3D& meshData, NodeId nodeId)
     auto node = meshData.getNode(nodeId);
     if (!node) OPENLOOM_THROW_ENTITY_NOT_FOUND("Node", std::to_string(nodeId.value()));
     return node->getCoordinates();
+}
+
+// ", N at features below the minimum feature width", or nothing when N is 0.
+std::string belowMinimumFeatureWidthSuffix(const BoundaryDefectReport3D& report)
+{
+    auto flagged = std::ranges::count_if(report.defects, [](const BoundaryDefect3D& defect)
+                                         { return defect.belowMinimumFeatureWidth; });
+    if (flagged == 0) return {};
+    return ", " + std::to_string(flagged) + " at features below the minimum feature width";
 }
 
 // Every defect edge belongs to a restricted face the output mesh carries as a
