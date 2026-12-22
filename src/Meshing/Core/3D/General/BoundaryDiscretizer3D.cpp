@@ -1,4 +1,5 @@
 #include "Meshing/Core/3D/General/BoundaryDiscretizer3D.h"
+#include "Common/Exceptions/MeshException.h"
 #include "Geometry/3D/Base/GeometryCollection3D.h"
 #include "Geometry/3D/Base/ICorner3D.h"
 #include "Geometry/3D/Base/IEdge3D.h"
@@ -142,6 +143,15 @@ void addEdges(DiscretizationResult3D& result,
         std::vector<size_t> edgePointIndices;
         edgePointIndices.push_back(startIndex);
         auto interiorIndices = addEdgeInteriorPoints(result, edgeId, *edge, spacing, sizingField);
+        // A closed curve with no interior point is one segment from its corner back to
+        // itself: nothing of the curve, or of the surfaces it bounds, reaches the mesh.
+        if (startIndex == endIndex && interiorIndices.empty() && !edge->isDegenerate())
+        {
+            OPENLOOM_THROW_CODE(OpenLoom::MeshException,
+                                OpenLoom::MeshException::ErrorCode::INVALID_OPERATION,
+                                "BoundaryDiscretizer3D: closed edge " + edgeId +
+                                    " needs at least two segments, got one");
+        }
         edgePointIndices.insert(edgePointIndices.end(), interiorIndices.begin(), interiorIndices.end());
         edgePointIndices.push_back(endIndex);
         result.edgeIdToPointIndicesMap[edgeId] = std::move(edgePointIndices);

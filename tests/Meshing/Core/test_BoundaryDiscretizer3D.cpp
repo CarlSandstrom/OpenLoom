@@ -1,4 +1,5 @@
 #include "Common/BoundingBox2D.h"
+#include "Common/Exceptions/MeshException.h"
 #include "Common/Types.h"
 #include "Geometry/3D/Base/DiscretizationSettings3D.h"
 #include "Geometry/3D/Base/GeometryCollection3D.h"
@@ -13,7 +14,9 @@
 #include "Topology/Surface3D.h"
 #include "Topology/Topology3D.h"
 #include <gtest/gtest.h>
+#include <cmath>
 #include <memory>
+#include <numbers>
 #include <unordered_map>
 
 using namespace Meshing;
@@ -62,6 +65,29 @@ private:
     std::string id_;
     Point3D start_;
     Point3D end_;
+};
+
+/// A unit circle in the XY plane, starting and ending at (1, 0, 0).
+class MockCircleEdge3D : public Geometry3D::IEdge3D
+{
+public:
+    explicit MockCircleEdge3D(const std::string& id) :
+        id_(id) {}
+
+    Point3D getPoint(double t) const override { return Point3D(std::cos(angle(t)), std::sin(angle(t)), 0.0); }
+    Vector3D getTangent(double t) const override { return Vector3D(-std::sin(angle(t)), std::cos(angle(t)), 0.0); }
+    Point3D getStartPoint() const override { return getPoint(0.0); }
+    Point3D getEndPoint() const override { return getPoint(1.0); }
+    std::pair<double, double> getParameterBounds() const override { return {0.0, 1.0}; }
+    double getLength() const override { return 2.0 * std::numbers::pi; }
+    double getParameterAtArcLengthFraction(double tStart, double tEnd, double fraction) const override { return tStart + fraction * (tEnd - tStart); }
+    double getCurvature(double /*t*/) const override { return 1.0; }
+    std::string getId() const override { return id_; }
+
+private:
+    static double angle(double t) { return 2.0 * std::numbers::pi * t; }
+
+    std::string id_;
 };
 
 class MockPlanarSurface : public Geometry3D::ISurface3D
@@ -348,4 +374,28 @@ TEST(BoundaryDiscretizer3D, SeamTwinEdge_SequenceIsReverseOfOriginalEdge)
     ASSERT_EQ(originalSequence.size(), twinSequence.size());
     for (size_t i = 0; i < originalSequence.size(); ++i)
         EXPECT_EQ(originalSequence[i], twinSequence[originalSequence.size() - 1 - i]);
+}
+
+// One segment of a closed curve runs from its corner back to itself, so nothing
+// of the curve would reach the mesh: a torus meshed that way came back empty
+// with no defect reported (OPE-281).
+TEST(BoundaryDiscretizer3D, ClosedEdge_OneSegment_IsRefused)
+{
+    std::unordered_map<std::string, std::unique_ptr<Geometry3D::ICorner3D>> corners;
+    corners["C"] = std::make_unique<MockCorner3D>("C", Point3D(1.0, 0.0, 0.0));
+    std::unordered_map<std::string, std::unique_ptr<Geometry3D::IEdge3D>> edges;
+    edges["circle"] = std::make_unique<MockCircleEdge3D>("circle");
+    std::unordered_map<std::string, std::unique_ptr<Geometry3D::ISurface3D>> surfaces;
+    Geometry3D::GeometryCollection3D geometry(std::move(surfaces), std::move(edges), std::move(corners),
+                                              Eigen::AlignedBox3d());
+
+    std::unordered_map<std::string, Topology3D::Corner3D> topologyCorners;
+    topologyCorners.emplace("C", Topology3D::Corner3D("C", {"circle"}, {}));
+    std::unordered_map<std::string, Topology3D::Edge3D> topologyEdges;
+    topologyEdges.emplace("circle", Topology3D::Edge3D("circle", "C", "C", {}));
+    Topology3D::Topology3D topology({}, topologyEdges, topologyCorners);
+
+    EXPECT_THROW(BoundaryDiscretizer3D::discretize(geometry, topology, Geometry3D::DiscretizationSettings3D(1, 0)),
+                 OpenLoom::MeshException);
+    EXPECT_NO_THROW(BoundaryDiscretizer3D::discretize(geometry, topology, Geometry3D::DiscretizationSettings3D(2, 0)));
 }
