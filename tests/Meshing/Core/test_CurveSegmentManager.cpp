@@ -133,7 +133,7 @@ Geometry3D::GeometryCollection3D makeGeometry(
     std::unordered_map<std::string, std::unique_ptr<Geometry3D::ISurface3D>> surfaces;
     std::unordered_map<std::string, std::unique_ptr<Geometry3D::ICorner3D>> corners;
     return Geometry3D::GeometryCollection3D(std::move(surfaces), std::move(edges),
-                                            std::move(corners));
+                                            std::move(corners), Eigen::AlignedBox3d());
 }
 
 // Build a minimal Topology3D with the given edges.

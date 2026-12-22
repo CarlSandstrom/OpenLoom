@@ -725,17 +725,9 @@ ProtectingBalls rebuild(DiscretizationResult3D& discretization,
 
 } // namespace
 
-double ProtectingBallPlacer::defaultMinimumSize(const std::vector<Point3D>& points)
+double ProtectingBallPlacer::defaultMinimumSize(const Eigen::AlignedBox3d& boundingBox)
 {
-    if (points.empty()) return 0.0;
-    Point3D minimum = points.front();
-    Point3D maximum = points.front();
-    for (auto& point : points)
-    {
-        minimum = minimum.cwiseMin(point);
-        maximum = maximum.cwiseMax(point);
-    }
-    return DEFAULT_MINIMUM_SIZE_FRACTION * (maximum - minimum).norm();
+    return DEFAULT_MINIMUM_SIZE_FRACTION * boundingBox.diagonal().norm();
 }
 
 ProtectingBalls ProtectingBallPlacer::place(DiscretizationResult3D& discretization,

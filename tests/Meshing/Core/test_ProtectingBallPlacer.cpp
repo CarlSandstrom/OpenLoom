@@ -80,7 +80,7 @@ Protection protect(const TopoDS_Shape& shape,
         BoundaryDiscretizer3D::discretize(converter.getGeometryCollection(), converter.getTopology(), settings);
     auto balls = ProtectingBallPlacer::place(*discretization, converter.getTopology(),
                                              converter.getGeometryCollection(),
-                                             ProtectingBallPlacer::defaultMinimumSize(discretization->points),
+                                             ProtectingBallPlacer::defaultMinimumSize(converter.getGeometryCollection().getBoundingBox()),
                                              chordDeviationTolerance);
     return {std::move(*discretization), std::move(balls.weights), std::move(balls.flooredBySurfaceCap)};
 }
@@ -198,7 +198,7 @@ TEST(ProtectingBallPlacerTest, SeamTwinReusesItsOriginalsPointsReversed)
         converter.getGeometryCollection(), converter.getTopology(),
         Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi * 2.0 / 20.0 + 0.01, 0));
     ProtectingBallPlacer::place(*discretization, converter.getTopology(), converter.getGeometryCollection(),
-                                ProtectingBallPlacer::defaultMinimumSize(discretization->points), NO_CHORD_BOUND);
+                                ProtectingBallPlacer::defaultMinimumSize(converter.getGeometryCollection().getBoundingBox()), NO_CHORD_BOUND);
 
     const auto& seams = converter.getTopology().getSeamCollection();
     const auto twins = seams.getSeamTwinEdgeIds();
@@ -227,7 +227,7 @@ TEST(ProtectingBallPlacerTest, DenseSaddleBallsFollowTheSizeFunction)
     constexpr double MAXIMUM_RADIUS_TO_SPACING = 1.5;
     auto weights =
         ProtectingBallPlacer::place(protection, converter.getTopology(), converter.getGeometryCollection(),
-                                    ProtectingBallPlacer::defaultMinimumSize(protection.points), NO_CHORD_BOUND)
+                                    ProtectingBallPlacer::defaultMinimumSize(converter.getGeometryCollection().getBoundingBox()), NO_CHORD_BOUND)
             .weights;
 
     for (const auto& [edgeId, chain] : protection.edgeIdToPointIndicesMap)
@@ -399,7 +399,7 @@ TEST(ProtectingBallPlacerTouchingCurvesTest, SettlesAtMinimumSize)
         BoundaryDiscretizer3D::discretize(converter.getGeometryCollection(), converter.getTopology(),
                                           Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0, 2));
 
-    const double minimumSize = ProtectingBallPlacer::defaultMinimumSize(discretization->points);
+    const double minimumSize = ProtectingBallPlacer::defaultMinimumSize(converter.getGeometryCollection().getBoundingBox());
 
     auto balls = ProtectingBallPlacer::place(*discretization, converter.getTopology(),
                                              converter.getGeometryCollection(), minimumSize, NO_CHORD_BOUND);

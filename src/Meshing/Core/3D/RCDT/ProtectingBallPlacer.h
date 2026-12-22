@@ -96,9 +96,9 @@ public:
     /// times the minimum size cannot be separated.
     static constexpr double DISTANCE_DIVISOR = 2.1;
 
-    /// The minimum size when the caller names none: 1e-3 of the bounding-box
-    /// diagonal of the boundary discretization's points.
-    static double defaultMinimumSize(const std::vector<Point3D>& points);
+    /// The minimum size when the caller names none: 1e-3 of the model's
+    /// bounding-box diagonal (GeometryCollection3D::getBoundingBox()).
+    static double defaultMinimumSize(const Eigen::AlignedBox3d& boundingBox);
 
     static ProtectingBalls place(DiscretizationResult3D& discretization,
                                  const Topology3D::Topology3D& topology,

@@ -145,7 +145,7 @@ struct TriangleStripFixture
         surfaces["S2"] = std::make_unique<MockPlanarSurface>("S2");
 
         geometry = std::make_unique<Geometry3D::GeometryCollection3D>(
-            std::move(surfaces), std::move(edges), std::move(corners));
+            std::move(surfaces), std::move(edges), std::move(corners), Eigen::AlignedBox3d());
 
         std::unordered_map<std::string, Topology3D::Corner3D> topologyCorners;
         topologyCorners.emplace("C1", Topology3D::Corner3D("C1", {"E12", "E13"}, {"S1"}));
@@ -316,7 +316,7 @@ TEST(BoundaryDiscretizer3D, SeamTwinEdge_SequenceIsReverseOfOriginalEdge)
     std::unordered_map<std::string, std::unique_ptr<Geometry3D::ISurface3D>> surfaces;
 
     auto geometry = std::make_unique<Geometry3D::GeometryCollection3D>(
-        std::move(surfaces), std::move(edges), std::move(corners));
+        std::move(surfaces), std::move(edges), std::move(corners), Eigen::AlignedBox3d());
 
     std::unordered_map<std::string, Topology3D::Corner3D> topologyCorners;
     topologyCorners.emplace("CA", Topology3D::Corner3D("CA", {"seam", "seam_twin"}, {}));
