@@ -27,7 +27,6 @@
 #include <string>
 
 constexpr double MAX_ANGLE_BETWEEN_SEGMENTS = std::numbers::pi / 8.0;
-constexpr size_t SAMPLES_PER_SURFACE_DIRECTION = 2;
 
 int main(int argc, char* argv[])
 {
@@ -50,8 +49,7 @@ int main(int argc, char* argv[])
     Meshing::SurfaceMesh3DQualitySettings qualitySettings;
     qualitySettings.minimumFeatureWidth = options->minimumFeatureWidth;
     Geometry3D::DiscretizationSettings3D discretizationSettings(std::nullopt,
-                                                                MAX_ANGLE_BETWEEN_SEGMENTS,
-                                                                SAMPLES_PER_SURFACE_DIRECTION);
+                                                                MAX_ANGLE_BETWEEN_SEGMENTS);
 
     Meshing::VolumeMesher3D mesher(converter.getGeometryCollection(),
                                    topology,

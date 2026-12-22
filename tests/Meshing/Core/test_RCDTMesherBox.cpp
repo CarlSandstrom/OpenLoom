@@ -55,8 +55,7 @@ protected:
 
         converter_ = std::make_unique<Readers::TopoDS_ShapeConverter>(shape_);
 
-        const Geometry3D::DiscretizationSettings3D discretizationSettings(
-            SEGMENTS_PER_EDGE, 0);
+        const Geometry3D::DiscretizationSettings3D discretizationSettings(SEGMENTS_PER_EDGE, std::nullopt);
 
         RCDTMesher mesher(converter_->getGeometryCollection(),
                           converter_->getTopology(),
@@ -247,8 +246,7 @@ protected:
 
         converter_ = std::make_unique<Readers::TopoDS_ShapeConverter>(shape_);
 
-        const Geometry3D::DiscretizationSettings3D discretizationSettings(
-            SEGMENTS_PER_EDGE, 0);
+        const Geometry3D::DiscretizationSettings3D discretizationSettings(SEGMENTS_PER_EDGE, std::nullopt);
 
         RCDTMesher mesher(converter_->getGeometryCollection(),
                           converter_->getTopology(),
@@ -352,7 +350,7 @@ TEST(RCDTMesherVolumeWithHoleInBoundaryTest, Throws)
     qualitySettings.maxRefinementIterations = 0;
     RCDTMesher mesher(converter.getGeometryCollection(),
                       converter.getTopology(),
-                      Geometry3D::DiscretizationSettings3D(2, 0),
+                      Geometry3D::DiscretizationSettings3D(2, std::nullopt),
                       qualitySettings);
 
     EXPECT_THROW(mesher.meshVolume(), OpenLoom::MeshException);
@@ -385,7 +383,7 @@ TEST(RCDTMesherSurfaceWithHoleInBoundaryTest, ReportsMissingFaces)
     qualitySettings.maxRefinementIterations = 0;
     RCDTMesher mesher(converter.getGeometryCollection(),
                       converter.getTopology(),
-                      Geometry3D::DiscretizationSettings3D(2, 0),
+                      Geometry3D::DiscretizationSettings3D(2, std::nullopt),
                       qualitySettings);
 
     mesher.meshSurface();
@@ -416,7 +414,7 @@ TEST(SurfaceMesher3DBoundaryDefectsTest, NullBeforeMeshingAndReportedAfter)
 {
     const Readers::TopoDS_ShapeConverter converter(BRepPrimAPI_MakeBox(1.0, 1.0, 1.0).Shape());
     SurfaceMesher3D mesher(converter.getGeometryCollection(), converter.getTopology(),
-                           Geometry3D::DiscretizationSettings3D(2, 0));
+                           Geometry3D::DiscretizationSettings3D(2, std::nullopt));
 
     EXPECT_EQ(mesher.getBoundaryDefects(), nullptr);
     mesher.mesh();
@@ -428,7 +426,7 @@ TEST(VolumeMesher3DBoundaryDefectsTest, NullBeforeMeshingAndReportedAfter)
 {
     const Readers::TopoDS_ShapeConverter converter(BRepPrimAPI_MakeBox(1.0, 1.0, 1.0).Shape());
     VolumeMesher3D mesher(converter.getGeometryCollection(), converter.getTopology(),
-                          Geometry3D::DiscretizationSettings3D(2, 0));
+                          Geometry3D::DiscretizationSettings3D(2, std::nullopt));
 
     EXPECT_EQ(mesher.getBoundaryDefects(), nullptr);
     mesher.mesh();

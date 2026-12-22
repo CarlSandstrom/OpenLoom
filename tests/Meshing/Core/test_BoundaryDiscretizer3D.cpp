@@ -204,7 +204,7 @@ TEST(BoundaryDiscretizer3D, CornerPoints_ArePresent)
 {
     TriangleStripFixture fix;
 
-    Geometry3D::DiscretizationSettings3D settings(1, 1);
+    Geometry3D::DiscretizationSettings3D settings(1, std::nullopt);
     const auto discretizationResult =
         BoundaryDiscretizer3D::discretize(*fix.geometry, *fix.topology, settings);
     const auto& result = *discretizationResult;
@@ -220,7 +220,7 @@ TEST(BoundaryDiscretizer3D, EdgePoints_OneSegment_EndpointsOnly)
 {
     TriangleStripFixture fix;
 
-    Geometry3D::DiscretizationSettings3D settings(1, 1);
+    Geometry3D::DiscretizationSettings3D settings(1, std::nullopt);
     const auto discretizationResult =
         BoundaryDiscretizer3D::discretize(*fix.geometry, *fix.topology, settings);
     const auto& result = *discretizationResult;
@@ -240,7 +240,7 @@ TEST(BoundaryDiscretizer3D, EdgePoints_TwoSegments_HasMidpoint)
 {
     TriangleStripFixture fix;
 
-    Geometry3D::DiscretizationSettings3D settings(2, 1);
+    Geometry3D::DiscretizationSettings3D settings(2, std::nullopt);
     const auto discretizationResult =
         BoundaryDiscretizer3D::discretize(*fix.geometry, *fix.topology, settings);
     const auto& result = *discretizationResult;
@@ -254,7 +254,7 @@ TEST(BoundaryDiscretizer3D, EdgePoints_InteriorPoint_HasCorrectEdgeParameter)
 {
     TriangleStripFixture fixture;
 
-    Geometry3D::DiscretizationSettings3D settings(2, 0);
+    Geometry3D::DiscretizationSettings3D settings(2, std::nullopt);
     const auto discretizationResult =
         BoundaryDiscretizer3D::discretize(*fixture.geometry, *fixture.topology, settings);
     const auto& result = *discretizationResult;
@@ -272,7 +272,7 @@ TEST(BoundaryDiscretizer3D, EdgePoints_TwoInteriorPoints_HaveCorrectEdgeParamete
 {
     TriangleStripFixture fixture;
 
-    Geometry3D::DiscretizationSettings3D settings(3, 0);
+    Geometry3D::DiscretizationSettings3D settings(3, std::nullopt);
     const auto discretizationResult =
         BoundaryDiscretizer3D::discretize(*fixture.geometry, *fixture.topology, settings);
     const auto& result = *discretizationResult;
@@ -303,7 +303,7 @@ TEST(BoundaryDiscretizer3D, LengthDrivenWalk_DoesNotDuplicateTheEndVertex)
     // from the count alone: E12 has length 1, so the bound is exactly 0.25.
     std::optional<SizingField3D> sizingField(SizingField3D({{Point3D(0.0, 0.0, 0.0), 100.0}}, 0.3));
 
-    Geometry3D::DiscretizationSettings3D settings(4, 1);
+    Geometry3D::DiscretizationSettings3D settings(4, std::nullopt);
     const auto discretizationResult =
         BoundaryDiscretizer3D::discretize(*fix.geometry, *fix.topology, settings, sizingField);
     const auto& result = *discretizationResult;
@@ -360,7 +360,7 @@ TEST(BoundaryDiscretizer3D, SeamTwinEdge_SequenceIsReverseOfOriginalEdge)
     auto topology = std::make_unique<Topology3D::Topology3D>(
         topologySurfaces, topologyEdges, topologyCorners, std::move(seams));
 
-    Geometry3D::DiscretizationSettings3D settings(2, 0);
+    Geometry3D::DiscretizationSettings3D settings(2, std::nullopt);
     const auto discretizationResult =
         BoundaryDiscretizer3D::discretize(*geometry, *topology, settings);
     const auto& result = *discretizationResult;
@@ -395,7 +395,7 @@ TEST(BoundaryDiscretizer3D, ClosedEdge_OneSegment_IsRefused)
     topologyEdges.emplace("circle", Topology3D::Edge3D("circle", "C", "C", {}));
     Topology3D::Topology3D topology({}, topologyEdges, topologyCorners);
 
-    EXPECT_THROW(BoundaryDiscretizer3D::discretize(geometry, topology, Geometry3D::DiscretizationSettings3D(1, 0)),
+    EXPECT_THROW(BoundaryDiscretizer3D::discretize(geometry, topology, Geometry3D::DiscretizationSettings3D(1, std::nullopt)),
                  OpenLoom::MeshException);
-    EXPECT_NO_THROW(BoundaryDiscretizer3D::discretize(geometry, topology, Geometry3D::DiscretizationSettings3D(2, 0)));
+    EXPECT_NO_THROW(BoundaryDiscretizer3D::discretize(geometry, topology, Geometry3D::DiscretizationSettings3D(2, std::nullopt)));
 }

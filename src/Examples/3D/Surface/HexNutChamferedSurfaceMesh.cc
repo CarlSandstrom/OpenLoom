@@ -87,7 +87,7 @@ int main()
     TopoDS_Shape shape = buildChamferedHexNut();
     Readers::TopoDS_ShapeConverter converter(shape);
 
-    Geometry3D::DiscretizationSettings3D discretizationSettings(std::nullopt, std::numbers::pi / 8.0, 2);
+    Geometry3D::DiscretizationSettings3D discretizationSettings(std::nullopt, std::numbers::pi / 8.0);
 
     auto discretizationResult =
         Meshing::BoundaryDiscretizer3D::discretize(converter.getGeometryCollection(),

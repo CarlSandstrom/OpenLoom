@@ -63,7 +63,7 @@ protected:
         // Angle threshold pi*2/20 ≈ 18.6° yields ~20 points per circular edge,
         // giving a moderately fine boundary polygon for each cap.
         const Geometry3D::DiscretizationSettings3D discretizationSettings(
-            std::nullopt, std::numbers::pi * 2.0 / 20.0 + 0.01, 0);
+            std::nullopt, std::numbers::pi * 2.0 / 20.0 + 0.01);
 
         // Quality settings: circumradius/shortest-edge ratio ≤ 1.0 (the
         // default) and chord deviation ≤ 0.5.  The chord deviation for a
@@ -264,7 +264,7 @@ protected:
         // the sphere's boundary alone (one meridian arc + 2 poles) does not
         // span the surface in 3D. See class comment above.
         const Geometry3D::DiscretizationSettings3D discretizationSettings(
-            std::nullopt, std::numbers::pi * 2.0 / 20.0 + 0.01, 5);
+            std::nullopt, std::numbers::pi * 2.0 / 20.0 + 0.01);
 
         SurfaceMesh3DQualitySettings qualitySettings;
         qualitySettings.chordDeviationTolerance = 0.5;
@@ -426,7 +426,7 @@ protected:
         converter_ = std::make_unique<Readers::TopoDS_ShapeConverter>(shape_);
 
         const Geometry3D::DiscretizationSettings3D discretizationSettings(
-            std::nullopt, std::numbers::pi / 8.0, 0);
+            std::nullopt, std::numbers::pi / 8.0);
 
         RCDTMesher mesher(converter_->getGeometryCollection(),
                           converter_->getTopology(),
@@ -577,7 +577,7 @@ TEST(RCDTMesherThinCapBoxTest, HasNoFacetsAcrossTheCap)
 
     RCDTMesher mesher(converter.getGeometryCollection(),
                       converter.getTopology(),
-                      Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0, 2),
+                      Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0),
                       SurfaceMesh3DQualitySettings{});
     mesher.meshSurface();
     auto& mesh = *mesher.getSurfaceMesh();

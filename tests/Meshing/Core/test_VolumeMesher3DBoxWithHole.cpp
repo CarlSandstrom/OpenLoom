@@ -55,7 +55,6 @@ protected:
     static constexpr double BOX_SIZE = 10.0;
     static constexpr double BORE_RADIUS = 2.0;
     static constexpr int SEGMENTS_PER_EDGE = 3;
-    static constexpr int SEGMENTS_PER_CURVED_EDGE = 2;
 
     /// Volume of the box minus the volume of the cylinder drilled through it.
     static double analyticVolume()
@@ -73,8 +72,7 @@ protected:
         shape_ = BRepAlgoAPI_Cut(box, cylinder).Shape();
         converter_ = std::make_unique<Readers::TopoDS_ShapeConverter>(shape_);
 
-        const Geometry3D::DiscretizationSettings3D discretizationSettings(
-            SEGMENTS_PER_EDGE, SEGMENTS_PER_CURVED_EDGE);
+        const Geometry3D::DiscretizationSettings3D discretizationSettings(SEGMENTS_PER_EDGE, std::nullopt);
 
         // The sizing field is load-bearing here, not incidental (OPE-185):
         // without it the bore's crease and seam discretize into 2.0-long

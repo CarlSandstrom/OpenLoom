@@ -143,7 +143,7 @@ int main()
     TopoDS_Shape shape = buildSharpCreaseBracket();
     Readers::TopoDS_ShapeConverter converter(shape);
 
-    Geometry3D::DiscretizationSettings3D discretizationSettings(std::nullopt, std::numbers::pi / 8.0, 2);
+    Geometry3D::DiscretizationSettings3D discretizationSettings(std::nullopt, std::numbers::pi / 8.0);
 
     // Export the raw boundary discretization for inspection near the crease,
     // independent of the meshing strategy used below.

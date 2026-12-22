@@ -182,7 +182,7 @@ int main()
     // π/8 (22.5°) angle threshold: the parabolic arcs on the four sides are
     // curved enough to be densely sampled at this threshold, giving the interior
     // refiner sufficient boundary constraint nodes along each curved edge.
-    Geometry3D::DiscretizationSettings3D discretizationSettings(std::nullopt, std::numbers::pi / 8.0, 2);
+    Geometry3D::DiscretizationSettings3D discretizationSettings(std::nullopt, std::numbers::pi / 8.0);
 
     auto discretizationResult =
         Meshing::BoundaryDiscretizer3D::discretize(converter.getGeometryCollection(),

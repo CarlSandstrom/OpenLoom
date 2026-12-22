@@ -26,7 +26,7 @@ using namespace Meshing;
 TEST(RCDTMesherZFoldTest, FlagsEveryFoldDefectBelowMinimumFeatureWidth)
 {
     Readers::TopoDS_ShapeConverter converter(ExampleShapes3D::buildZFoldPrism());
-    Geometry3D::DiscretizationSettings3D discretizationSettings(std::nullopt, std::numbers::pi / 8.0, 2);
+    Geometry3D::DiscretizationSettings3D discretizationSettings(std::nullopt, std::numbers::pi / 8.0);
     SurfaceMesh3DQualitySettings qualitySettings;
     qualitySettings.minimumFeatureWidth = ExampleShapes3D::Z_FOLD_MINIMUM_FEATURE_WIDTH;
 
