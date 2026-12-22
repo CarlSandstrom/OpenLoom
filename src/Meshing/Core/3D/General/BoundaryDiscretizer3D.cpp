@@ -38,10 +38,6 @@ void addEdges(DiscretizationResult3D& result,
               const EdgeSpacing& spacing,
               const std::optional<SizingField3D>& sizingField);
 void addSeamTwins(DiscretizationResult3D& result, const Topology3D::Topology3D& topology);
-void addSurfaceSamples(DiscretizationResult3D& result,
-                       const Geometry3D::GeometryCollection3D& geometry,
-                       const Topology3D::Topology3D& topology,
-                       size_t surfaceSamples);
 std::vector<size_t> addEdgeInteriorPoints(DiscretizationResult3D& result,
                                           const std::string& edgeId,
                                           const Geometry3D::IEdge3D& edge,
@@ -79,7 +75,6 @@ BoundaryDiscretizer3D::discretize(const Geometry3D::GeometryCollection3D& geomet
              {settings.getMaxAngleBetweenSegments(), settings.getNumberOfSegmentsPerEdge()},
              sizingField);
     addSeamTwins(*result, topology);
-    addSurfaceSamples(*result, geometry, topology, settings.getNumberOfSamplesPerSurfaceDirection());
 
     return result;
 }
@@ -166,41 +161,6 @@ void addSeamTwins(DiscretizationResult3D& result, const Topology3D::Topology3D& 
         auto reversed = originalIterator->second;
         std::reverse(reversed.begin(), reversed.end());
         result.edgeIdToPointIndicesMap[twinId] = std::move(reversed);
-    }
-}
-
-void addSurfaceSamples(DiscretizationResult3D& result,
-                       const Geometry3D::GeometryCollection3D& geometry,
-                       const Topology3D::Topology3D& topology,
-                       size_t surfaceSamples)
-{
-    for (auto& surfaceId : topology.getAllSurfaceIds())
-    {
-        auto surface = geometry.getSurface(surfaceId);
-        if (!surface) continue;
-
-        auto bounds = surface->getParameterBounds();
-        double uMin = bounds.getUMin();
-        double uMax = bounds.getUMax();
-        double vMin = bounds.getVMin();
-        double vMax = bounds.getVMax();
-
-        std::vector<size_t> surfacePointIndices;
-
-        for (size_t i = 1; i < surfaceSamples; ++i)
-        {
-            double u = uMin + (uMax - uMin) * static_cast<double>(i) / static_cast<double>(surfaceSamples);
-            for (size_t j = 1; j < surfaceSamples; ++j)
-            {
-                double v = vMin + (vMax - vMin) * static_cast<double>(j) / static_cast<double>(surfaceSamples);
-                // The untrimmed parameter grid can land inside a hole in the face (OPE-169).
-                if (!surface->isUVWithinTrimmedBoundary(u, v)) continue;
-
-                surfacePointIndices.push_back(appendPoint(result, surface->getPoint(u, v), {}, {surfaceId}));
-            }
-        }
-
-        result.surfaceIdToPointIndicesMap[surfaceId] = surfacePointIndices;
     }
 }
 

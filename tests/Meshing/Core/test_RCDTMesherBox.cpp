@@ -8,12 +8,9 @@
 #include "Readers/OpenCascade/TopoDS_ShapeConverter.h"
 #include "SurfaceMeshTopology.h"
 
-#include <BRepAlgoAPI_Cut.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
-#include <BRepPrimAPI_MakeCylinder.hxx>
+#include <BRepPrimAPI_MakeSphere.hxx>
 #include <TopoDS_Shape.hxx>
-#include <gp_Ax2.hxx>
-#include <gp_Dir.hxx>
 #include <gp_Pnt.hxx>
 
 #include <algorithm>
@@ -340,22 +337,22 @@ TEST_F(RCDTMesherBoxVolumeTest, BoundaryTriangleNodesAppearInSomeTetrahedron)
 // A volume mesh must not be returned while the restricted boundary still has a
 // hole. AmbientTetrahedronRemover's flood fill crosses every face that is not
 // restricted, so a hole lets it walk into the solid and delete tetrahedra that
-// belong to the model -- OPE-185's empty BoxWithHole mesh. Stopping refinement
-// before it starts leaves the bore's coarse initial boundary with holes.
+// belong to the model -- OPE-185's empty BoxWithHole mesh.
+//
+// An unrefined sphere always has holes: its only curve is a seam along half a
+// meridian, so every initial point lies in that meridian's plane, and no closed
+// surface can be made of triangles that all lie in one plane.
 // ============================================================================
 
 TEST(RCDTMesherVolumeWithHoleInBoundaryTest, Throws)
 {
-    const TopoDS_Shape box = BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape();
-    const gp_Ax2 axis(gp_Pnt(5.0, 5.0, 0.0), gp_Dir(0.0, 0.0, 1.0));
-    const TopoDS_Shape cylinder = BRepPrimAPI_MakeCylinder(axis, 2.0, 10.0).Shape();
-    const Readers::TopoDS_ShapeConverter converter(BRepAlgoAPI_Cut(box, cylinder).Shape());
+    const Readers::TopoDS_ShapeConverter converter(BRepPrimAPI_MakeSphere(gp_Pnt(0.0, 0.0, 0.0), 4.0).Shape());
 
     SurfaceMesh3DQualitySettings qualitySettings;
     qualitySettings.maxRefinementIterations = 0;
     RCDTMesher mesher(converter.getGeometryCollection(),
                       converter.getTopology(),
-                      Geometry3D::DiscretizationSettings3D(3, 2),
+                      Geometry3D::DiscretizationSettings3D(2, 0),
                       qualitySettings);
 
     EXPECT_THROW(mesher.meshVolume(), OpenLoom::MeshException);
@@ -376,22 +373,19 @@ TEST(RCDTMesherVolumeWithHoleInBoundaryTest, Throws)
 // RCDTMesherSurfaceWithHoleInBoundaryTest
 //
 // meshSurface() does not refuse a boundary with holes, but it must not pass it
-// off as clean either: the same unrefined boundary comes back with its missing
+// off as clean either: the same unrefined sphere comes back with its missing
 // faces reported against the mesh the caller holds.
 // ============================================================================
 
 TEST(RCDTMesherSurfaceWithHoleInBoundaryTest, ReportsMissingFaces)
 {
-    const TopoDS_Shape box = BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape();
-    const gp_Ax2 axis(gp_Pnt(5.0, 5.0, 0.0), gp_Dir(0.0, 0.0, 1.0));
-    const TopoDS_Shape cylinder = BRepPrimAPI_MakeCylinder(axis, 2.0, 10.0).Shape();
-    const Readers::TopoDS_ShapeConverter converter(BRepAlgoAPI_Cut(box, cylinder).Shape());
+    const Readers::TopoDS_ShapeConverter converter(BRepPrimAPI_MakeSphere(gp_Pnt(0.0, 0.0, 0.0), 4.0).Shape());
 
     SurfaceMesh3DQualitySettings qualitySettings;
     qualitySettings.maxRefinementIterations = 0;
     RCDTMesher mesher(converter.getGeometryCollection(),
                       converter.getTopology(),
-                      Geometry3D::DiscretizationSettings3D(3, 2),
+                      Geometry3D::DiscretizationSettings3D(2, 0),
                       qualitySettings);
 
     mesher.meshSurface();

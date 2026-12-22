@@ -349,27 +349,3 @@ TEST(BoundaryDiscretizer3D, SeamTwinEdge_SequenceIsReverseOfOriginalEdge)
     for (size_t i = 0; i < originalSequence.size(); ++i)
         EXPECT_EQ(originalSequence[i], twinSequence[originalSequence.size() - 1 - i]);
 }
-
-TEST(BoundaryDiscretizer3D, SurfaceInterior_NonzeroSamples_SurfaceMapIsPopulated)
-{
-    TriangleStripFixture fixture;
-
-    // 2 samples per surface direction → 1×1 = 1 interior point per surface
-    Geometry3D::DiscretizationSettings3D settings(1, 2);
-    const auto discretizationResult =
-        BoundaryDiscretizer3D::discretize(*fixture.geometry, *fixture.topology, settings);
-    const auto& result = *discretizationResult;
-
-    ASSERT_TRUE(result.surfaceIdToPointIndicesMap.contains("S1"));
-    ASSERT_TRUE(result.surfaceIdToPointIndicesMap.contains("S2"));
-    EXPECT_EQ(result.surfaceIdToPointIndicesMap.at("S1").size(), 1u);
-    EXPECT_EQ(result.surfaceIdToPointIndicesMap.at("S2").size(), 1u);
-
-    size_t s1InteriorIndex = result.surfaceIdToPointIndicesMap.at("S1")[0];
-    ASSERT_EQ(result.geometryIds[s1InteriorIndex].size(), 1u);
-    EXPECT_EQ(result.geometryIds[s1InteriorIndex][0], "S1");
-
-    size_t s2InteriorIndex = result.surfaceIdToPointIndicesMap.at("S2")[0];
-    ASSERT_EQ(result.geometryIds[s2InteriorIndex].size(), 1u);
-    EXPECT_EQ(result.geometryIds[s2InteriorIndex][0], "S2");
-}

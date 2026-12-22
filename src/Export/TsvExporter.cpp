@@ -269,7 +269,6 @@ void TsvExporter::writeDiscretization(const Meshing::DiscretizationResult3D& dis
                      NOT_APPLICABLE);
     }
     writeNodeChains(cells, "edge", discretization.edgeIdToPointIndicesMap);
-    writeNodeChains(cells, "surface_points", discretization.surfaceIdToPointIndicesMap);
 }
 
 void TsvExporter::writeSurfaceMesh(const Meshing::SurfaceMesh3D& surfaceMesh, const std::string& stem)

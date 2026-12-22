@@ -219,8 +219,7 @@ std::vector<NodeId> RCDTMesher::buildSurfaceMesh(MeshingContext3D& context,
 
 RCDTMesher::PreparedBoundary RCDTMesher::prepareBoundary() const
 {
-    spdlog::info("RCDTMesher::prepareBoundary: discretizing boundary ({} surface samples/direction)",
-                 discretizationSettings_.getNumberOfSamplesPerSurfaceDirection());
+    spdlog::info("RCDTMesher::prepareBoundary: discretizing boundary");
 
     // Kept, so the size floor reads the same h(x) the discretization did.
     auto sizingField = buildSizingField(*geometry_, *topology_, sizingFieldSettings_);

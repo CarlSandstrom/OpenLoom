@@ -83,7 +83,7 @@ struct ProtectingBalls
  * nothing.
  *
  * Rewrites discretization in place, replacing every protected curve's
- * interior points (corners and surface points are kept), and returns the
+ * interior points (corners are kept), and returns the
  * balls by index (ProtectingBalls): their weights, and which of them the
  * surface cap floored. Seam twins get their original edge's points in
  * reverse; degenerate edges are left as they are.
