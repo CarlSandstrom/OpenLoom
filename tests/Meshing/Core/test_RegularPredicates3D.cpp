@@ -191,3 +191,26 @@ TEST(RegularPredicates3DTest, DecreasingQueryWeight_KeepsInsidePointInside_ThenP
     EXPECT_FALSE(
         RegularPredicates3D::insidePointOrthosphere(p0, 0.0, p1, 0.0, p2, 0.0, p3, 0.0, queryPoint, -100.0));
 }
+
+// ============================================================================
+// insidePointOrthosphere — the fast filter must not trust a cancelled value
+// ============================================================================
+
+TEST(RegularPredicates3DTest, NearFlatTetrahedronWithQueryInItsPlane_TakesTheExactSign)
+{
+    // From ZFoldSurface's strip refined at a 0.00573 floor (OPE-279): the four
+    // vertices and the query lie almost in one plane, so every minor of the
+    // determinant cancels to nearly zero. The fast value then carries an
+    // error far above its cancelled terms, and a bound built from those terms
+    // accepted the wrong sign. The query lies inside the orthosphere, by an
+    // exact rational evaluation.
+    Point3D p0(0.33035714285714285, 0.0039693165534560003, -0.012589063749879999);
+    Point3D p1(0.32589285714285715, 0.0039693165534560003, -0.012589063749879999);
+    Point3D p2(0.3236607142857143, 0.0019846582767274641, -0.0062945318749401697);
+    Point3D p3(0.3325892857142857, 0.0019846582767274641, -0.0062945318749401688);
+    double ballWeight = 7.4451020408163253e-06;
+    Point3D queryPoint(0.328125, 0.0015024466216865002, -0.0047651518961722653);
+
+    EXPECT_TRUE(RegularPredicates3D::insidePointOrthosphere(p0, ballWeight, p1, ballWeight, p2, 0.0, p3, 0.0,
+                                                            queryPoint, 0.0));
+}

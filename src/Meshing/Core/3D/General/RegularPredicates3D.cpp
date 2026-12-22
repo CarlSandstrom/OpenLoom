@@ -109,6 +109,15 @@ double fastDeterminant3x3(const double matrix[3][3])
            matrix[0][2] * (matrix[1][0] * matrix[2][1] - matrix[1][1] * matrix[2][0]);
 }
 
+// The 3x3 determinant with every sign made positive; on a matrix of
+// magnitudes, the bound its rounding error scales with.
+double fastPermanent3x3(const double matrix[3][3])
+{
+    return matrix[0][0] * (matrix[1][1] * matrix[2][2] + matrix[1][2] * matrix[2][1]) +
+           matrix[0][1] * (matrix[1][0] * matrix[2][2] + matrix[1][2] * matrix[2][0]) +
+           matrix[0][2] * (matrix[1][0] * matrix[2][1] + matrix[1][1] * matrix[2][0]);
+}
+
 // minors[skipRow] is the 3x3 determinant of the first three columns of rows,
 // with row skipRow removed. Shared by the double and the Expansion path.
 template <typename Element, typename Determinant3x3>
@@ -132,25 +141,39 @@ void computeMinors(const Element (&rows)[4][4], Element (&minors)[4], Determinan
 
 FastResult fastM4(const std::array<Point3D, 4>& points, const std::array<double, 4>& weights, const Point3D& queryPoint)
 {
+    // The permanent is built from magnitudes taken before any cancellation:
+    // a minor or a height term that cancels to nearly zero still carries the
+    // rounding error of its uncancelled parts, so a near-flat tetrahedron
+    // with the query in its plane still falls through to the exact path
+    // (OPE-279).
     double rows[4][4];
+    double uncancelledMagnitudes[4][4];
     for (size_t i = 0; i < 4; ++i)
     {
         rows[i][0] = points[i].x() - queryPoint.x();
         rows[i][1] = points[i].y() - queryPoint.y();
         rows[i][2] = points[i].z() - queryPoint.z();
-        rows[i][3] = rows[i][0] * rows[i][0] + rows[i][1] * rows[i][1] + rows[i][2] * rows[i][2] - weights[i];
+        double squaredNorm = rows[i][0] * rows[i][0] + rows[i][1] * rows[i][1] + rows[i][2] * rows[i][2];
+        rows[i][3] = squaredNorm - weights[i];
+
+        uncancelledMagnitudes[i][0] = std::abs(rows[i][0]);
+        uncancelledMagnitudes[i][1] = std::abs(rows[i][1]);
+        uncancelledMagnitudes[i][2] = std::abs(rows[i][2]);
+        uncancelledMagnitudes[i][3] = squaredNorm + std::abs(weights[i]);
     }
 
     double minor[4];
     computeMinors(rows, minor, fastDeterminant3x3);
+    double minorPermanent[4];
+    computeMinors(uncancelledMagnitudes, minorPermanent, fastPermanent3x3);
 
     double determinant = 0.0;
     double permanent = 0.0;
     for (size_t i = 0; i < 4; ++i)
     {
         double term = rows[i][3] * minor[i];
-        permanent += std::abs(term);
         determinant += (i % 2 == 0) ? -term : term;
+        permanent += uncancelledMagnitudes[i][3] * minorPermanent[i];
     }
     return {determinant, permanent};
 }
