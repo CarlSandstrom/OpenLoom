@@ -227,12 +227,9 @@ TEST_F(RCDTMesherCylinderTest, IsAClosedTwoManifold)
 //
 // A sphere is topologically the minimal closed single-face solid: one face,
 // one real (meridian) edge plus its seam twin, and two degenerate polar
-// edges collapsed to a point at each pole. This is a harder seed case than
-// the cylinder: with edge-only discretization the only 3D-spanning boundary
-// data is a single meridian arc, which is not enough for the seed
-// triangulation to have any restricted faces at all, so this test
-// requires surface interior samples (DiscretizationSettings3D's third
-// argument) to seed the ambient Delaunay with genuine 3D coverage.
+// edges collapsed to a point at each pole. Its only 3D-spanning boundary data
+// is a single meridian arc, so every restricted facet of the sphere comes
+// from refinement.
 //
 // Also exercises degenerate-edge handling (BoundaryDiscretizer3D and
 // CurveSegmentManager both skip IEdge3D::isDegenerate() edges) — before that
@@ -259,10 +256,7 @@ protected:
 
         converter_ = std::make_unique<Readers::TopoDS_ShapeConverter>(shape_);
 
-        // Angle-based edge discretization (same resolution as the cylinder
-        // test) plus 5 surface interior samples/direction — needed because
-        // the sphere's boundary alone (one meridian arc + 2 poles) does not
-        // span the surface in 3D. See class comment above.
+        // Angle-based edge discretization, same resolution as the cylinder test.
         const Geometry3D::DiscretizationSettings3D discretizationSettings(
             std::nullopt, std::numbers::pi * 2.0 / 20.0 + 0.01);
 

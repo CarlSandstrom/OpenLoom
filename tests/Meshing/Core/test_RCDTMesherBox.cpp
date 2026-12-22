@@ -55,7 +55,7 @@ protected:
 
         converter_ = std::make_unique<Readers::TopoDS_ShapeConverter>(shape_);
 
-        const Geometry3D::DiscretizationSettings3D discretizationSettings(SEGMENTS_PER_EDGE, std::nullopt);
+        Geometry3D::DiscretizationSettings3D discretizationSettings(SEGMENTS_PER_EDGE, std::nullopt);
 
         RCDTMesher mesher(converter_->getGeometryCollection(),
                           converter_->getTopology(),
@@ -246,7 +246,7 @@ protected:
 
         converter_ = std::make_unique<Readers::TopoDS_ShapeConverter>(shape_);
 
-        const Geometry3D::DiscretizationSettings3D discretizationSettings(SEGMENTS_PER_EDGE, std::nullopt);
+        Geometry3D::DiscretizationSettings3D discretizationSettings(SEGMENTS_PER_EDGE, std::nullopt);
 
         RCDTMesher mesher(converter_->getGeometryCollection(),
                           converter_->getTopology(),
@@ -344,7 +344,7 @@ TEST_F(RCDTMesherBoxVolumeTest, BoundaryTriangleNodesAppearInSomeTetrahedron)
 
 TEST(RCDTMesherVolumeWithHoleInBoundaryTest, Throws)
 {
-    const Readers::TopoDS_ShapeConverter converter(BRepPrimAPI_MakeSphere(gp_Pnt(0.0, 0.0, 0.0), 4.0).Shape());
+    Readers::TopoDS_ShapeConverter converter(BRepPrimAPI_MakeSphere(gp_Pnt(0.0, 0.0, 0.0), 4.0).Shape());
 
     SurfaceMesh3DQualitySettings qualitySettings;
     qualitySettings.maxRefinementIterations = 0;
@@ -377,7 +377,7 @@ TEST(RCDTMesherVolumeWithHoleInBoundaryTest, Throws)
 
 TEST(RCDTMesherSurfaceWithHoleInBoundaryTest, ReportsMissingFaces)
 {
-    const Readers::TopoDS_ShapeConverter converter(BRepPrimAPI_MakeSphere(gp_Pnt(0.0, 0.0, 0.0), 4.0).Shape());
+    Readers::TopoDS_ShapeConverter converter(BRepPrimAPI_MakeSphere(gp_Pnt(0.0, 0.0, 0.0), 4.0).Shape());
 
     SurfaceMesh3DQualitySettings qualitySettings;
     qualitySettings.maxRefinementIterations = 0;

@@ -72,7 +72,7 @@ protected:
         shape_ = BRepAlgoAPI_Cut(box, cylinder).Shape();
         converter_ = std::make_unique<Readers::TopoDS_ShapeConverter>(shape_);
 
-        const Geometry3D::DiscretizationSettings3D discretizationSettings(SEGMENTS_PER_EDGE, std::nullopt);
+        Geometry3D::DiscretizationSettings3D discretizationSettings(SEGMENTS_PER_EDGE, std::nullopt);
 
         // The sizing field is load-bearing here, not incidental (OPE-185):
         // without it the bore's crease and seam discretize into 2.0-long

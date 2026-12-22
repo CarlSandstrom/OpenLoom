@@ -79,7 +79,7 @@ Point3D point = surface->getPoint(0.3, 0.7);  // Point at parametric (u,v)
 - Has coordinates (x, y, z)
 - Multiple nodes can exist on the same CAD edge or surface
 
-**Example:** A cube mesh might have 212 nodes (8 corners + edge samples + surface samples).
+**Example:** A cube mesh might have 212 nodes (8 corners + edge samples + points added by refinement).
 
 **In Code:**
 ```cpp

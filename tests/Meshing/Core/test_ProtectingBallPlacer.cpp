@@ -399,7 +399,7 @@ TEST(ProtectingBallPlacerTouchingCurvesTest, SettlesAtMinimumSize)
         BoundaryDiscretizer3D::discretize(converter.getGeometryCollection(), converter.getTopology(),
                                           Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0));
 
-    const double minimumSize = ProtectingBallPlacer::defaultMinimumSize(converter.getGeometryCollection().getBoundingBox());
+    auto minimumSize = ProtectingBallPlacer::defaultMinimumSize(converter.getGeometryCollection().getBoundingBox());
 
     auto balls = ProtectingBallPlacer::place(*discretization, converter.getTopology(),
                                              converter.getGeometryCollection(), minimumSize, NO_CHORD_BOUND);

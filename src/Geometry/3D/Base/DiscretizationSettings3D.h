@@ -1,5 +1,6 @@
 #pragma once
 
+#include <concepts>
 #include <cstddef>
 #include <numbers>
 #include <optional>
@@ -28,7 +29,8 @@ public:
     DiscretizationSettings3D() = default;
 
     /**
-     * @brief Full explicit constructor.
+     * @brief Edge spacing by fixed segment count, by maximum angle, or both
+     *        (the angle takes priority).
      * @param numberOfSegmentsPerEdge   Fixed segment count (nullopt = not used).
      * @param maxAngleBetweenSegments  Max tangent-angle change per segment (nullopt = not used).
      */
@@ -38,6 +40,11 @@ public:
         maxAngleBetweenSegments_(maxAngleBetweenSegments)
     {
     }
+
+    /// An integer angle is refused: (8, 2) used to mean 8 segments and 2 surface
+    /// samples, and would otherwise compile as 8 segments and a 2-radian angle.
+    template <std::integral Angle>
+    DiscretizationSettings3D(std::optional<size_t> numberOfSegmentsPerEdge, Angle maxAngleBetweenSegments) = delete;
 
     std::optional<size_t> getNumberOfSegmentsPerEdge() const { return numberOfSegmentsPerEdge_; }
     std::optional<double> getMaxAngleBetweenSegments() const { return maxAngleBetweenSegments_; }

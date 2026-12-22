@@ -363,8 +363,9 @@ Eigen::AlignedBox3d computeBoundingBox(const TopoDS_Shape& shape)
 {
     // The optimal box follows the geometry itself; the plain one is widened by
     // the shape's tolerance and, on a B-spline, encloses its control points.
+    constexpr bool USE_TRIANGULATION = false;
     Bnd_Box box;
-    BRepBndLib::AddOptimal(shape, box, false);
+    BRepBndLib::AddOptimal(shape, box, USE_TRIANGULATION);
     auto minimum = box.CornerMin();
     auto maximum = box.CornerMax();
     return {Meshing::Point3D(minimum.X(), minimum.Y(), minimum.Z()),

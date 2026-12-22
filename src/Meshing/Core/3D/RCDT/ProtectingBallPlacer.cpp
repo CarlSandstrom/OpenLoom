@@ -1,4 +1,5 @@
 #include "Meshing/Core/3D/RCDT/ProtectingBallPlacer.h"
+#include "Common/Exceptions/MeshException.h"
 
 #include "Geometry/3D/Base/GeometryCollection3D.h"
 #include "Geometry/3D/Base/IEdge3D.h"
@@ -727,6 +728,12 @@ ProtectingBalls rebuild(DiscretizationResult3D& discretization,
 
 double ProtectingBallPlacer::defaultMinimumSize(const Eigen::AlignedBox3d& boundingBox)
 {
+    if (boundingBox.isEmpty())
+    {
+        OPENLOOM_THROW_CODE(OpenLoom::MeshException,
+                            OpenLoom::MeshException::ErrorCode::INVALID_OPERATION,
+                            "ProtectingBallPlacer::defaultMinimumSize: the model's bounding box is empty");
+    }
     return DEFAULT_MINIMUM_SIZE_FRACTION * boundingBox.diagonal().norm();
 }
 
