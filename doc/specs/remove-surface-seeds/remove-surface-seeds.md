@@ -1,5 +1,7 @@
 # Remove the per-face surface seed points (OPE-281)
 
+**Status: done.** Merged in PR #90 on 2026-12-22. Section 10 records where the implementation departed from this plan.
+
 Stop seeding each CAD face with interior points from a UV grid, and delete the setting and data that carry them. On clip-4 the one seed per face landed exactly where two protecting balls touch, leaving the two one-triangle holes that make `meshVolume()` refuse the part.
 
 ## 1. Context
@@ -37,9 +39,9 @@ Stop seeding each CAD face with interior points from a UV grid, and delete the s
 
 1. **Delete, don't disable.** Remove `addSurfaceSamples`, the map, its two readers and the setting. A setting nobody should use is not left behind.
 2. **Two steps, so the behaviour change is isolated.** Step A removes the seeds, the map and its readers, and re-blesses the goldens. Step B removes the now-unread setting from `DiscretizationSettings3D` and every call site. Step B is a refactor: goldens must not move.
-3. **One constructor in step B:** `DiscretizationSettings3D(std::optional<size_t> numberOfSegmentsPerEdge, std::optional<double> maxAngleBetweenSegments)`, plus the default constructor. The fixed-count `(size_t, size_t)` constructor goes, and its sites become `(n, std::nullopt)`. Leaving a `(size_t)` form beside the two-parameter one is a trap: an unedited `(1, 2)` would still compile, silently meaning 1 segment and a 2-radian angle. With one constructor, every remaining call names both arguments.
+3. **One constructor in step B:** `DiscretizationSettings3D(std::optional<size_t> numberOfSegmentsPerEdge, std::optional<double> maxAngleBetweenSegments)`, plus the default constructor. The fixed-count `(size_t, size_t)` constructor goes, and its sites become `(n, std::nullopt)`. Leaving a `(size_t)` form beside the two-parameter one is a trap: an unedited `(1, 2)` would still compile, silently meaning 1 segment and a 2-radian angle. With one constructor, every remaining call names both arguments. *As built:* that was not enough, because `std::optional<double>` accepts an `int`, so `(3, 2)` still compiled as a 2-radian angle; three call sites using named constants did. A deleted constructor template for an integral angle now makes it a compile error.
 4. **Invariant:** every point in the discretization lies on a corner or a curve, so `geometryIds[i]` never names only a surface.
-5. **A surface left unmeshed is still caught.** Every face reaching the mesher is bounded by curves, so an unmeshed face shows up as missing faces along all of them in `RestrictedFaceAudit`, and `meshVolume()` refuses. No new guard is added.
+5. **A surface left unmeshed is still caught.** Every face reaching the mesher is bounded by curves, so an unmeshed face shows up as missing faces along all of them in `RestrictedFaceAudit`, and `meshVolume()` refuses. No new guard is added. *Disproved:* a torus discretized one segment per edge collapses both curves onto its single corner, so no curve edge reaches the mesh, and `meshSurface()` returned 0 triangles with 0 defects. The input is now refused (section 10), and the gap in the audit is OPE-284.
 
 ## 6. Acceptance criteria
 
@@ -60,7 +62,7 @@ Stop seeding each CAD face with interior points from a UV grid, and delete the s
 3. The timings come from one serial Release run per model, so the size of the run-to-run noise is unknown.
 4. ThinFin's 4 samples served only as seeds, and its changed mesh is accepted.
 5. The `*Edges` goldens lose their `surface_points` rows; this format change is part of step A's re-bless.
-6. `SurfaceInterior_NonzeroSamples_SurfaceMapIsPopulated` is deleted, not rewritten. No test asserts the absence of seeds, because one would only restate the deletion.
+6. `SurfaceInterior_NonzeroSamples_SurfaceMapIsPopulated` is deleted, not rewritten. No test asserts the absence of seeds, because one would only restate the deletion. *As built:* the two hole-in-boundary tests in `test_RCDTMesherBox.cpp` depended on the seeds for their holes, and without them the unrefined box minus cylinder closed. They now mesh a sphere, whose seam points are coplanar, so its unrefined boundary cannot close.
 7. No regression test covers the clip-4 hole: no small example reproduces it and clip-4.stp is not committed. Criteria 5 and 6 are a local check.
 8. Work happens on branch `ope-281`.
 9. `LocalFeatureSize3D`'s `FeatureSample` surface samples are its own sampling and are unaffected.
@@ -82,3 +84,15 @@ None left. Decided:
 4. Step B, the refactor: remove the sample parameter and getter from `DiscretizationSettings3D`, delete the fixed-count constructor and update every call site. Check: criteria 1, 2, 4 and 8 (goldens unchanged). Offer a commit.
 5. Step C, docs: update `doc/RCDT_Current.md` R1.1, `doc/RCDT_Techniques.md:92`, `doc/Example_Authoring_3D_Surface.md`, `doc/Terminology.md` and the `BoundaryDiscretizer3D` row of the CLAUDE.md Key Modules table (it says "samples corners, edges and surfaces"). Check: criteria 3 and 9. Offer a commit.
 6. Review: `/review-code` and `/code-review`, then the full criteria list, then a PR that carries the torus finding from step 2.
+
+## 10. As built
+
+The implementation added two behaviour steps between A and B, and a review step after C:
+
+1. **Step A2, default sizes from the model's bounding box.** `ProtectingBallPlacer::defaultMinimumSize` took 1e-3 of the box around the discretization points. Without seeds that box can be far smaller than the model, and on the one-segment torus it was a single point, so the feature width was 0 and `NarrowSurfaceFinder` threw. `GeometryCollection3D` now carries the model's box, computed by `TopoDS_ShapeConverter` with `BRepBndLib::AddOptimal`. No golden moved.
+2. **Step A3, refuse a closed edge given one segment.** `BoundaryDiscretizer3D` throws for a closed, non-degenerate edge with no interior point. A first attempt, capping `MinimumEdgeLengthEstimator`'s nearest-neighbour distance at the model diagonal, still left the torus empty and was reverted.
+3. **Review fixes:** the deleted integral-angle overload (design 3), a throw on an empty bounding box, and comments that still credited the seeds.
+
+Measured results, all in the PR: clip-4 went from 6 to 0 missing faces and its volume meshes. No other example gained a defect. The worst sliver angle after exudation improved on BoxWithHole (2.2° → 5.4°) and ThinCapBoxVolume (6.8° → 11.6°). The torus slowdown comes from the median in `MinimumEdgeLengthEstimator::fromPointSpacing` flipping between the two seam circles' spacings.
+
+Follow-ups: OPE-282 (that median), OPE-283 (clip-4's volume mesh keeps a 0° sliver), OPE-284 (an empty surface mesh reports no defects).
