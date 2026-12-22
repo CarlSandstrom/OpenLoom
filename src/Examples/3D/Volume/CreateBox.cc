@@ -32,7 +32,7 @@ int main()
     TopoDS_Shape box = BRepPrimAPI_MakeBox(BOX_SIDE_LENGTH, BOX_SIDE_LENGTH, BOX_SIDE_LENGTH).Shape();
     Readers::TopoDS_ShapeConverter converter(box);
 
-    Geometry3D::DiscretizationSettings3D discretizationSettings(3, 2);
+    Geometry3D::DiscretizationSettings3D discretizationSettings(3, std::nullopt);
 
     Meshing::VolumeMesher3D mesher(converter.getGeometryCollection(),
                                    converter.getTopology(),

@@ -43,14 +43,3 @@ edge	24	2,10	edge_7	-
 edge	25	10,2	edge_7_seam	-
 edge	26	10,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,10	edge_8	-
 edge	27	3,1	edge_9	-
-surface_points	0	-	face_0	-
-surface_points	1	84	face_1	-
-surface_points	2	82	face_10	-
-surface_points	3	81	face_2	-
-surface_points	4	83	face_3	-
-surface_points	5	80	face_4	-
-surface_points	6	79	face_5	-
-surface_points	7	78	face_6	-
-surface_points	8	76	face_7	-
-surface_points	9	77	face_8	-
-surface_points	10	-	face_9	-

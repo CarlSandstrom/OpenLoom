@@ -38,10 +38,8 @@ int main()
     Readers::TopoDS_ShapeConverter converter(shape);
 
     // Angle-based discretization. The flat faces produce no tangent change
-    // along edges, so edge sampling is minimal (just endpoints). Four interior
-    // seed points per UV direction ensure the refiner has starting material on
-    // each flat face.
-    Geometry3D::DiscretizationSettings3D discretizationSettings(std::nullopt, std::numbers::pi / 8.0, 4);
+    // along edges, so edge sampling is minimal (just endpoints).
+    Geometry3D::DiscretizationSettings3D discretizationSettings(std::nullopt, std::numbers::pi / 8.0);
 
     auto discretizationResult = Meshing::BoundaryDiscretizer3D::discretize(converter.getGeometryCollection(),
                                                                            converter.getTopology(),

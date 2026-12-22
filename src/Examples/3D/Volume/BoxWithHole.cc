@@ -47,7 +47,7 @@ int main()
 
     Readers::TopoDS_ShapeConverter converter(boxWithHole);
 
-    Geometry3D::DiscretizationSettings3D discretizationSettings(3, 2);
+    Geometry3D::DiscretizationSettings3D discretizationSettings(3, std::nullopt);
 
     // The sizing field is what keeps this model meshable (OPE-185). Without
     // it the bore's crease and seam are discretized into 2.0-long segments

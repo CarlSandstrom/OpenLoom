@@ -83,7 +83,7 @@ struct ProtectingBalls
  * nothing.
  *
  * Rewrites discretization in place, replacing every protected curve's
- * interior points (corners and surface points are kept), and returns the
+ * interior points (corners are kept), and returns the
  * balls by index (ProtectingBalls): their weights, and which of them the
  * surface cap floored. Seam twins get their original edge's points in
  * reverse; degenerate edges are left as they are.
@@ -96,9 +96,9 @@ public:
     /// times the minimum size cannot be separated.
     static constexpr double DISTANCE_DIVISOR = 2.1;
 
-    /// The minimum size when the caller names none: 1e-3 of the bounding-box
-    /// diagonal of the boundary discretization's points.
-    static double defaultMinimumSize(const std::vector<Point3D>& points);
+    /// The minimum size when the caller names none: 1e-3 of the model's
+    /// bounding-box diagonal (GeometryCollection3D::getBoundingBox()).
+    static double defaultMinimumSize(const Eigen::AlignedBox3d& boundingBox);
 
     static ProtectingBalls place(DiscretizationResult3D& discretization,
                                  const Topology3D::Topology3D& topology,

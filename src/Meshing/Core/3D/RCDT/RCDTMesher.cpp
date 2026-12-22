@@ -60,7 +60,7 @@ struct MinimumSizes
 };
 
 MinimumSizes resolveMinimumSizes(const SurfaceMesh3DQualitySettings& qualitySettings,
-                                 const std::vector<Point3D>& points);
+                                 const Eigen::AlignedBox3d& boundingBox);
 std::optional<SizingField3D> buildSizingField(const Geometry3D::GeometryCollection3D& geometry,
                                               const Topology3D::Topology3D& topology,
                                               const std::optional<SizingFieldSettings3D>& sizingFieldSettings);
@@ -219,8 +219,7 @@ std::vector<NodeId> RCDTMesher::buildSurfaceMesh(MeshingContext3D& context,
 
 RCDTMesher::PreparedBoundary RCDTMesher::prepareBoundary() const
 {
-    spdlog::info("RCDTMesher::prepareBoundary: discretizing boundary ({} surface samples/direction)",
-                 discretizationSettings_.getNumberOfSamplesPerSurfaceDirection());
+    spdlog::info("RCDTMesher::prepareBoundary: discretizing boundary");
 
     // Kept, so the size floor reads the same h(x) the discretization did.
     auto sizingField = buildSizingField(*geometry_, *topology_, sizingFieldSettings_);
@@ -233,7 +232,7 @@ RCDTMesher::PreparedBoundary RCDTMesher::prepareBoundary() const
     double minimumEdgeLength = resolveMinimumEdgeLength(qualitySettings_, sizingField, discretization->points);
     spdlog::info("RCDTMesher::prepareBoundary: minimum edge length = {}", minimumEdgeLength);
 
-    auto minimumSizes = resolveMinimumSizes(qualitySettings_, discretization->points);
+    auto minimumSizes = resolveMinimumSizes(qualitySettings_, geometry_->getBoundingBox());
     PreparedBoundary boundary{nullptr,
                               topology_,
                               std::move(discretization),
@@ -281,14 +280,14 @@ double resolveMinimumEdgeLength(const SurfaceMesh3DQualitySettings& qualitySetti
 // floors cannot be resolved. Without a feature width, the width is derived
 // from the default floor rather than the floor from a width.
 MinimumSizes resolveMinimumSizes(const SurfaceMesh3DQualitySettings& qualitySettings,
-                                 const std::vector<Point3D>& points)
+                                 const Eigen::AlignedBox3d& boundingBox)
 {
     if (qualitySettings.minimumFeatureWidth)
     {
         auto width = *qualitySettings.minimumFeatureWidth;
         return {width, width / ProtectingBallPlacer::DISTANCE_DIVISOR};
     }
-    auto minimumBallSize = ProtectingBallPlacer::defaultMinimumSize(points);
+    auto minimumBallSize = ProtectingBallPlacer::defaultMinimumSize(boundingBox);
     return {ProtectingBallPlacer::DISTANCE_DIVISOR * minimumBallSize, minimumBallSize};
 }
 

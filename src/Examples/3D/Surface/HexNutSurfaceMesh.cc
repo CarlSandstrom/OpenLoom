@@ -41,7 +41,7 @@ int main()
     TopoDS_Shape shape = ExampleShapes3D::buildHexNut();
     Readers::TopoDS_ShapeConverter converter(shape);
 
-    Geometry3D::DiscretizationSettings3D discretizationSettings(std::nullopt, std::numbers::pi / 8.0, 2);
+    Geometry3D::DiscretizationSettings3D discretizationSettings(std::nullopt, std::numbers::pi / 8.0);
 
     // Export the discretized boundary edges for inspection.
     auto discretizationResult =

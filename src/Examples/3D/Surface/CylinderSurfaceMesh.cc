@@ -49,7 +49,7 @@ int main()
 
     // Angle-based discretization: insert edge points wherever the tangent
     // direction changes by more than π/8 (22.5°).
-    Geometry3D::DiscretizationSettings3D discretizationSettings(std::nullopt, std::numbers::pi / 8.0, 2);
+    Geometry3D::DiscretizationSettings3D discretizationSettings(std::nullopt, std::numbers::pi / 8.0);
 
     // Export the discretized boundary edges on their own, before meshing.
     auto discretizationResult = Meshing::BoundaryDiscretizer3D::discretize(converter.getGeometryCollection(),

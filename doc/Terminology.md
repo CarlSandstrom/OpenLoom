@@ -79,7 +79,7 @@ Point3D point = surface->getPoint(0.3, 0.7);  // Point at parametric (u,v)
 - Has coordinates (x, y, z)
 - Multiple nodes can exist on the same CAD edge or surface
 
-**Example:** A cube mesh might have 212 nodes (8 corners + edge samples + surface samples).
+**Example:** A cube mesh might have 212 nodes (8 corners + edge samples + points added by refinement).
 
 **In Code:**
 ```cpp
@@ -619,20 +619,6 @@ for (u = uMin; u <= uMax; u += du) {
 **In Code:**
 ```cpp
 mesher.setSamplesPerEdge(20);  // Finer edge discretization
-```
-
----
-
-### Samples Per Surface
-**Definition:** Number of points to sample in each parametric direction (u and v) on a CAD surface.
-
-**Example:**
-- `samplesPerSurface = 5` → 5×5 = 25 points → ~24 subfacets (triangles)
-- `samplesPerSurface = 10` → 10×10 = 100 points → ~98 subfacets
-
-**In Code:**
-```cpp
-mesher.setSamplesPerSurface(10);  // Finer surface discretization
 ```
 
 ---

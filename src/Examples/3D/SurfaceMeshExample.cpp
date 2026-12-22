@@ -17,7 +17,7 @@ void SurfaceMeshExample::meshAndExport(const Geometry3D::GeometryCollection3D& g
                                        const Meshing::SurfaceMesh3DQualitySettings& qualitySettings,
                                        const std::string& name)
 {
-    Geometry3D::DiscretizationSettings3D settings(std::nullopt, std::numbers::pi / 8.0, 2);
+    Geometry3D::DiscretizationSettings3D settings(std::nullopt, std::numbers::pi / 8.0);
     Meshing::SurfaceMesher3D mesher(geometry, topology, settings, qualitySettings);
     mesher.mesh();
     auto& surfaceMesh = *mesher.getMesh();

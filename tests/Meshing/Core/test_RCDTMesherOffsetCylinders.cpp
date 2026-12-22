@@ -39,7 +39,7 @@ struct MeshedSurface
 
 MeshedSurface meshSurface(const Readers::TopoDS_ShapeConverter& converter, const Topology3D::Topology3D& topology)
 {
-    Geometry3D::DiscretizationSettings3D discretizationSettings(std::nullopt, std::numbers::pi / 8.0, 2);
+    Geometry3D::DiscretizationSettings3D discretizationSettings(std::nullopt, std::numbers::pi / 8.0);
     RCDTMesher mesher(converter.getGeometryCollection(), topology, discretizationSettings, SurfaceMesh3DQualitySettings{});
     mesher.meshSurface();
     return {*mesher.getSurfaceMesh(), *mesher.getBoundaryDefects()};

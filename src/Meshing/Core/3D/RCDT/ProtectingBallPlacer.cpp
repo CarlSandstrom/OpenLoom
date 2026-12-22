@@ -1,4 +1,5 @@
 #include "Meshing/Core/3D/RCDT/ProtectingBallPlacer.h"
+#include "Common/Exceptions/MeshException.h"
 
 #include "Geometry/3D/Base/GeometryCollection3D.h"
 #include "Geometry/3D/Base/IEdge3D.h"
@@ -638,8 +639,8 @@ std::size_t countBallsAtMinimumSize(const std::vector<Curve>& curves, const std:
     return count;
 }
 
-/// The discretization restricted to what protection leaves alone: corners,
-/// surface points, and the edges that are neither protected nor seam twins.
+/// The discretization restricted to what protection leaves alone: corners and
+/// the edges that are neither protected nor seam twins.
 DiscretizationResult3D keepUnprotected(const DiscretizationResult3D& discretization,
                                        const std::set<std::string>& protectedEdges,
                                        const Topology3D::SeamCollection& seams)
@@ -647,8 +648,6 @@ DiscretizationResult3D keepUnprotected(const DiscretizationResult3D& discretizat
     std::set<std::size_t> kept;
     for (auto& [cornerId, index] : discretization.cornerIdToPointIndexMap)
         kept.insert(index);
-    for (auto& [surfaceId, indices] : discretization.surfaceIdToPointIndicesMap)
-        kept.insert(indices.begin(), indices.end());
     for (auto& [edgeId, chain] : discretization.edgeIdToPointIndicesMap)
         if (!protectedEdges.count(edgeId) && !seams.isSeamTwin(edgeId))
             kept.insert(chain.begin(), chain.end());
@@ -664,9 +663,6 @@ DiscretizationResult3D keepUnprotected(const DiscretizationResult3D& discretizat
     }
     for (auto& [cornerId, index] : discretization.cornerIdToPointIndexMap)
         result.cornerIdToPointIndexMap[cornerId] = newIndexOf.at(index);
-    for (auto& [surfaceId, indices] : discretization.surfaceIdToPointIndicesMap)
-        for (auto index : indices)
-            result.surfaceIdToPointIndicesMap[surfaceId].push_back(newIndexOf.at(index));
     for (auto& [edgeId, chain] : discretization.edgeIdToPointIndicesMap)
         if (!protectedEdges.count(edgeId) && !seams.isSeamTwin(edgeId))
             for (auto index : chain)
@@ -685,9 +681,9 @@ void reverseSeamTwins(DiscretizationResult3D& result, const Topology3D::SeamColl
     }
 }
 
-/// Rebuilds discretization: kept points (corners, surface points, degenerate
-/// edges) first, then every protected curve's new interior points. Returns
-/// the balls by new index.
+/// Rebuilds discretization: kept points (corners, degenerate edges) first,
+/// then every protected curve's new interior points. Returns the balls by new
+/// index.
 ProtectingBalls rebuild(DiscretizationResult3D& discretization,
                         const std::vector<Curve>& curves,
                         const std::vector<CurveEnds>& ends,
@@ -730,17 +726,15 @@ ProtectingBalls rebuild(DiscretizationResult3D& discretization,
 
 } // namespace
 
-double ProtectingBallPlacer::defaultMinimumSize(const std::vector<Point3D>& points)
+double ProtectingBallPlacer::defaultMinimumSize(const Eigen::AlignedBox3d& boundingBox)
 {
-    if (points.empty()) return 0.0;
-    Point3D minimum = points.front();
-    Point3D maximum = points.front();
-    for (auto& point : points)
+    if (boundingBox.isEmpty())
     {
-        minimum = minimum.cwiseMin(point);
-        maximum = maximum.cwiseMax(point);
+        OPENLOOM_THROW_CODE(OpenLoom::MeshException,
+                            OpenLoom::MeshException::ErrorCode::INVALID_OPERATION,
+                            "ProtectingBallPlacer::defaultMinimumSize: the model's bounding box is empty");
     }
-    return DEFAULT_MINIMUM_SIZE_FRACTION * (maximum - minimum).norm();
+    return DEFAULT_MINIMUM_SIZE_FRACTION * boundingBox.diagonal().norm();
 }
 
 ProtectingBalls ProtectingBallPlacer::place(DiscretizationResult3D& discretization,

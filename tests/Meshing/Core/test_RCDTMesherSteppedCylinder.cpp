@@ -39,7 +39,7 @@ TEST(RCDTMesherSteppedCylinderTest, StepRingNarrowerThanTessellationCellHasNoBou
         BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0.0, 0.0, LENGTH), axisZ), RADIUS_1, LENGTH).Shape();
     Readers::TopoDS_ShapeConverter converter(BRepAlgoAPI_Fuse(cylinder0, cylinder1).Shape());
 
-    Geometry3D::DiscretizationSettings3D discretizationSettings(std::nullopt, std::numbers::pi / 8.0, 2);
+    Geometry3D::DiscretizationSettings3D discretizationSettings(std::nullopt, std::numbers::pi / 8.0);
     RCDTMesher mesher(converter.getGeometryCollection(), converter.getTopology(), discretizationSettings,
                       SurfaceMesh3DQualitySettings{});
     mesher.meshSurface();

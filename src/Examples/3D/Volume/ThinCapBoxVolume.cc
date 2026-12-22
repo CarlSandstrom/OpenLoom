@@ -36,7 +36,7 @@ int main()
 
     Readers::TopoDS_ShapeConverter converter(shape);
 
-    Geometry3D::DiscretizationSettings3D settings(std::nullopt, std::numbers::pi / 8.0, 2);
+    Geometry3D::DiscretizationSettings3D settings(std::nullopt, std::numbers::pi / 8.0);
 
     Meshing::VolumeMesher3D mesher(converter.getGeometryCollection(),
                                    converter.getTopology(),

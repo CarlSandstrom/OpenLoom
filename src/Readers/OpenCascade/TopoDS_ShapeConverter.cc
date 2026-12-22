@@ -7,13 +7,20 @@
 #include "../../Geometry/3D/OpenCascade/OpenCascadeEdge.h"
 #include "../../Geometry/3D/OpenCascade/OpenCascadeSurface.h"
 #include "../../Geometry/3D/OpenCascade/OpenCascadeVolume.h"
+#include <BRepBndLib.hxx>
 #include <BRepTools_WireExplorer.hxx>
+#include <Bnd_Box.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 #include <optional>
 #include <set>
 using namespace Readers;
+
+namespace
+{
+Eigen::AlignedBox3d computeBoundingBox(const TopoDS_Shape& shape);
+} // namespace
 
 TopoDS_ShapeConverter::TopoDS_ShapeConverter(const TopoDS_Shape& shape) :
     shape_(shape),
@@ -87,6 +94,7 @@ void TopoDS_ShapeConverter::buildGeometryCollection()
     geometryCollection_ = std::make_unique<Geometry3D::GeometryCollection3D>(std::move(surfaces),
                                                                              std::move(edges),
                                                                              std::move(corners),
+                                                                             computeBoundingBox(shape_),
                                                                              std::move(volumes));
 }
 
@@ -347,3 +355,21 @@ void TopoDS_ShapeConverter::createVolumes()
                                                                         adjacentVolumeIds.end())));
     }
 }
+
+namespace
+{
+
+Eigen::AlignedBox3d computeBoundingBox(const TopoDS_Shape& shape)
+{
+    // The optimal box follows the geometry itself; the plain one is widened by
+    // the shape's tolerance and, on a B-spline, encloses its control points.
+    constexpr bool USE_TRIANGULATION = false;
+    Bnd_Box box;
+    BRepBndLib::AddOptimal(shape, box, USE_TRIANGULATION);
+    auto minimum = box.CornerMin();
+    auto maximum = box.CornerMax();
+    return {Meshing::Point3D(minimum.X(), minimum.Y(), minimum.Z()),
+            Meshing::Point3D(maximum.X(), maximum.Y(), maximum.Z())};
+}
+
+} // namespace

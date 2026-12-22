@@ -144,14 +144,13 @@ The members must be connected through shared edges. The STEP examples take the s
 // Angle-based (adaptive, recommended): inserts points where tangent changes > angle
 Geometry3D::DiscretizationSettings3D settings(
     std::nullopt,             // numberOfSegmentsPerEdge = auto
-    std::numbers::pi / 8.0,  // maxAngle = 22.5° (use pi/4 = 45° for coarser, pi/16 for finer)
-    2);                       // surface samples per UV direction (interior points per face)
+    std::numbers::pi / 8.0);  // maxAngle = 22.5° (use pi/4 = 45° for coarser, pi/16 for finer)
 
 // Fixed-count (uniform): divides every edge into N equal segments
-Geometry3D::DiscretizationSettings3D settings(8, 2);
+Geometry3D::DiscretizationSettings3D settings(8, std::nullopt);
 ```
 
-**Guideline**: `π/8` (22.5°) is the standard used in all existing examples. Increase `numberOfSamplesPerSurfaceDirection` (e.g. 4) for surfaces with little curvature that still need interior seed points.
+**Guideline**: `π/8` (22.5°) is the standard used in all existing examples. Only corners and curves are sampled; surface interiors come from refinement. A closed curve needs at least two segments in fixed-count mode.
 
 ---
 

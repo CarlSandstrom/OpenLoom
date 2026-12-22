@@ -62,7 +62,7 @@ public:
      *
      * @param geometry  The geometry collection containing corners, edges, and surfaces
      * @param topology  The topology defining connectivity between geometric entities
-     * @param settings  Discretization settings (segments per edge, surface samples)
+     * @param settings  Discretization settings (segments per edge or maximum angle)
      * @param sizingField  When set, bounds edge segment length by h(x)
      *        as well as by tangent angle (see the class comment). Empty leaves
      *        segment length unbounded, which is the historical behaviour.

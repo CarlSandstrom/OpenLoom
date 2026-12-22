@@ -44,7 +44,7 @@ int main(int argc, char* argv[])
 
     Meshing::SurfaceMesh3DQualitySettings qualitySettings;
     qualitySettings.minimumFeatureWidth = options->minimumFeatureWidth;
-    Geometry3D::DiscretizationSettings3D discretizationSettings(std::nullopt, std::numbers::pi / 8.0, 2);
+    Geometry3D::DiscretizationSettings3D discretizationSettings(std::nullopt, std::numbers::pi / 8.0);
 
     Meshing::SurfaceMesher3D mesher(converter.getGeometryCollection(),
                                     topology,

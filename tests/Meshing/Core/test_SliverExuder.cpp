@@ -38,7 +38,7 @@ VolumeMesh3D meshThinCapBox(double sliverDihedralAngleDegrees)
     quality.smoothingIterations = 0;
 
     VolumeMesher3D mesher(converter.getGeometryCollection(), converter.getTopology(),
-                          Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0, 2), quality);
+                          Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0), quality);
     mesher.mesh();
     return *mesher.getMesh();
 }

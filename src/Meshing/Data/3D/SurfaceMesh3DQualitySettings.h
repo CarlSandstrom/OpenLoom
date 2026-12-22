@@ -39,7 +39,7 @@ struct SurfaceMesh3DQualitySettings
     /// The protecting balls are never placed smaller than this width divided
     /// by ProtectingBallPlacer::DISTANCE_DIVISOR, and a surface narrower than
     /// it is reported (BoundaryDefectReport3D::narrowSurfaces). If unset, the
-    /// ball floor is 1e-3 of the boundary's bounding-box diagonal and the
+    /// ball floor is 1e-3 of the model's bounding-box diagonal and the
     /// width is DISTANCE_DIVISOR times that; if set, it must be finite and
     /// strictly positive.
     std::optional<double> minimumFeatureWidth;
