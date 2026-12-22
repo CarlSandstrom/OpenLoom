@@ -88,9 +88,7 @@ restriction test needs is always defined. It is removed at the end, by
 ### Boundary discretization
 `Core/3D/General/BoundaryDiscretizer3D`
 
-Samples corners and curves, plus a sparse (n−1)² grid of interior points per
-face (`numberOfSamplesPerSurfaceDirection`, default 2: one point); refinement
-populates the rest of each surface. The
+Samples corners and curves only; refinement populates every surface. The
 default criterion is a tangent-angle bound, which is scale-free: it bounds how
 far a segment may *turn*, never how long it may be. On the saddle's parabolic
 top arc that permits chords of 3.79 next to chords of 0.20 on one curve. This

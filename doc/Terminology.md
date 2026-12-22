@@ -623,20 +623,6 @@ mesher.setSamplesPerEdge(20);  // Finer edge discretization
 
 ---
 
-### Samples Per Surface
-**Definition:** Number of points to sample in each parametric direction (u and v) on a CAD surface.
-
-**Example:**
-- `samplesPerSurface = 5` → 5×5 = 25 points → ~24 subfacets (triangles)
-- `samplesPerSurface = 10` → 10×10 = 100 points → ~98 subfacets
-
-**In Code:**
-```cpp
-mesher.setSamplesPerSurface(10);  // Finer surface discretization
-```
-
----
-
 ## Quality Terms
 
 ### Aspect Ratio
