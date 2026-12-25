@@ -3,13 +3,12 @@
 #include "Common/Types.h"
 #include "Geometry/3D/Base/GeometryCollection3D.h"
 #include "Geometry/3D/Base/ISurface3D.h"
+#include "Meshing/Core/3D/General/SurfaceNodeClassification.h"
 #include "Meshing/Core/3D/General/SurfaceProjector.h"
 #include "Meshing/Core/3D/General/TetrahedronInversionGuard.h"
 #include "Meshing/Data/3D/SurfaceMesh3D.h"
-#include "Topology/CompositeSurfaceCollection.h"
 
 #include <array>
-#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -37,40 +36,6 @@ std::unordered_map<NodeId, std::unordered_set<NodeId>> buildAdjacency(const Surf
     return adjacency;
 }
 
-/// Nodes on a CAD curve, and nodes under two faces of one composite surface.
-std::unordered_set<NodeId> collectFixedNodeIds(const SurfaceMesh3D& mesh,
-                                               const Topology3D::CompositeSurfaceCollection& composites)
-{
-    std::unordered_set<NodeId> fixed;
-    for (const auto& [edgeId, nodeIds] : mesh.edgeNodeIds)
-        for (auto nodeId : nodeIds)
-            fixed.insert(nodeId);
-    if (composites.empty()) return fixed;
-
-    std::unordered_map<NodeId, std::unordered_map<std::string, std::string>> firstFaceByComposite;
-    for (const auto& [faceId, triangleIndices] : mesh.faceTriangleIds)
-    {
-        auto& compositeId = composites.getCompositeId(faceId);
-        for (auto triangleIndex : triangleIndices)
-            for (auto nodeId : mesh.triangles[triangleIndex])
-            {
-                auto [entry, inserted] = firstFaceByComposite[nodeId].emplace(compositeId, faceId);
-                if (!inserted && entry->second != faceId) fixed.insert(nodeId);
-            }
-    }
-    return fixed;
-}
-
-std::unordered_map<NodeId, std::string> buildNodeToFaceMap(const SurfaceMesh3D& mesh)
-{
-    std::unordered_map<NodeId, std::string> nodeToFace;
-    for (const auto& [faceId, triangleIndices] : mesh.faceTriangleIds)
-        for (auto triangleIndex : triangleIndices)
-            for (auto nodeId : mesh.triangles[triangleIndex])
-                nodeToFace.emplace(nodeId, faceId);
-    return nodeToFace;
-}
-
 /// What a sweep needs to know about the mesh that moving nodes does not
 /// change: who neighbors whom, which nodes are pinned in place, and
 /// which CAD surface each node is re-projected onto. Built once, read by
@@ -78,14 +43,13 @@ std::unordered_map<NodeId, std::string> buildNodeToFaceMap(const SurfaceMesh3D& 
 struct SurfaceNeighborhood
 {
     std::unordered_map<NodeId, std::unordered_set<NodeId>> adjacency;
-    std::unordered_set<NodeId> fixedNodeIds;
-    std::unordered_map<NodeId, std::string> nodeToFace;
+    SurfaceNodeClassification classification;
 };
 
 SurfaceNeighborhood buildNeighborhood(const SurfaceMesh3D& mesh,
                                       const Topology3D::CompositeSurfaceCollection& composites)
 {
-    return SurfaceNeighborhood{buildAdjacency(mesh), collectFixedNodeIds(mesh, composites), buildNodeToFaceMap(mesh)};
+    return SurfaceNeighborhood{buildAdjacency(mesh), SurfaceNodeClassification::of(mesh, composites)};
 }
 
 // One Laplacian sweep: every movable node goes to the centroid of its
@@ -104,11 +68,11 @@ std::vector<Point3D> proposeSmoothedPositions(const Geometry3D::GeometryCollecti
 
     for (const auto& [nodeId, neighbors] : neighborhood.adjacency)
     {
-        if (neighborhood.fixedNodeIds.count(nodeId) || neighbors.empty())
+        if (neighborhood.classification.fixedNodeIds.count(nodeId) || neighbors.empty())
             continue;
 
-        auto faceEntry = neighborhood.nodeToFace.find(nodeId);
-        if (faceEntry == neighborhood.nodeToFace.end())
+        auto faceEntry = neighborhood.classification.nodeToFace.find(nodeId);
+        if (faceEntry == neighborhood.classification.nodeToFace.end())
             continue;
 
         auto surface = geometry.getSurface(faceEntry->second);

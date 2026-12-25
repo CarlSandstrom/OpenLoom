@@ -412,8 +412,10 @@ Slivers left by refinement are then exuded (`Core/3D/RCDT/SliverExuder`, CGAL's
 the regular triangulation, keeping the weight that makes the worst tetrahedron
 around the vertex best. Only unweighted vertices are pumped, positions never
 move, and a change is undone unless every face it touches keeps its
-restriction, so the boundary mesh is unchanged. There is no sliver perturbation
-(it moves vertices, which needs vertex removal).
+restriction, so the boundary mesh is unchanged. A vertex already pumped may be
+pumped again, as in CGAL. CGAL's perturbation, which changes connectivity and so
+needs vertex removal, is not done here; a fixed-connectivity substitute runs
+after smoothing (see Sliver perturbation below).
 
 ---
 
@@ -479,6 +481,23 @@ smallest dihedral angle would fall below the sliver bound and below what it was,
 so smoothing cannot undo exudation — has all of its nodes put back. A node put back never moves again in that call, so the process
 terminates and a fully-reverted tetrahedron has exactly its original
 orientation. Only relevant when the surface bounds a volume mesh.
+
+### Sliver perturbation  *(volume meshing only)*
+`Core/3D/General/SliverPerturber`
+
+After smoothing, each sliver's vertices take steps along the gradient of their
+worst tetrahedron's smallest dihedral angle, keeping the best one that passes.
+Interior vertices move freely; surface vertices move in the tangent plane and are
+re-projected onto their CAD surface; curve, corner and composite-seam vertices
+never move (`SurfaceNodeClassification`, shared with the smoother). The
+connectivity is fixed. A move must invert no tetrahedron, raise the smallest
+dihedral angle around the vertex, and push no surface triangle below the smaller
+of its own angle and `minAngleDegrees`. A stricter "no surface triangle worse"
+rule blocked most moves, since nearly every sliver vertex lies on the surface:
+`BoxWithHole` 49 → 46 tetrahedra below 15°, against 49 → 21 with the floor
+(worst 5.88° → 8.37°). CGAL's random perturbation is left out so results are
+reproducible; a fixed-direction substitute was measured and dropped (+27% run
+time, and worse than the gradient alone without the strict rule). OPE-221.
 
 ### Node compaction
 `Core/3D/General/UnreferencedNodeRemover`

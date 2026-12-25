@@ -10,6 +10,7 @@
 #include "Meshing/Core/3D/General/NarrowSurfaceFinder.h"
 #include "Meshing/Core/3D/General/NarrowSurfaceGrouper.h"
 #include "Meshing/Core/3D/General/SizingField3D.h"
+#include "Meshing/Core/3D/General/SliverPerturber.h"
 #include "Meshing/Core/3D/General/SurfaceMeshSmoother.h"
 #include "Meshing/Core/3D/General/UnreferencedNodeRemover.h"
 #include "Meshing/Core/3D/RCDT/AmbientTetrahedronRemover.h"
@@ -78,13 +79,12 @@ std::unordered_set<NodeId> buildInitialTriangulation(MeshingContext3D& context,
                                                      const Topology3D::Topology3D& topology,
                                                      double minimumBallSize,
                                                      double chordDeviationTolerance);
-void smoothSurfaceMesh(MeshingContext3D& context,
-                       const Geometry3D::GeometryCollection3D& geometry,
-                       const Topology3D::CompositeSurfaceCollection& composites,
-                       SurfaceMesh3D& surfaceMesh,
-                       size_t iterations,
-                       double sliverAngleDegrees,
-                       bool meshingVolume);
+void improveNodePositions(MeshingContext3D& context,
+                          const Geometry3D::GeometryCollection3D& geometry,
+                          const Topology3D::CompositeSurfaceCollection& composites,
+                          SurfaceMesh3D& surfaceMesh,
+                          const SurfaceMesh3DQualitySettings& qualitySettings,
+                          bool meshingVolume);
 RestrictedFaceMap refineSurface(MeshingContext3D& context,
                                 const Topology3D::Topology3D& topology,
                                 const SurfaceMesh3DQualitySettings& qualitySettings,
@@ -211,11 +211,11 @@ std::vector<NodeId> RCDTMesher::buildSurfaceMesh(MeshingContext3D& context,
     // Meshing step 8: extract the surface mesh
     surfaceMesh_ = std::make_unique<SurfaceMesh3D>(
         RCDTMeshExtractor::extractSurfaceMesh(context.getMeshData(), restrictedFaces, topology));
-    // Meshing step 9: smooth
+    // Meshing step 9: smooth, then perturb the slivers
     auto& composites = topology.getCompositeSurfaceCollection();
-    smoothSurfaceMesh(context, *geometry_, composites, *surfaceMesh_, qualitySettings_.smoothingIterations,
-                      qualitySettings_.sliverDihedralAngleDegrees, meshingVolume);
-    // Labels stay real face ids up to here: the smoother projects onto them.
+    improveNodePositions(context, *geometry_, composites, *surfaceMesh_, qualitySettings_, meshingVolume);
+    // Labels stay real face ids up to here: the smoother and the perturber
+    // project onto them.
     surfaceMesh_->faceTriangleIds = composites.groupByComposite(surfaceMesh_->faceTriangleIds);
     // Smoothing writes back to the live mesh by node ID, so the output is only
     // renumbered once it is done.
@@ -399,8 +399,8 @@ std::unordered_set<NodeId> toNodeIds(const std::unordered_set<std::size_t>& poin
     return nodeIds;
 }
 
-// Smoothing only moves the SurfaceMesh3D copy, but extractVolumeMesh() reads the
-// live MeshData3D, so the smoothed positions are synced back.
+// Smoothing and sliver perturbation only move the SurfaceMesh3D copy, but
+// extractVolumeMesh() reads the live MeshData3D, so the positions are synced back.
 void synchronizeNodePositions(MeshingContext3D& context, const SurfaceMesh3D& surfaceMesh)
 {
     auto& mutator = context.getMutator();
@@ -411,21 +411,23 @@ void synchronizeNodePositions(MeshingContext3D& context, const SurfaceMesh3D& su
     }
 }
 
-void smoothSurfaceMesh(MeshingContext3D& context,
-                       const Geometry3D::GeometryCollection3D& geometry,
-                       const Topology3D::CompositeSurfaceCollection& composites,
-                       SurfaceMesh3D& surfaceMesh,
-                       size_t iterations,
-                       double sliverAngleDegrees,
-                       bool meshingVolume)
+void improveNodePositions(MeshingContext3D& context,
+                          const Geometry3D::GeometryCollection3D& geometry,
+                          const Topology3D::CompositeSurfaceCollection& composites,
+                          SurfaceMesh3D& surfaceMesh,
+                          const SurfaceMesh3DQualitySettings& qualitySettings,
+                          bool meshingVolume)
 {
-    if (iterations == 0) return;
-
-    spdlog::info("RCDTMesher: smoothing surface mesh ({} iterations)", iterations);
-    // In volume mode smoothing must not turn the solid's tetrahedra inside out.
+    // In volume mode neither step may turn the solid's tetrahedra inside out.
     std::vector<std::array<NodeId, 4>> tetrahedra;
     if (meshingVolume) tetrahedra = RCDTMeshExtractor::extractTetrahedra(context.getMeshData());
-    SurfaceMeshSmoother::smooth(geometry, composites, surfaceMesh, iterations, tetrahedra, sliverAngleDegrees);
+    if (qualitySettings.smoothingIterations > 0)
+    {
+        spdlog::info("RCDTMesher: smoothing surface mesh ({} iterations)", qualitySettings.smoothingIterations);
+        SurfaceMeshSmoother::smooth(geometry, composites, surfaceMesh, qualitySettings.smoothingIterations, tetrahedra,
+                                    qualitySettings.sliverDihedralAngleDegrees);
+    }
+    if (meshingVolume) SliverPerturber::perturb(geometry, composites, surfaceMesh, tetrahedra, qualitySettings);
     synchronizeNodePositions(context, surfaceMesh);
 }
 

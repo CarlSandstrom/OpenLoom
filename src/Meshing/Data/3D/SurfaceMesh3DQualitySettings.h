@@ -62,6 +62,10 @@ struct SurfaceMesh3DQualitySettings
     /// (SliverExuder). A radius-edge bound cannot remove them. Set to 0 to
     /// disable.
     double sliverDihedralAngleDegrees = 15.0;
+    /// Passes of SliverPerturber over the slivers left after exudation, in
+    /// RCDTMesher::meshVolume(). It moves their vertices with the mesh
+    /// connectivity fixed. Set to 0 to disable.
+    std::size_t sliverPerturbationPasses = 10;
 
     /// Maximum number of refinement iterations before the RCDT refiner gives
     /// up. The default is a safety cap for ordinary meshes. Geometries

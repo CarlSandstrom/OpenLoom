@@ -30,8 +30,9 @@ namespace Meshing
  *    vertices in turn until one change improves them.
  *  - A weight rises at most to SQUARED_DELTA times the squared distance to
  *    the vertex's nearest neighbour (CGAL's sq_delta), and a weight that
- *    would hide another vertex is refused. Only unweighted vertices are
- *    pumped: corner and curve vertices carry protecting balls.
+ *    would hide another vertex is refused. A vertex already pumped may be
+ *    pumped again, as in CGAL; the vertices weighted before exudation starts
+ *    carry the protecting balls of corners and curves and are never pumped.
  *  - Positions never move, and a change is undone unless every face it
  *    touches keeps its restriction: the restricted surface is exactly what
  *    refinement produced, so the boundary mesh does not change.
@@ -60,6 +61,7 @@ private:
     const WeightedDualRestriction* restriction_;
     const RestrictedFaceMap* restrictedFaces_;
     double sliverAngleDegrees_;
+    std::unordered_set<NodeId> protectingBallNodes_;
 
     std::vector<std::pair<double, ElementId>> findSlivers() const;
     bool pumpVertex(NodeId nodeId);

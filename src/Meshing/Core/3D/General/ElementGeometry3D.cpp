@@ -6,6 +6,7 @@
 
 #include <Eigen/LU>
 #include <Eigen/QR>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
@@ -71,6 +72,27 @@ double ElementGeometry3D::computeMinimumDihedralAngle(const std::array<Point3D, 
             int l = 6 - i - j - k;
             minimum = std::min(minimum, computeDihedralAngle(points[i], points[j], points[k], points[l]));
         }
+    return minimum;
+}
+
+double ElementGeometry3D::computeMinimumDihedralAngle(const std::array<NodeId, 4>& tetrahedron,
+                                                      const std::vector<Point3D>& nodes)
+{
+    return computeMinimumDihedralAngle({nodes[tetrahedron[0].value()], nodes[tetrahedron[1].value()],
+                                        nodes[tetrahedron[2].value()], nodes[tetrahedron[3].value()]});
+}
+
+double ElementGeometry3D::computeMinimumTriangleAngle(const std::array<Point3D, 3>& points)
+{
+    double minimum = 180.0;
+    for (std::size_t corner = 0; corner < 3; ++corner)
+    {
+        auto& apex = points[corner];
+        Vector3D side0 = points[(corner + 1) % 3] - apex;
+        Vector3D side1 = points[(corner + 2) % 3] - apex;
+        auto cosine = std::clamp(side0.normalized().dot(side1.normalized()), -1.0, 1.0);
+        minimum = std::min(minimum, std::acos(cosine) * 180.0 / std::numbers::pi);
+    }
     return minimum;
 }
 
