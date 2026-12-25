@@ -59,7 +59,7 @@ Add a `SliverPerturber` that runs after surface smoothing in volume mode. For ea
 2. `ctest --test-dir build/tests -j$(nproc) -LE slow --output-on-failure`: all pass.
 3. After step 1 (the refactor), `TIER=full ./scripts/refactor-check.sh` reports all 60 outputs unchanged.
 4. New unit test `SliverPerturberTest.RaisesAHandBuiltSliver`: a single flat tetrahedron whose three base nodes are fixed (listed in `edgeNodeIds`) and whose apex is interior. After `perturb()`: the worst angle has risen by more than 1°, the orientation is unchanged, and the base nodes are unmoved.
-5. New test `SliverPerturberTest.MovesNeitherCurveNodesNorConnectivity` on the ThinCap box model, perturbation on vs off, smoothing off:
+5. New test `SliverPerturberTest.RaisesWorstAngleKeepingCurveNodesAndConnectivity` on the ThinCap box model, perturbation on vs off, smoothing off:
    1. tetrahedra and boundary triangles are identical as sets;
    2. every node in `edgeNodeIds` has the same coordinates;
    3. the worst dihedral angle is strictly higher with perturbation on.
@@ -92,5 +92,5 @@ None. Step 2 settled the fallback (dropped) and the surface-triangle rule (the `
 
 1. **Refactor**: extract `SurfaceNodeClassification` from `SurfaceMeshSmoother.cpp` and make the smoother use it. Check: criteria 1, 2 and 3. Offer a commit.
 2. **Add `SliverPerturber`**, `RaisesAHandBuiltSliver` and the `sliverPerturbationPasses` setting (default 10; `perturb()` reads it). Not wired into `RCDTMesher` yet. Check: criteria 1, 2 and 4, plus goldens unchanged (criterion 3). Done: the fallback was measured and dropped, and the triangle rule became the `minAngleDegrees` floor.
-3. **Wire it into `RCDTMesher::buildSurfaceMesh()`** after smoothing, sharing the extracted tetrahedra. Set `sliverPerturbationPasses` to 0 in `SliverExuderTest`, and add `MovesNeitherCurveNodesNorConnectivity`. Check: criteria 2, 5, 7, 8, 9 and 11. Re-bless BoxWithHole and ThinCapBoxVolume.
+3. **Wire it into `RCDTMesher::buildSurfaceMesh()`** after smoothing, sharing the extracted tetrahedra. Set `sliverPerturbationPasses` to 0 in `SliverExuderTest`, and add `RaisesWorstAngleKeepingCurveNodesAndConnectivity`. Check: criteria 2, 5, 7, 8, 9 and 11. Re-bless BoxWithHole and ThinCapBoxVolume.
 4. **Add `FewSliversRemain`** to `VolumeMesher3DBoxWithHoleTest` with the measured thresholds, and update the docs (Assumption 10). Check: criteria 6, 10, and `./scripts/check-docs.sh` OK. Record the final numbers on OPE-221.

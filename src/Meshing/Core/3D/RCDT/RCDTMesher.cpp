@@ -427,7 +427,7 @@ void improveNodePositions(MeshingContext3D& context,
         SurfaceMeshSmoother::smooth(geometry, composites, surfaceMesh, qualitySettings.smoothingIterations, tetrahedra,
                                     qualitySettings.sliverDihedralAngleDegrees);
     }
-    SliverPerturber::perturb(geometry, composites, surfaceMesh, tetrahedra, qualitySettings);
+    if (meshingVolume) SliverPerturber::perturb(geometry, composites, surfaceMesh, tetrahedra, qualitySettings);
     synchronizeNodePositions(context, surfaceMesh);
 }
 

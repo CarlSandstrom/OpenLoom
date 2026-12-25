@@ -34,13 +34,6 @@ Geometry3D::GeometryCollection3D emptyGeometry()
     return Geometry3D::GeometryCollection3D({}, {}, {}, Eigen::AlignedBox3d());
 }
 
-double dihedralAngleOf(const std::array<NodeId, 4>& tetrahedron, const SurfaceMesh3D& mesh)
-{
-    return ElementGeometry3D::computeMinimumDihedralAngle(
-        {mesh.nodes[tetrahedron[0].value()], mesh.nodes[tetrahedron[1].value()], mesh.nodes[tetrahedron[2].value()],
-         mesh.nodes[tetrahedron[3].value()]});
-}
-
 int orientationOf(const std::array<NodeId, 4>& tetrahedron, const SurfaceMesh3D& mesh)
 {
     return RobustPredicates3D::orientationSign(mesh.nodes[tetrahedron[0].value()], mesh.nodes[tetrahedron[1].value()],
@@ -82,9 +75,7 @@ double worstDihedralAngle(const VolumeMesh3D& mesh)
 {
     double worst = 180.0;
     for (auto& tetrahedron : mesh.tetrahedra)
-        worst = std::min(worst, ElementGeometry3D::computeMinimumDihedralAngle(
-                                    {mesh.nodes[tetrahedron[0].value()], mesh.nodes[tetrahedron[1].value()],
-                                     mesh.nodes[tetrahedron[2].value()], mesh.nodes[tetrahedron[3].value()]}));
+        worst = std::min(worst, ElementGeometry3D::computeMinimumDihedralAngle(tetrahedron, mesh.nodes));
     return worst;
 }
 
@@ -104,7 +95,7 @@ TEST(SliverPerturberTest, RaisesAHandBuiltSliver)
     SliverPerturber::perturb(emptyGeometry(), Topology3D::CompositeSurfaceCollection(), mesh, tetrahedra,
                              SurfaceMesh3DQualitySettings());
 
-    EXPECT_GT(dihedralAngleOf(tetrahedra[0], mesh), dihedralAngleOf(tetrahedra[0], before) + 1.0);
+    EXPECT_GT(ElementGeometry3D::computeMinimumDihedralAngle(tetrahedra[0], mesh.nodes), ElementGeometry3D::computeMinimumDihedralAngle(tetrahedra[0], before.nodes) + 1.0);
     EXPECT_EQ(orientationOf(tetrahedra[0], mesh), orientationOf(tetrahedra[0], before));
     for (std::size_t index = 0; index < 3; ++index)
         EXPECT_EQ(mesh.nodes[index], before.nodes[index]);
@@ -113,7 +104,7 @@ TEST(SliverPerturberTest, RaisesAHandBuiltSliver)
 // Perturbation moves nodes, never the connectivity: both meshes have the same
 // tetrahedra and boundary triangles, the curve nodes sit where they were, and
 // the worst tetrahedron is better.
-TEST(SliverPerturberTest, MovesNeitherCurveNodesNorConnectivity)
+TEST(SliverPerturberTest, RaisesWorstAngleKeepingCurveNodesAndConnectivity)
 {
     auto plain = meshThinCapBox(0);
     auto perturbed = meshThinCapBox(10);

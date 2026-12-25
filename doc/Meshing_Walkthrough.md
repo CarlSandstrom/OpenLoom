@@ -86,6 +86,8 @@ Collect the restricted faces (surface mesh) or the surviving tetrahedra (volume 
 
 Laplacian smoothing with each point re-projected onto its CAD surface. Corner and curve points never move. For a volume, a move is rejected if it would invert any incident tetrahedron, or push one below the sliver bound and make it worse.
 
+For a volume, the slivers are then perturbed (`SliverPerturber`): each sliver vertex steps along the gradient of its worst tetrahedron's smallest dihedral angle, interior vertices freely and surface vertices along their CAD surface. Connectivity stays fixed. A step is kept only if no tetrahedron inverts and no surface triangle falls below the smaller of its own angle and the surface angle bound.
+
 ## 10. Compact nodes
 
 Drop the nodes no output cell or edge chain references and renumber the rest densely.

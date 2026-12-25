@@ -59,9 +59,7 @@ double worstDihedralAngle(const VolumeMesh3D& mesh)
 {
     double worst = 180.0;
     for (auto& tetrahedron : mesh.tetrahedra)
-        worst = std::min(worst, ElementGeometry3D::computeMinimumDihedralAngle(
-                                    {mesh.nodes[tetrahedron[0].value()], mesh.nodes[tetrahedron[1].value()],
-                                     mesh.nodes[tetrahedron[2].value()], mesh.nodes[tetrahedron[3].value()]}));
+        worst = std::min(worst, ElementGeometry3D::computeMinimumDihedralAngle(tetrahedron, mesh.nodes));
     return worst;
 }
 

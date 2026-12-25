@@ -44,10 +44,10 @@ namespace Meshing
 class SliverPerturber
 {
 public:
-    /// tetrahedra index into mesh.nodes. Runs at most
-    /// quality.sliverPerturbationPasses passes over the tetrahedra whose
-    /// smallest dihedral angle is below quality.sliverDihedralAngleDegrees,
-    /// worst first, moving at most one vertex of each per pass.
+    /// Moves the vertices of the tetrahedra whose smallest dihedral angle is
+    /// below quality.sliverDihedralAngleDegrees, worst first, at most one
+    /// vertex of each per pass, for at most quality.sliverPerturbationPasses
+    /// passes. tetrahedra index into mesh.nodes.
     static void perturb(const Geometry3D::GeometryCollection3D& geometry,
                         const Topology3D::CompositeSurfaceCollection& composites,
                         SurfaceMesh3D& mesh,

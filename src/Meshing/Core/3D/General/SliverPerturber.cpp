@@ -1,5 +1,6 @@
 #include "Meshing/Core/3D/General/SliverPerturber.h"
 
+#include "Common/Exceptions/GeometryException.h"
 #include "Geometry/3D/Base/GeometryCollection3D.h"
 #include "Geometry/3D/Base/ISurface3D.h"
 #include "Meshing/Core/3D/General/ElementGeometry3D.h"
@@ -11,10 +12,8 @@
 #include "spdlog/spdlog.h"
 
 #include <algorithm>
-#include <cmath>
 #include <limits>
 #include <map>
-#include <numbers>
 #include <optional>
 #include <string>
 #include <utility>
@@ -38,14 +37,17 @@ constexpr double GRADIENT_SPACING_FRACTION = 1e-3;
 // A gradient whose tangential part is shorter than this fraction of it points
 // mostly off the surface, and projecting the move back would barely shift the
 // vertex.
-constexpr double MINIMUM_TANGENTIAL_LENGTH = 0.5;
+constexpr double MINIMUM_TANGENTIAL_FRACTION = 0.5;
 
-/// What every move consults and no move changes.
-struct Neighbourhood
+// Above every dihedral angle, so the first one compared replaces it.
+constexpr double STRAIGHT_ANGLE_DEGREES = 180.0;
+
+/// What every move reads and no move changes.
+struct PerturbationContext
 {
     const Geometry3D::GeometryCollection3D& geometry;
     SurfaceNodeClassification classification;
-    double triangleAngleDegrees;
+    double triangleAngleBoundDegrees;
     std::vector<std::vector<std::size_t>> tetrahedraByNode;
     std::vector<std::vector<std::size_t>> trianglesByNode;
 };
@@ -59,36 +61,48 @@ struct Star
     std::vector<int> orientations;
     std::vector<std::size_t> triangles;
     std::vector<double> triangleFloors;
-    double worstAngle;
-    std::size_t worstTetrahedron;
-    double nearestDistance;
+    double worstAngle = STRAIGHT_ANGLE_DEGREES;
+    std::size_t worstTetrahedronIndex = 0;
+    double nearestNeighbourDistance = std::numeric_limits<double>::max();
 };
 
-enum class VertexKind
+/// The surface a vertex moves along, and its unit normal there.
+struct SurfaceConstraint
 {
-    FIXED,
-    SURFACE,
-    INTERIOR
+    const Geometry3D::ISurface3D& surface;
+    Vector3D normal;
 };
 
-Neighbourhood buildNeighbourhood(const Geometry3D::GeometryCollection3D& geometry,
+/// Where a movable vertex may go: anywhere without a constraint (an interior
+/// vertex), along the surface with one.
+struct Placement
+{
+    std::optional<SurfaceConstraint> constraint;
+};
+
+enum class VertexKind : std::size_t
+{
+    FIXED = 0,
+    SURFACE = 1,
+    INTERIOR = 2
+};
+
+using Tetrahedra = std::vector<std::array<NodeId, 4>>;
+using Slivers = std::vector<std::pair<double, std::size_t>>;
+
+PerturbationContext buildContext(const Geometry3D::GeometryCollection3D& geometry,
                                  const Topology3D::CompositeSurfaceCollection& composites,
-                                 double triangleAngleDegrees,
+                                 double triangleAngleBoundDegrees,
                                  const SurfaceMesh3D& mesh,
-                                 const std::vector<std::array<NodeId, 4>>& tetrahedra);
-std::vector<std::pair<double, std::size_t>> findSlivers(const SurfaceMesh3D& mesh,
-                                                        const std::vector<std::array<NodeId, 4>>& tetrahedra,
-                                                        double sliverAngleDegrees);
+                                 const Tetrahedra& tetrahedra);
+Slivers findSlivers(const SurfaceMesh3D& mesh, const Tetrahedra& tetrahedra, double sliverAngleDegrees);
 VertexKind kindOf(NodeId nodeId, const SurfaceNodeClassification& classification);
-bool tryToMove(NodeId nodeId,
-               const Neighbourhood& neighbourhood,
-               SurfaceMesh3D& mesh,
-               const std::vector<std::array<NodeId, 4>>& tetrahedra);
-void logSummary(const std::vector<std::pair<double, std::size_t>>& initial,
-                const std::vector<std::pair<double, std::size_t>>& remaining,
+bool tryToMove(NodeId nodeId, const PerturbationContext& context, SurfaceMesh3D& mesh, const Tetrahedra& tetrahedra);
+void logSummary(const Slivers& initial,
+                const Slivers& remaining,
                 std::size_t moved,
                 double sliverAngleDegrees,
-                const std::vector<std::array<NodeId, 4>>& tetrahedra,
+                const Tetrahedra& tetrahedra,
                 const SurfaceNodeClassification& classification);
 
 } // namespace
@@ -101,18 +115,18 @@ void SliverPerturber::perturb(const Geometry3D::GeometryCollection3D& geometry,
 {
     auto sliverAngleDegrees = quality.sliverDihedralAngleDegrees;
     auto passes = quality.sliverPerturbationPasses;
-    if (!(sliverAngleDegrees > 0.0) || passes == 0 || tetrahedra.empty()) return;
+    if (!(sliverAngleDegrees > 0.0) || passes == 0) return;
 
-    auto neighbourhood = buildNeighbourhood(geometry, composites, quality.minAngleDegrees, mesh, tetrahedra);
+    auto context = buildContext(geometry, composites, quality.minAngleDegrees, mesh, tetrahedra);
     auto initial = findSlivers(mesh, tetrahedra, sliverAngleDegrees);
     std::size_t moved = 0;
     for (std::size_t pass = 0; pass < passes; ++pass)
     {
         bool changed = false;
-        for (auto [angle, tetrahedronIndex] : findSlivers(mesh, tetrahedra, sliverAngleDegrees))
-            for (auto nodeId : tetrahedra[tetrahedronIndex])
+        for (auto& sliver : findSlivers(mesh, tetrahedra, sliverAngleDegrees))
+            for (auto nodeId : tetrahedra[sliver.second])
             {
-                if (!tryToMove(nodeId, neighbourhood, mesh, tetrahedra)) continue;
+                if (!tryToMove(nodeId, context, mesh, tetrahedra)) continue;
                 ++moved;
                 changed = true;
                 break;
@@ -120,70 +134,65 @@ void SliverPerturber::perturb(const Geometry3D::GeometryCollection3D& geometry,
         if (!changed) break;
     }
     logSummary(initial, findSlivers(mesh, tetrahedra, sliverAngleDegrees), moved, sliverAngleDegrees, tetrahedra,
-               neighbourhood.classification);
+               context.classification);
 }
 
 namespace
 {
 
-std::array<Point3D, 4> pointsOf(const std::array<NodeId, 4>& tetrahedron, const SurfaceMesh3D& mesh)
+/// The tetrahedron's corners, with nodeId standing at position.
+std::array<Point3D, 4> pointsWithVertexAt(const std::array<NodeId, 4>& tetrahedron,
+                                          const SurfaceMesh3D& mesh,
+                                          NodeId nodeId,
+                                          const Point3D& position)
 {
-    return {mesh.nodes[tetrahedron[0].value()], mesh.nodes[tetrahedron[1].value()],
-            mesh.nodes[tetrahedron[2].value()], mesh.nodes[tetrahedron[3].value()]};
+    std::array<Point3D, 4> points;
+    for (std::size_t corner = 0; corner < 4; ++corner)
+        points[corner] = tetrahedron[corner] == nodeId ? position : mesh.nodes[tetrahedron[corner].value()];
+    return points;
 }
 
-double minimumDihedralAngle(const std::array<NodeId, 4>& tetrahedron, const SurfaceMesh3D& mesh)
+std::array<Point3D, 3> pointsWithVertexAt(const std::array<NodeId, 3>& triangle,
+                                          const SurfaceMesh3D& mesh,
+                                          NodeId nodeId,
+                                          const Point3D& position)
 {
-    return ElementGeometry3D::computeMinimumDihedralAngle(pointsOf(tetrahedron, mesh));
+    std::array<Point3D, 3> points;
+    for (std::size_t corner = 0; corner < 3; ++corner)
+        points[corner] = triangle[corner] == nodeId ? position : mesh.nodes[triangle[corner].value()];
+    return points;
 }
 
-int orientationOf(const std::array<NodeId, 4>& tetrahedron, const SurfaceMesh3D& mesh)
+int orientationOf(const std::array<Point3D, 4>& points)
 {
-    auto points = pointsOf(tetrahedron, mesh);
     return RobustPredicates3D::orientationSign(points[0], points[1], points[2], points[3]);
 }
 
-double minimumTriangleAngle(const std::array<NodeId, 3>& triangle, const SurfaceMesh3D& mesh)
-{
-    double minimum = 180.0;
-    for (std::size_t corner = 0; corner < 3; ++corner)
-    {
-        auto& apex = mesh.nodes[triangle[corner].value()];
-        Vector3D side0 = mesh.nodes[triangle[(corner + 1) % 3].value()] - apex;
-        Vector3D side1 = mesh.nodes[triangle[(corner + 2) % 3].value()] - apex;
-        auto cosine = std::clamp(side0.normalized().dot(side1.normalized()), -1.0, 1.0);
-        minimum = std::min(minimum, std::acos(cosine) * 180.0 / std::numbers::pi);
-    }
-    return minimum;
-}
-
-Neighbourhood buildNeighbourhood(const Geometry3D::GeometryCollection3D& geometry,
+PerturbationContext buildContext(const Geometry3D::GeometryCollection3D& geometry,
                                  const Topology3D::CompositeSurfaceCollection& composites,
-                                 double triangleAngleDegrees,
+                                 double triangleAngleBoundDegrees,
                                  const SurfaceMesh3D& mesh,
-                                 const std::vector<std::array<NodeId, 4>>& tetrahedra)
+                                 const Tetrahedra& tetrahedra)
 {
-    Neighbourhood neighbourhood{geometry, SurfaceNodeClassification::of(mesh, composites), triangleAngleDegrees,
+    PerturbationContext context{geometry, SurfaceNodeClassification::of(mesh, composites), triangleAngleBoundDegrees,
                                 std::vector<std::vector<std::size_t>>(mesh.nodes.size()),
                                 std::vector<std::vector<std::size_t>>(mesh.nodes.size())};
     for (std::size_t index = 0; index < tetrahedra.size(); ++index)
         for (auto nodeId : tetrahedra[index])
-            neighbourhood.tetrahedraByNode[nodeId.value()].push_back(index);
+            context.tetrahedraByNode[nodeId.value()].push_back(index);
     for (std::size_t index = 0; index < mesh.triangles.size(); ++index)
         for (auto nodeId : mesh.triangles[index])
-            neighbourhood.trianglesByNode[nodeId.value()].push_back(index);
-    return neighbourhood;
+            context.trianglesByNode[nodeId.value()].push_back(index);
+    return context;
 }
 
 /// The tetrahedra below the bound, worst first, ties in element order.
-std::vector<std::pair<double, std::size_t>> findSlivers(const SurfaceMesh3D& mesh,
-                                                        const std::vector<std::array<NodeId, 4>>& tetrahedra,
-                                                        double sliverAngleDegrees)
+Slivers findSlivers(const SurfaceMesh3D& mesh, const Tetrahedra& tetrahedra, double sliverAngleDegrees)
 {
-    std::vector<std::pair<double, std::size_t>> slivers;
+    Slivers slivers;
     for (std::size_t index = 0; index < tetrahedra.size(); ++index)
     {
-        auto angle = minimumDihedralAngle(tetrahedra[index], mesh);
+        auto angle = ElementGeometry3D::computeMinimumDihedralAngle(tetrahedra[index], mesh.nodes);
         if (angle < sliverAngleDegrees) slivers.emplace_back(angle, index);
     }
     std::sort(slivers.begin(), slivers.end());
@@ -197,131 +206,140 @@ VertexKind kindOf(NodeId nodeId, const SurfaceNodeClassification& classification
     return VertexKind::INTERIOR;
 }
 
-Star describeStar(NodeId nodeId,
-                  const Neighbourhood& neighbourhood,
-                  const SurfaceMesh3D& mesh,
-                  const std::vector<std::array<NodeId, 4>>& tetrahedra)
+Star describeStar(NodeId nodeId, const PerturbationContext& context, const SurfaceMesh3D& mesh, const Tetrahedra& tetrahedra)
 {
-    Star star{neighbourhood.tetrahedraByNode[nodeId.value()], {}, neighbourhood.trianglesByNode[nodeId.value()], {}, 180.0, 0, std::numeric_limits<double>::max()};
+    Star star;
+    star.tetrahedra = context.tetrahedraByNode[nodeId.value()];
+    star.triangles = context.trianglesByNode[nodeId.value()];
     auto& point = mesh.nodes[nodeId.value()];
     for (auto index : star.tetrahedra)
     {
-        star.orientations.push_back(orientationOf(tetrahedra[index], mesh));
-        auto angle = minimumDihedralAngle(tetrahedra[index], mesh);
+        star.orientations.push_back(orientationOf(pointsWithVertexAt(tetrahedra[index], mesh, nodeId, point)));
+        auto angle = ElementGeometry3D::computeMinimumDihedralAngle(tetrahedra[index], mesh.nodes);
         if (angle < star.worstAngle)
         {
             star.worstAngle = angle;
-            star.worstTetrahedron = index;
+            star.worstTetrahedronIndex = index;
         }
         for (auto otherId : tetrahedra[index])
-            if (otherId != nodeId) star.nearestDistance = std::min(star.nearestDistance, (mesh.nodes[otherId.value()] - point).norm());
+            if (otherId != nodeId)
+                star.nearestNeighbourDistance = std::min(star.nearestNeighbourDistance, (mesh.nodes[otherId.value()] - point).norm());
     }
     for (auto index : star.triangles)
-        star.triangleFloors.push_back(
-            std::min(minimumTriangleAngle(mesh.triangles[index], mesh), neighbourhood.triangleAngleDegrees));
+    {
+        auto angle = ElementGeometry3D::computeMinimumTriangleAngle(pointsWithVertexAt(mesh.triangles[index], mesh, nodeId, point));
+        star.triangleFloors.push_back(std::min(angle, context.triangleAngleBoundDegrees));
+    }
     return star;
 }
 
-/// The smallest dihedral angle around nodeId with it at candidate, or nullopt
-/// when that inverts a tetrahedron or pushes a surface triangle below its floor.
-std::optional<double> evaluate(NodeId nodeId,
-                               const Point3D& candidate,
-                               const Star& star,
-                               SurfaceMesh3D& mesh,
-                               const std::vector<std::array<NodeId, 4>>& tetrahedra)
+/// The smallest dihedral angle of the tetrahedra around nodeId were it moved
+/// to candidate. nullopt rejects the move: it would invert one of those
+/// tetrahedra, or push one of the surface triangles around nodeId below its
+/// floor.
+std::optional<double> worstAngleWithVertexAt(NodeId nodeId,
+                                             const Point3D& candidate,
+                                             const Star& star,
+                                             const SurfaceMesh3D& mesh,
+                                             const Tetrahedra& tetrahedra)
 {
-    auto original = mesh.nodes[nodeId.value()];
-    mesh.nodes[nodeId.value()] = candidate;
-    std::optional<double> worst = 180.0;
-    for (std::size_t position = 0; position < star.tetrahedra.size() && worst; ++position)
+    auto worst = STRAIGHT_ANGLE_DEGREES;
+    for (std::size_t position = 0; position < star.tetrahedra.size(); ++position)
     {
-        auto& tetrahedron = tetrahedra[star.tetrahedra[position]];
-        if (orientationOf(tetrahedron, mesh) != star.orientations[position]) worst.reset();
-        else
-            worst = std::min(*worst, minimumDihedralAngle(tetrahedron, mesh));
+        auto points = pointsWithVertexAt(tetrahedra[star.tetrahedra[position]], mesh, nodeId, candidate);
+        if (orientationOf(points) != star.orientations[position]) return std::nullopt;
+        worst = std::min(worst, ElementGeometry3D::computeMinimumDihedralAngle(points));
     }
-    for (std::size_t position = 0; position < star.triangles.size() && worst; ++position)
-        if (minimumTriangleAngle(mesh.triangles[star.triangles[position]], mesh) < star.triangleFloors[position])
-            worst.reset();
-    mesh.nodes[nodeId.value()] = original;
+    for (std::size_t position = 0; position < star.triangles.size(); ++position)
+    {
+        auto points = pointsWithVertexAt(mesh.triangles[star.triangles[position]], mesh, nodeId, candidate);
+        if (ElementGeometry3D::computeMinimumTriangleAngle(points) < star.triangleFloors[position]) return std::nullopt;
+    }
     return worst;
 }
 
 /// The gradient of the worst tetrahedron's smallest dihedral angle with
 /// respect to nodeId's position, by central differences.
-Vector3D gradientOfWorstAngle(NodeId nodeId,
-                              const Star& star,
-                              SurfaceMesh3D& mesh,
-                              const std::vector<std::array<NodeId, 4>>& tetrahedra)
+Vector3D gradientOfWorstAngle(NodeId nodeId, const Star& star, const SurfaceMesh3D& mesh, const Tetrahedra& tetrahedra)
 {
-    auto& tetrahedron = tetrahedra[star.worstTetrahedron];
-    auto original = mesh.nodes[nodeId.value()];
-    auto spacing = GRADIENT_SPACING_FRACTION * star.nearestDistance;
+    auto& tetrahedron = tetrahedra[star.worstTetrahedronIndex];
+    auto& original = mesh.nodes[nodeId.value()];
+    auto spacing = GRADIENT_SPACING_FRACTION * star.nearestNeighbourDistance;
     Vector3D gradient;
     for (int axis = 0; axis < 3; ++axis)
     {
-        mesh.nodes[nodeId.value()] = original;
-        mesh.nodes[nodeId.value()][axis] += spacing;
-        auto forward = minimumDihedralAngle(tetrahedron, mesh);
-        mesh.nodes[nodeId.value()][axis] -= 2.0 * spacing;
-        auto backward = minimumDihedralAngle(tetrahedron, mesh);
-        gradient[axis] = (forward - backward) / (2.0 * spacing);
+        Point3D forward = original;
+        forward[axis] += spacing;
+        Point3D backward = forward;
+        backward[axis] -= 2.0 * spacing;
+        auto forwardAngle = ElementGeometry3D::computeMinimumDihedralAngle(pointsWithVertexAt(tetrahedron, mesh, nodeId, forward));
+        auto backwardAngle = ElementGeometry3D::computeMinimumDihedralAngle(pointsWithVertexAt(tetrahedron, mesh, nodeId, backward));
+        gradient[axis] = (forwardAngle - backwardAngle) / (2.0 * spacing);
     }
-    mesh.nodes[nodeId.value()] = original;
     return gradient;
 }
 
-/// Where a vertex may go: anywhere for an interior vertex, back onto its
-/// surface for a surface vertex. normal is set for a surface vertex only.
-struct Placement
+/// nullopt when nodeId may not move: it is fixed, or its surface has no
+/// normal where it stands.
+std::optional<Placement> placementOf(NodeId nodeId, const PerturbationContext& context, const SurfaceMesh3D& mesh)
 {
-    const Geometry3D::ISurface3D* surface;
-    std::optional<Vector3D> normal;
-};
-
-std::optional<Placement> placementOf(NodeId nodeId, const Neighbourhood& neighbourhood, const SurfaceMesh3D& mesh)
-{
-    auto kind = kindOf(nodeId, neighbourhood.classification);
+    auto kind = kindOf(nodeId, context.classification);
     if (kind == VertexKind::FIXED) return std::nullopt;
-    if (kind == VertexKind::INTERIOR) return Placement{nullptr, std::nullopt};
+    if (kind == VertexKind::INTERIOR) return Placement{};
 
-    auto surface = neighbourhood.geometry.getSurface(neighbourhood.classification.nodeToFace.at(nodeId));
-    if (!surface) return std::nullopt;
+    auto& faceId = context.classification.nodeToFace.at(nodeId);
+    auto surface = context.geometry.getSurface(faceId);
+    if (!surface) OPENLOOM_THROW_ENTITY_NOT_FOUND("Surface", faceId);
     auto parameters = surface->projectPointToUnderlyingSurface(mesh.nodes[nodeId.value()]);
     if (!parameters) return std::nullopt;
     auto normal = surface->getNormal(parameters->x(), parameters->y());
     if (!normal) return std::nullopt;
-    return Placement{surface, normal};
+    return Placement{SurfaceConstraint{*surface, *normal}};
 }
 
-/// direction with the part along the surface normal removed, for a surface
-/// vertex; nullopt when too little of it is left.
-std::optional<Vector3D> tangential(const Vector3D& direction, const Placement& placement)
+/// The unit vector along direction, less its part along the surface normal
+/// for a surface vertex; nullopt when too little of it is left.
+std::optional<Vector3D> tangentDirection(const Vector3D& direction, const Placement& placement)
 {
-    if (!placement.normal) return direction.normalized();
-    Vector3D tangent = direction - direction.dot(*placement.normal) * *placement.normal;
-    if (tangent.norm() < MINIMUM_TANGENTIAL_LENGTH * direction.norm()) return std::nullopt;
+    if (!placement.constraint) return direction.normalized();
+    auto& normal = placement.constraint->normal;
+    Vector3D tangent = direction - direction.dot(normal) * normal;
+    if (tangent.norm() < MINIMUM_TANGENTIAL_FRACTION * direction.norm()) return std::nullopt;
     return tangent.normalized();
 }
 
-std::optional<Point3D> place(const Point3D& point, const Placement& placement)
+/// point itself for an interior vertex, its projection onto the surface for a
+/// surface vertex; nullopt when the projection fails.
+std::optional<Point3D> projectOntoAllowedSurface(const Point3D& point, const Placement& placement)
 {
-    if (!placement.surface) return point;
-    return SurfaceProjector::projectToSurface(point, *placement.surface);
+    if (!placement.constraint) return point;
+    return SurfaceProjector::projectToSurface(point, placement.constraint->surface);
+}
+
+std::vector<Point3D> gradientCandidates(const Point3D& start, const Vector3D& gradient, double step, const Placement& placement)
+{
+    std::vector<Point3D> candidates;
+    if (!(gradient.norm() > 0.0)) return candidates;
+    auto direction = tangentDirection(gradient, placement);
+    if (!direction) return candidates;
+    for (int multiple = 1; multiple <= GRADIENT_STEPS; ++multiple)
+        if (auto candidate = projectOntoAllowedSurface(start + *direction * step * multiple, placement))
+            candidates.push_back(*candidate);
+    return candidates;
 }
 
 /// The best of the candidates that improves on the star's worst angle.
 std::optional<Point3D> bestCandidate(NodeId nodeId,
                                      const std::vector<Point3D>& candidates,
                                      const Star& star,
-                                     SurfaceMesh3D& mesh,
-                                     const std::vector<std::array<NodeId, 4>>& tetrahedra)
+                                     const SurfaceMesh3D& mesh,
+                                     const Tetrahedra& tetrahedra)
 {
     std::optional<Point3D> best;
     auto bestAngle = star.worstAngle;
     for (auto& candidate : candidates)
     {
-        auto angle = evaluate(nodeId, candidate, star, mesh, tetrahedra);
+        auto angle = worstAngleWithVertexAt(nodeId, candidate, star, mesh, tetrahedra);
         if (!angle || !(*angle > bestAngle)) continue;
         bestAngle = *angle;
         best = candidate;
@@ -329,30 +347,16 @@ std::optional<Point3D> bestCandidate(NodeId nodeId,
     return best;
 }
 
-std::vector<Point3D> gradientCandidates(const Point3D& start, const Vector3D& gradient, double step, const Placement& placement)
-{
-    std::vector<Point3D> candidates;
-    if (!(gradient.norm() > 0.0)) return candidates;
-    auto direction = tangential(gradient, placement);
-    if (!direction) return candidates;
-    for (int multiple = 1; multiple <= GRADIENT_STEPS; ++multiple)
-        if (auto candidate = place(start + *direction * step * multiple, placement)) candidates.push_back(*candidate);
-    return candidates;
-}
-
 /// Moves nodeId to the best candidate along its gradient. False when it cannot
 /// move or no candidate improves.
-bool tryToMove(NodeId nodeId,
-               const Neighbourhood& neighbourhood,
-               SurfaceMesh3D& mesh,
-               const std::vector<std::array<NodeId, 4>>& tetrahedra)
+bool tryToMove(NodeId nodeId, const PerturbationContext& context, SurfaceMesh3D& mesh, const Tetrahedra& tetrahedra)
 {
-    auto placement = placementOf(nodeId, neighbourhood, mesh);
-    if (!placement || neighbourhood.tetrahedraByNode[nodeId.value()].empty()) return false;
+    auto placement = placementOf(nodeId, context, mesh);
+    if (!placement) return false;
 
-    auto star = describeStar(nodeId, neighbourhood, mesh, tetrahedra);
+    auto star = describeStar(nodeId, context, mesh, tetrahedra);
     auto start = mesh.nodes[nodeId.value()];
-    auto step = STEP_FRACTION * star.nearestDistance;
+    auto step = STEP_FRACTION * star.nearestNeighbourDistance;
     auto gradient = gradientOfWorstAngle(nodeId, star, mesh, tetrahedra);
     auto best = bestCandidate(nodeId, gradientCandidates(start, gradient, step, *placement), star, mesh, tetrahedra);
     if (!best) return false;
@@ -360,18 +364,18 @@ bool tryToMove(NodeId nodeId,
     return true;
 }
 
-void logSummary(const std::vector<std::pair<double, std::size_t>>& initial,
-                const std::vector<std::pair<double, std::size_t>>& remaining,
+void logSummary(const Slivers& initial,
+                const Slivers& remaining,
                 std::size_t moved,
                 double sliverAngleDegrees,
-                const std::vector<std::array<NodeId, 4>>& tetrahedra,
+                const Tetrahedra& tetrahedra,
                 const SurfaceNodeClassification& classification)
 {
     std::map<std::array<int, 3>, int> remainingByKinds;
-    for (auto [angle, index] : remaining)
+    for (auto& sliver : remaining)
     {
         std::array<int, 3> kinds{};
-        for (auto nodeId : tetrahedra[index])
+        for (auto nodeId : tetrahedra[sliver.second])
             ++kinds[static_cast<std::size_t>(kindOf(nodeId, classification))];
         ++remainingByKinds[kinds];
     }

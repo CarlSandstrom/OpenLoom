@@ -224,15 +224,13 @@ TEST_F(VolumeMesher3DBoxWithHoleTest, AllBoundaryFacesCovered)
 TEST_F(VolumeMesher3DBoxWithHoleTest, FewSliversRemain)
 {
     double worst = 180.0;
-    size_t below15Degrees = 0;
+    std::size_t below15Degrees = 0;
     for (const auto& tetrahedron : mesh_.tetrahedra)
     {
-        auto angle = ElementGeometry3D::computeMinimumDihedralAngle(
-            {mesh_.nodes[tetrahedron[0].value()], mesh_.nodes[tetrahedron[1].value()],
-             mesh_.nodes[tetrahedron[2].value()], mesh_.nodes[tetrahedron[3].value()]});
+        auto angle = ElementGeometry3D::computeMinimumDihedralAngle(tetrahedron, mesh_.nodes);
         worst = std::min(worst, angle);
         if (angle < 15.0) ++below15Degrees;
     }
     EXPECT_GT(worst, 8.0);
-    EXPECT_LE(below15Degrees, 25u);
+    EXPECT_LE(below15Degrees, std::size_t{25});
 }

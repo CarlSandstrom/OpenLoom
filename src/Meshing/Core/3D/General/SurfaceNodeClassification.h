@@ -24,8 +24,9 @@ namespace Meshing
 /// A node on a CAD curve is fixed, and so is a node under two faces of one
 /// composite surface: it lies on the edge the composite dropped between them,
 /// so projecting it onto either face would pull it off the other. Every other
-/// node of a triangle belongs to the face of the first triangle that lists it.
-/// A node in neither map belongs to no triangle.
+/// node of a triangle belongs to the lowest face id among the faces whose
+/// triangles list it, so the classification is deterministic. A node in
+/// neither map belongs to no triangle.
 struct SurfaceNodeClassification
 {
     std::unordered_set<NodeId> fixedNodeIds;

@@ -3,6 +3,7 @@
 #include "Common/Types.h"
 #include <array>
 #include <optional>
+#include <vector>
 
 namespace Meshing
 {
@@ -40,6 +41,13 @@ public:
     /// for a flat one. Slivers have well-shaped faces and a radius-edge
     /// ratio near the ideal, so this is the measure that finds them.
     static double computeMinimumDihedralAngle(const std::array<Point3D, 4>& points);
+
+    /// The same, for a tetrahedron given as node ids into nodes.
+    static double computeMinimumDihedralAngle(const std::array<NodeId, 4>& tetrahedron,
+                                              const std::vector<Point3D>& nodes);
+
+    /// The smallest of a triangle's three interior angles, in degrees.
+    static double computeMinimumTriangleAngle(const std::array<Point3D, 3>& points);
 
     /// The angle in degrees between two triangles about their shared edge,
     /// each given by its third vertex: 0 when they are folded flat onto each
