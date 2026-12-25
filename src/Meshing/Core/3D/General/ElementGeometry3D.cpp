@@ -66,17 +66,26 @@ double ElementGeometry3D::computeMinimumDihedralAngle(const std::array<Point3D, 
         for (int j = i + 1; j < 4; ++j)
         {
             int k = 0;
-            while (k == i || k == j) ++k;
+            while (k == i || k == j)
+                ++k;
             int l = 6 - i - j - k;
-            Vector3D edge = points[j] - points[i];
-            Vector3D normal0 = edge.cross(points[k] - points[i]);
-            Vector3D normal1 = edge.cross(points[l] - points[i]);
-            auto denominator = normal0.norm() * normal1.norm();
-            if (!(denominator > 0.0)) return 0.0;
-            auto cosine = std::clamp(normal0.dot(normal1) / denominator, -1.0, 1.0);
-            minimum = std::min(minimum, std::acos(cosine) * 180.0 / std::numbers::pi);
+            minimum = std::min(minimum, computeDihedralAngle(points[i], points[j], points[k], points[l]));
         }
     return minimum;
+}
+
+double ElementGeometry3D::computeDihedralAngle(const Point3D& edgeStart,
+                                               const Point3D& edgeEnd,
+                                               const Point3D& apex0,
+                                               const Point3D& apex1)
+{
+    Vector3D edge = edgeEnd - edgeStart;
+    Vector3D normal0 = edge.cross(apex0 - edgeStart);
+    Vector3D normal1 = edge.cross(apex1 - edgeStart);
+    auto denominator = normal0.norm() * normal1.norm();
+    if (!(denominator > 0.0)) return 0.0;
+    auto cosine = std::clamp(normal0.dot(normal1) / denominator, -1.0, 1.0);
+    return std::acos(cosine) * 180.0 / std::numbers::pi;
 }
 
 std::optional<Point3D> ElementGeometry3D::computeOrthocenter(const TriangleElement& element) const

@@ -24,17 +24,21 @@ std::string belowMinimumFeatureWidthSuffix(const BoundaryDefectReport3D& report)
 
 } // namespace
 
-std::vector<NonManifoldRestrictedEdge> BoundaryDefectReporter::audit(const RestrictedFaceMap& restrictedFaces,
-                                                                     const Topology3D::Topology3D& topology,
-                                                                     const MeshData3D& meshData)
+std::vector<DefectiveRestrictedEdge> BoundaryDefectReporter::audit(const RestrictedFaceMap& restrictedFaces,
+                                                                   const Topology3D::Topology3D& topology,
+                                                                   const MeshData3D& meshData)
 {
-    return RestrictedFaceAudit::findNonManifoldEdges(restrictedFaces,
-                                                     RestrictedFaceAudit::buildEdgeToAdjacentSurfaces(topology),
-                                                     topology.getCompositeSurfaceCollection(),
-                                                     meshData);
+    auto edgeToAdjacentSurfaces = RestrictedFaceAudit::buildEdgeToAdjacentSurfaces(topology);
+    auto& composites = topology.getCompositeSurfaceCollection();
+    auto defects =
+        RestrictedFaceAudit::findNonManifoldEdges(restrictedFaces, edgeToAdjacentSurfaces, composites, meshData);
+    auto foldedEdges =
+        RestrictedFaceAudit::findFoldedEdges(restrictedFaces, edgeToAdjacentSurfaces, composites, meshData);
+    defects.insert(defects.end(), foldedEdges.begin(), foldedEdges.end());
+    return defects;
 }
 
-BoundaryDefectReport3D BoundaryDefectReporter::toReport(const std::vector<NonManifoldRestrictedEdge>& defects,
+BoundaryDefectReport3D BoundaryDefectReporter::toReport(const std::vector<DefectiveRestrictedEdge>& defects,
                                                         const MeshData3D& meshData,
                                                         const std::unordered_set<NodeId>& nodesBelowMinimumFeatureWidth,
                                                         const std::optional<std::vector<NodeId>>& renumbering)
@@ -68,10 +72,11 @@ void BoundaryDefectReporter::logSummary(const BoundaryDefectReport3D& report)
 {
     if (report.defects.empty()) return;
 
-    spdlog::warn("RCDTMesher: boundary defects -- {} missing face, {} excess face, {} surface mismatch{}",
+    spdlog::warn("RCDTMesher: boundary defects -- {} missing face, {} excess face, {} surface mismatch, {} folded{}",
                  count(report, BoundaryDefectKind3D::MissingFace),
                  count(report, BoundaryDefectKind3D::ExcessFace),
                  count(report, BoundaryDefectKind3D::SurfaceMismatch),
+                 count(report, BoundaryDefectKind3D::FoldedFaces),
                  belowMinimumFeatureWidthSuffix(report));
 }
 
@@ -88,6 +93,8 @@ BoundaryDefectKind3D toKind(RestrictedEdgeDefect defect)
         return BoundaryDefectKind3D::ExcessFace;
     case RestrictedEdgeDefect::SurfaceMismatch:
         return BoundaryDefectKind3D::SurfaceMismatch;
+    case RestrictedEdgeDefect::FoldedFaces:
+        return BoundaryDefectKind3D::FoldedFaces;
     }
     OPENLOOM_THROW_MESH(INVALID_OPERATION, "BoundaryDefectReporter: unknown RestrictedEdgeDefect");
 }

@@ -21,9 +21,10 @@ using RestrictedFaceMap = std::unordered_map<FaceKey, std::string, FaceKeyHash>;
 /// RestrictedFaceAudit::findNonManifoldEdges().
 using EdgeToAdjacentSurfacesMap = std::unordered_map<std::string, std::vector<std::string>>;
 
-/// How an edge's restricted-face coverage departs from what the CAD
-/// topology calls for -- see RestrictedFaceAudit::findNonManifoldEdges() for
-/// the invariant itself.
+/// How an edge's restricted faces are defective: their coverage departs from
+/// what the CAD topology calls for (see
+/// RestrictedFaceAudit::findNonManifoldEdges() for the invariant), or two of
+/// them are folded onto each other (RestrictedFaceAudit::findFoldedEdges()).
 enum class RestrictedEdgeDefect
 {
     /// Fewer incident faces than expected: a hole in the surface.
@@ -35,13 +36,16 @@ enum class RestrictedEdgeDefect
     /// e.g. two faces on an edge that lies in a surface's interior but that
     /// disagree about which surface, or a curve whose two incident faces
     /// both claim the same one of its two adjacent surfaces.
-    SurfaceMismatch
+    SurfaceMismatch,
+    /// Two faces on the edge folded flat onto each other, so they overlap.
+    /// Read off the geometry, not the face count.
+    FoldedFaces
 };
 
-/// An edge whose incident restricted faces do not match what the CAD
-/// topology calls for. surfaceId is the surface the edge is short of a face on
-/// when one is missing, otherwise the surface carrying the excess.
-struct NonManifoldRestrictedEdge
+/// An edge whose incident restricted faces are defective. surfaceId is the
+/// surface the edge is short of a face on when one is missing, the surface of
+/// one of the two faces for a fold, otherwise the surface carrying the excess.
+struct DefectiveRestrictedEdge
 {
     EdgeKey edge;
     std::string surfaceId;

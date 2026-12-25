@@ -20,7 +20,10 @@ enum class BoundaryDefectKind3D
     /// covered twice.
     ExcessFace,
     /// The expected number of triangles, but on the wrong surfaces.
-    SurfaceMismatch
+    SurfaceMismatch,
+    /// Two triangles on the edge folded flat onto each other, so they
+    /// overlap. RCDTMesher::meshSurface() refuses a mesh with one.
+    FoldedFaces
 };
 
 /// One boundary edge whose incident triangles do not match the CAD topology.
@@ -29,7 +32,8 @@ struct BoundaryDefect3D
     BoundaryDefectKind3D kind = BoundaryDefectKind3D::MissingFace;
 
     /// The surface the edge is short of a triangle on when one is missing,
-    /// otherwise the surface carrying the excess.
+    /// the surface of one of the two triangles for a fold, otherwise the
+    /// surface carrying the excess.
     std::string surfaceId;
 
     std::array<Point3D, 2> endpoints;

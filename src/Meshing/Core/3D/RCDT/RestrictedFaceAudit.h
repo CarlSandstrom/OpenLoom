@@ -19,12 +19,15 @@ namespace Meshing
 {
 
 /**
- * @brief Checks the restricted-face set against the coverage the CAD topology
- * calls for. RCDTMesher::meshVolume() refuses a boundary with a face missing.
+ * @brief Checks the restricted-face set for defects: edges whose face count
+ * departs from what the CAD topology calls for (findNonManifoldEdges()), and
+ * edges carrying two faces folded onto each other (findFoldedEdges()).
+ * RCDTMesher::meshVolume() refuses a boundary with a face missing,
+ * RCDTMesher::meshSurface() one with a fold.
  *
  * Free functions rather than a class: everything here is a pure function of
- * the restricted-face set plus the topology lookup, so there is no state worth
- * owning.
+ * the restricted-face set plus the topology lookup and the node coordinates,
+ * so there is no state worth owning.
  *
  * Read-only and downstream of restriction: it reads the face set, it never
  * asks whether a face should have been in it, and it removes nothing -- the
@@ -75,11 +78,29 @@ EdgeToAdjacentSurfacesMap buildEdgeToAdjacentSurfaces(const Topology3D::Topology
 ///
 /// Surfaces are compared by composite id: faces on two members of one
 /// composite count as one surface, and a reported surfaceId is a composite id.
-std::vector<NonManifoldRestrictedEdge> findNonManifoldEdges(
+std::vector<DefectiveRestrictedEdge> findNonManifoldEdges(
     const RestrictedFaceMap& restrictedFaces,
     const EdgeToAdjacentSurfacesMap& edgeToAdjacentSurfaces,
     const Topology3D::CompositeSurfaceCollection& composites,
     const MeshData3D& meshData);
+
+/// Every edge carrying two restricted faces folded flat onto each other: the
+/// angle between them about the edge is under 1 degree, so they cover the same
+/// piece of surface -- as when a near-flat tetrahedron has all four of its
+/// faces restricted. The count can be right on such an edge, so
+/// findNonManifoldEdges() does not see it. The faces may be on any surfaces and
+/// the edge may carry any number of them: a junction of many surfaces is legal,
+/// two faces lying on top of each other is not.
+///
+/// Exempt is a pair on an edge along a CAD curve whose faces lie on two
+/// different surfaces both adjacent to that curve: the CAD may close to a
+/// knife edge there. edgeToAdjacentSurfaces is buildEdgeToAdjacentSurfaces()'s
+/// lookup. Surfaces are compared by composite id, and a reported surfaceId is
+/// the composite id of one face of the folded pair.
+std::vector<DefectiveRestrictedEdge> findFoldedEdges(const RestrictedFaceMap& restrictedFaces,
+                                                     const EdgeToAdjacentSurfacesMap& edgeToAdjacentSurfaces,
+                                                     const Topology3D::CompositeSurfaceCollection& composites,
+                                                     const MeshData3D& meshData);
 
 } // namespace RestrictedFaceAudit
 
