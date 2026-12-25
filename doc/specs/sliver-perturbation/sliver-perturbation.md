@@ -12,7 +12,7 @@ Add a `SliverPerturber` that runs after surface smoothing in volume mode. For ea
 ## 2. Goal
 
 1. Volume meshes from `RCDTMesher::meshVolume()` have a better worst dihedral angle, and fewer tets below `sliverDihedralAngleDegrees`, than without perturbation. This holds on both BoxWithHole and ThinCapBoxVolume.
-2. No perturbation move inverts a tetrahedron, or lowers the smallest angle of any surface triangle below its value before the move.
+2. No perturbation move inverts a tetrahedron. No move lowers a surface triangle's smallest angle unless it stays at or above `minAngleDegrees` (default 30°).
 3. Every sliver left is either one with no movable vertex, or is counted in an info log line by vertex kind.
 4. BoxWithHole run time grows by at most 20% (about 28 s → at most 34 s on this machine).
 
@@ -38,21 +38,19 @@ Add a `SliverPerturber` that runs after surface smoothing in volume mode. For ea
    `struct SurfaceNodeClassification { std::unordered_set<NodeId> fixedNodeIds; std::unordered_map<NodeId, std::string> nodeToFace; static SurfaceNodeClassification of(const SurfaceMesh3D&, const Topology3D::CompositeSurfaceCollection&); };`
    A node in neither map is interior.
 2. **`SliverPerturber`** in `Meshing/Core/3D/General/`:
-   `static void perturb(const Geometry3D::GeometryCollection3D&, const Topology3D::CompositeSurfaceCollection&, SurfaceMesh3D& mesh, const std::vector<std::array<NodeId, 4>>& tetrahedra, double sliverAngleDegrees, std::size_t passes);`
+   `static void perturb(const Geometry3D::GeometryCollection3D&, const Topology3D::CompositeSurfaceCollection&, SurfaceMesh3D& mesh, const std::vector<std::array<NodeId, 4>>& tetrahedra, const SurfaceMesh3DQualitySettings& quality);`
+   It reads `sliverDihedralAngleDegrees`, `minAngleDegrees` and `sliverPerturbationPasses`.
    1. Each pass collects the tets below `sliverAngleDegrees`, worst first, with ties broken by element order. It tries their non-fixed vertices in turn and moves at most one vertex per sliver, as `SliverExuder` does. It stops early when a pass moves nothing.
-   2. **Candidate moves** for vertex `v`, step length `s = STEP_FRACTION · d`, where `d` is the distance from `v` to its nearest neighbour in the tetrahedra:
-      1. First, a direction that raises the angle. It is the numerical gradient of the worst tet's smallest dihedral angle in `v`'s star, tried at `s·k` for `k = 1..GRADIENT_STEPS`.
-      2. Then, if that fails and step 2's measurement keeps it (see Implementation step 2), a fixed set of directions tried in a fixed order: the 26 directions of the unit cube's faces, edges and corners. For a surface vertex, these are projected onto the tangent plane, and any that come out shorter than half their length are dropped. No random numbers anywhere: the result must be exactly reproducible on every platform and standard library. A fixed-seed `std::mt19937` is not enough, because the standard leaves its distributions implementation-defined.
-      3. For a surface vertex, the direction is projected onto the plane through `v` normal to its surface, and the moved point onto its surface (`nodeToFace`).
+   2. **Candidate moves** for vertex `v`: steps of `s·k`, for `k = 1..GRADIENT_STEPS`, along the numerical gradient of the worst tet's smallest dihedral angle in `v`'s star, with `s = STEP_FRACTION · d` and `d` the distance from `v` to its nearest neighbour. For a surface vertex, the gradient is projected onto the tangent plane (dropped if less than half of it is left), and each moved point is projected onto its surface (`nodeToFace`). There is no fallback direction set. Measured on BoxWithHole, CGAL-style fixed directions cost +27% run time under the "no worse" rule, and without it they ended worse than the gradient alone (36 vs 8 below 15°).
    3. **A move is accepted** only if all of these hold:
       1. no tet in `v`'s star is inverted (orientation sign);
       2. the smallest dihedral angle over `v`'s star strictly rises;
-      3. no surface triangle containing `v` has a smaller minimum angle than before the move.
-      The first accepted candidate wins.
+      3. no surface triangle containing `v` ends up below the smaller of its angle before the move and `minAngleDegrees`. An earlier "no worse at all" rule blocked most moves (BoxWithHole 49 → 46), against 49 → 21 with this floor.
+      The best accepted candidate on the line wins.
    4. At the end it logs one info line: slivers before and after, worst angle before and after, and the remaining slivers counted by vertex kinds (fixed / surface / interior).
 3. **Wiring.** `RCDTMesher::buildSurfaceMesh()` calls `SliverPerturber::perturb()` in volume mode after smoothing and before `synchronizeNodePositions()`, whether or not smoothing ran. The tetrahedra are extracted once and shared by both steps. To do that, restructure `smoothSurfaceMesh()` so it no longer returns early before the perturber.
-4. **Setting.** Add `std::size_t sliverPerturbationPasses = 10` to `SurfaceMesh3DQualitySettings` (0 disables perturbation). It is separate from `smoothingIterations`: `SliverExuderTest` needs exudation without moved nodes, and perturbation must not hide behind an unrelated flag.
-5. **Budget.** If BoxWithHole goes over +20%, cut candidates per vertex (`GRADIENT_STEPS`, then the fixed directions) before cutting passes, because later passes reach slivers whose neighbours moved in earlier ones. Measure both before settling.
+4. **Setting.** Add `std::size_t sliverPerturbationPasses = 10` (in step 2) to `SurfaceMesh3DQualitySettings` (0 disables perturbation). It is separate from `smoothingIterations`: `SliverExuderTest` needs exudation without moved nodes, and perturbation must not hide behind an unrelated flag.
+5. **Budget.** If BoxWithHole goes over +20%, cut `GRADIENT_STEPS` before cutting passes, because later passes reach slivers whose neighbours moved in earlier ones. Measured gradient-only: about +3%.
 6. **Invariants.** The surface triangles and tetrahedra connectivity are unchanged. Curve, corner and composite-seam nodes never move. A surface node always ends up on its surface (it projected successfully). The output is bitwise reproducible: no random numbers, and iteration follows element and node order, never `unordered_*` order.
 
 ## 6. Acceptance criteria
@@ -60,7 +58,7 @@ Add a `SliverPerturber` that runs after surface smoothing in volume mode. For ea
 1. `cmake --build build -j$(nproc)` builds with no new warnings.
 2. `ctest --test-dir build/tests -j$(nproc) -LE slow --output-on-failure`: all pass.
 3. After step 1 (the refactor), `TIER=full ./scripts/refactor-check.sh` reports all 60 outputs unchanged.
-4. New unit test `SliverPerturberTest.RaisesAHandBuiltSliver`. The mesh is a hand-built `SurfaceMesh3D` with tetrahedra: a sliver whose one vertex is interior, inside a fixed convex hull of surface triangles listed in `edgeNodeIds`. After `perturb()`: the worst angle is higher, no tetrahedron is inverted, and every fixed node is unmoved.
+4. New unit test `SliverPerturberTest.RaisesAHandBuiltSliver`: a single flat tetrahedron whose three base nodes are fixed (listed in `edgeNodeIds`) and whose apex is interior. After `perturb()`: the worst angle has risen by more than 1°, the orientation is unchanged, and the base nodes are unmoved.
 5. New test `SliverPerturberTest.MovesNeitherCurveNodesNorConnectivity` on the ThinCap box model, perturbation on vs off, smoothing off:
    1. tetrahedra and boundary triangles are identical as sets;
    2. every node in `edgeNodeIds` has the same coordinates;
@@ -76,23 +74,23 @@ Add a `SliverPerturber` that runs after surface smoothing in volume mode. For ea
 
 1. The perturber runs on the extracted mesh (`SurfaceMesh3D::nodes`), not in the weighted triangulation. So weights and restriction no longer matter by then, and it can come after `SliverExuder`. CGAL runs perturbation before exudation, but CGAL's version changes connectivity.
 2. Sliver means the same thing as in exudation and the smoothing guard: smallest dihedral angle below `sliverDihedralAngleDegrees`.
-3. The gradient move follows CGAL's `Dihedral_angle_perturbation` (about 40 steps of 0.05). CGAL's `Li_random_perturbation` is replaced by the fixed 26 directions to keep results reproducible. The starting constants are `STEP_FRACTION = 0.05` and `GRADIENT_STEPS = 10`. The fixed directions are tried at step `s`. The default `sliverPerturbationPasses` is 10, like `SliverExuder::MAXIMUM_PASSES`.
-4. "Surface triangle no worse" means the triangle's minimum interior angle only. Chord deviation is not checked, the same as in `SurfaceMeshSmoother`, which also moves surface nodes by projection without checking it.
+3. The gradient move follows CGAL's `Dihedral_angle_perturbation` (about 40 steps of 0.05). CGAL's random perturbation is left out, for reproducibility, and so is a fixed-direction substitute, by measurement. The constants are `STEP_FRACTION = 0.05` and `GRADIENT_STEPS = 10`. The default `sliverPerturbationPasses` is 10, like `SliverExuder::MAXIMUM_PASSES`.
+4. The surface-triangle floor applies to the triangle's minimum interior angle only. Chord deviation is not checked, the same as in `SurfaceMeshSmoother`, which also moves surface nodes by projection without checking it.
 5. The surface normal for the tangent projection comes from the `ISurface3D` of `nodeToFace` at the projected point. A node whose projection fails stays where it is.
 6. Moves are applied one vertex at a time, Gauss-Seidel style, not as a sweep. So `TetrahedronInversionGuard`'s simultaneous-move logic is not needed, and the perturber checks only `v`'s star.
 7. A star-to-node index is built once per call. The tetrahedra are referenced, not copied.
-8. The numerical gradient uses central differences with `h = 1e-3 · d`, and the 26 directions are a constant table in the `.cpp`.
+8. The numerical gradient uses central differences with `h = 1e-3 · d`.
 9. The info log line replaces any need for a new `BoundaryDefectReport3D` field. Remaining slivers are not reported to callers.
 10. `doc/RCDT_Current.md` and `doc/RCDT_Techniques.md` get a perturbation entry, and the Key Modules row for `Meshing/Core/3D/General/` names `SliverPerturber` and `SurfaceNodeClassification`.
 11. The work is one reviewable change of four commits on the existing `ope-221` branch, together with the re-pumping commit.
 
 ## 8. Open questions
 
-None. The fallback decision is a measurement in step 2 (Design 2.2.2 and step 2).
+None. Step 2 settled the fallback (dropped) and the surface-triangle rule (the `minAngleDegrees` floor). The measurements are in the OPE-221 comments.
 
 ## 9. Implementation steps
 
 1. **Refactor**: extract `SurfaceNodeClassification` from `SurfaceMeshSmoother.cpp` and make the smoother use it. Check: criteria 1, 2 and 3. Offer a commit.
-2. **Add `SliverPerturber`** and `RaisesAHandBuiltSliver`. Not wired into `RCDTMesher` yet. Check: criteria 1, 2 and 4, plus goldens unchanged (criterion 3). Then decide the fallback by measurement, with temporary local wiring that is not committed: run BoxWithHole with the gradient alone and with the gradient plus the fixed directions. Keep the fixed directions only if they lower the final count below 15°; otherwise delete them before committing. Record both counts on OPE-221.
-3. **Wire it into `RCDTMesher::buildSurfaceMesh()`** after smoothing, sharing the extracted tetrahedra. Add `sliverPerturbationPasses` (default 10), set it to 0 in `SliverExuderTest`, and add `MovesNeitherCurveNodesNorConnectivity`. Check: criteria 2, 5, 7, 8, 9 and 11. Re-bless BoxWithHole and ThinCapBoxVolume.
+2. **Add `SliverPerturber`**, `RaisesAHandBuiltSliver` and the `sliverPerturbationPasses` setting (default 10; `perturb()` reads it). Not wired into `RCDTMesher` yet. Check: criteria 1, 2 and 4, plus goldens unchanged (criterion 3). Done: the fallback was measured and dropped, and the triangle rule became the `minAngleDegrees` floor.
+3. **Wire it into `RCDTMesher::buildSurfaceMesh()`** after smoothing, sharing the extracted tetrahedra. Set `sliverPerturbationPasses` to 0 in `SliverExuderTest`, and add `MovesNeitherCurveNodesNorConnectivity`. Check: criteria 2, 5, 7, 8, 9 and 11. Re-bless BoxWithHole and ThinCapBoxVolume.
 4. **Add `ImprovesBoxWithHoleSlivers`** with the measured thresholds, and update the docs (Assumption 10). Check: criteria 6, 10, and `./scripts/check-docs.sh` OK. Record the final numbers on OPE-221.
