@@ -41,8 +41,8 @@ int orientationOf(const std::array<NodeId, 4>& tetrahedron, const SurfaceMesh3D&
 }
 
 /// The ThinCapBoxVolume example's model, a 10 mm box with a pocket cut from
-/// below that leaves a 1 mm cap, meshed with smoothing off so the only moves
-/// are the perturber's.
+/// below that leaves a 1 mm cap, meshed with smoothing and swapping off so the
+/// only changes are the perturber's moves.
 VolumeMesh3D meshThinCapBox(std::size_t perturbationPasses)
 {
     TopoDS_Shape box = BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape();
@@ -52,6 +52,7 @@ VolumeMesh3D meshThinCapBox(std::size_t perturbationPasses)
     SurfaceMesh3DQualitySettings quality;
     quality.smoothingIterations = 0;
     quality.sliverPerturbationPasses = perturbationPasses;
+    quality.sliverSwapPasses = 0;
 
     VolumeMesher3D mesher(converter.getGeometryCollection(), converter.getTopology(),
                           Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0), quality);
