@@ -41,6 +41,14 @@ public:
     /// ratio near the ideal, so this is the measure that finds them.
     static double computeMinimumDihedralAngle(const std::array<Point3D, 4>& points);
 
+    /// The angle in degrees between two triangles about their shared edge,
+    /// each given by its third vertex: 0 when they are folded flat onto each
+    /// other, 180 when they continue each other. 0 when either is degenerate.
+    static double computeDihedralAngle(const Point3D& edgeStart,
+                                       const Point3D& edgeEnd,
+                                       const Point3D& apex0,
+                                       const Point3D& apex1);
+
 private:
     const MeshData3D& mesh_;
 };

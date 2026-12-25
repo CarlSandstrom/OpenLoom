@@ -93,7 +93,13 @@ RestrictedFaceMap refineVolume(MeshingContext3D& context,
                                const Topology3D::Topology3D& topology,
                                const SurfaceMesh3DQualitySettings& qualitySettings,
                                double minimumEdgeLength);
+std::unique_ptr<BoundaryDefectReport3D> reportBoundaryDefects(const std::vector<DefectiveRestrictedEdge>& defects,
+                                                              const MeshData3D& meshData,
+                                                              const std::unordered_set<NodeId>& flooredNodes,
+                                                              std::vector<NarrowSurface3D> narrowSurfaces,
+                                                              std::vector<AutomaticComposite3D> automaticComposites);
 void requireClosedBoundary(const BoundaryDefectReport3D& report);
+void requireNoFoldedFaces(const BoundaryDefectReport3D& report);
 } // namespace
 
 RCDTMesher::RCDTMesher(const Geometry3D::GeometryCollection3D& geometry,
@@ -128,14 +134,18 @@ void RCDTMesher::meshSurface()
                                                   boundary.sizes.minimumBallSize,
                                                   qualitySettings_.chordDeviationTolerance);
     auto restrictedFaces = refineSurface(context, topology, qualitySettings_, boundary.sizes.minimumEdgeLength);
-    auto defects = BoundaryDefectReporter::audit(restrictedFaces, topology, context.getMeshData());
-    auto renumbering = buildSurfaceMesh(context, topology, restrictedFaces, false);
 
-    boundaryDefects_ = std::make_unique<BoundaryDefectReport3D>(
-        BoundaryDefectReporter::toReport(defects, context.getMeshData(), flooredNodes, renumbering));
-    boundaryDefects_->narrowSurfaces = std::move(boundary.narrowSurfaces);
-    boundaryDefects_->automaticComposites = std::move(boundary.automaticComposites);
-    BoundaryDefectReporter::logSummary(*boundaryDefects_);
+    // The report is kept even when it refuses, so a caller can see where the
+    // folds are.
+    auto defects = BoundaryDefectReporter::audit(restrictedFaces, topology, context.getMeshData());
+    boundaryDefects_ = reportBoundaryDefects(defects, context.getMeshData(), flooredNodes,
+                                             std::move(boundary.narrowSurfaces),
+                                             std::move(boundary.automaticComposites));
+    requireNoFoldedFaces(*boundaryDefects_);
+
+    auto renumbering = buildSurfaceMesh(context, topology, restrictedFaces, false);
+    boundaryDefects_->defects =
+        BoundaryDefectReporter::toReport(defects, context.getMeshData(), flooredNodes, renumbering).defects;
 }
 
 void RCDTMesher::meshVolume()
@@ -156,11 +166,9 @@ void RCDTMesher::meshVolume()
     // Meshing step 7, first part: the closed-boundary check. The report is kept
     // even when it refuses, so a caller can see where the holes are.
     auto defects = BoundaryDefectReporter::audit(restrictedFaces, topology, context.getMeshData());
-    boundaryDefects_ = std::make_unique<BoundaryDefectReport3D>(
-        BoundaryDefectReporter::toReport(defects, context.getMeshData(), flooredNodes));
-    boundaryDefects_->narrowSurfaces = std::move(boundary.narrowSurfaces);
-    boundaryDefects_->automaticComposites = std::move(boundary.automaticComposites);
-    BoundaryDefectReporter::logSummary(*boundaryDefects_);
+    boundaryDefects_ = reportBoundaryDefects(defects, context.getMeshData(), flooredNodes,
+                                             std::move(boundary.narrowSurfaces),
+                                             std::move(boundary.automaticComposites));
     requireClosedBoundary(*boundaryDefects_);
 
     buildSurfaceMesh(context, topology, restrictedFaces, true);
@@ -447,10 +455,26 @@ RestrictedFaceMap refineVolume(MeshingContext3D& context,
     return restrictedFaces;
 }
 
+// The report of the defects the audit found, without node IDs (no mesh has
+// been built yet), logged.
+std::unique_ptr<BoundaryDefectReport3D> reportBoundaryDefects(const std::vector<DefectiveRestrictedEdge>& defects,
+                                                              const MeshData3D& meshData,
+                                                              const std::unordered_set<NodeId>& flooredNodes,
+                                                              std::vector<NarrowSurface3D> narrowSurfaces,
+                                                              std::vector<AutomaticComposite3D> automaticComposites)
+{
+    auto report = std::make_unique<BoundaryDefectReport3D>(
+        BoundaryDefectReporter::toReport(defects, meshData, flooredNodes));
+    report->narrowSurfaces = std::move(narrowSurfaces);
+    report->automaticComposites = std::move(automaticComposites);
+    BoundaryDefectReporter::logSummary(*report);
+    return report;
+}
+
 // Only a hole is refused: it lets AmbientTetrahedronRemover's flood fill walk
-// into the solid and delete its tetrahedra (OPE-185). An excess or
-// surface-mismatched face still separates inside from outside, so those are
-// reported to the caller but do not stop the volume mesh.
+// into the solid and delete its tetrahedra (OPE-185). An excess,
+// surface-mismatched or folded face still separates inside from outside, so
+// those are reported to the caller but do not stop the volume mesh.
 void requireClosedBoundary(const BoundaryDefectReport3D& report)
 {
     auto missingFaceEdges = BoundaryDefectReporter::count(report, BoundaryDefectKind3D::MissingFace);
@@ -463,8 +487,24 @@ void requireClosedBoundary(const BoundaryDefectReport3D& report)
                             " with an excess face, " +
                             std::to_string(
                                 BoundaryDefectReporter::count(report, BoundaryDefectKind3D::SurfaceMismatch)) +
-                            " surface mismatch), so the solid's interior cannot be separated "
+                            " surface mismatch, " +
+                            std::to_string(BoundaryDefectReporter::count(report, BoundaryDefectKind3D::FoldedFaces)) +
+                            " folded), so the solid's interior cannot be separated "
                             "from the ambient tetrahedra; see getBoundaryDefects()");
+}
+
+// Of the defects only a fold is refused: two triangles lying on top of each
+// other are no surface at all, while the others are reported to the caller
+// (OPE-215). An edge carrying many triangles is not a fold -- several
+// surfaces may meet there.
+void requireNoFoldedFaces(const BoundaryDefectReport3D& report)
+{
+    auto foldedEdges = BoundaryDefectReporter::count(report, BoundaryDefectKind3D::FoldedFaces);
+    if (foldedEdges == 0) return;
+
+    OPENLOOM_THROW_MESH(GENERATION_FAILED,
+                        "RCDTMesher::meshSurface: " + std::to_string(foldedEdges) +
+                            " edges carry two triangles folded onto each other; see getBoundaryDefects()");
 }
 
 } // namespace

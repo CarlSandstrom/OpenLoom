@@ -440,6 +440,16 @@ the solid. Excess and surface-mismatched faces don't open such a path, so they
 are reported but not refused, and a missing face is refused even when it is
 flagged as below the minimum feature width. Read-only: nothing is removed.
 
+The count misses one defect: two faces folded flat onto each other on an edge
+whose count is right, as OPE-214's flat sliver produced with all four of its
+faces restricted. `findFoldedEdges` checks the geometry instead: two faces on
+one edge less than 1° apart about it are reported as `FoldedFaces`, whatever
+surfaces they are on and however many faces the edge carries, and
+`meshSurface()` refuses a mesh with one (OPE-215). One pair is exempt: on an
+edge along a CAD curve, faces on two different surfaces that both meet at that
+curve, since the CAD itself may close to a knife edge there. Measured: on every golden
+model and clip-4 no two faces on an edge are closer than 16°.
+
 ### Ambient classification and removal
 `Core/3D/RCDT/AmbientTetrahedronClassifier`, `Core/3D/RCDT/AmbientTetrahedronRemover`
 

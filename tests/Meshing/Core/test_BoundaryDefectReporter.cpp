@@ -35,7 +35,7 @@ struct OpenSquare
     NodeId n1{0};
     NodeId n2{0};
     NodeId n3{0};
-    std::vector<NonManifoldRestrictedEdge> defects;
+    std::vector<DefectiveRestrictedEdge> defects;
 
     OpenSquare()
     {
