@@ -63,7 +63,7 @@ Add a `SliverPerturber` that runs after surface smoothing in volume mode. For ea
    1. tetrahedra and boundary triangles are identical as sets;
    2. every node in `edgeNodeIds` has the same coordinates;
    3. the worst dihedral angle is strictly higher with perturbation on.
-6. New slow test `SliverPerturberTest.ImprovesBoxWithHoleSlivers`: the worst angle and the count below 15° beat the pre-perturbation values (5.88°, 49), with the thresholds set from the measured result. A test that builds a mesh is tagged slow when it takes more than a few seconds.
+6. New test `VolumeMesher3DBoxWithHoleTest.FewSliversRemain`, in the existing slow fixture so BoxWithHole is meshed once: worst angle above 8.0° and at most 25 tets below 15° (measured 8.37° and 21; 5.88° and 49 before perturbation).
 7. `SliverExuderTest.ThinCapSliversImproveWithoutTouchingTheBoundary` passes with `sliverPerturbationPasses = 0` in its helper.
 8. `time ./build/src/Examples/3D/Volume/BoxWithHole`: real time at most 1.2 × the time measured on the step-1 commit, both measured in the same session.
 9. `TIER=full ./scripts/refactor-check.sh` after step 3 changes only the BoxWithHole and ThinCapBoxVolume outputs. Everything else stays unchanged. Re-bless with `--accept`.
@@ -93,4 +93,4 @@ None. Step 2 settled the fallback (dropped) and the surface-triangle rule (the `
 1. **Refactor**: extract `SurfaceNodeClassification` from `SurfaceMeshSmoother.cpp` and make the smoother use it. Check: criteria 1, 2 and 3. Offer a commit.
 2. **Add `SliverPerturber`**, `RaisesAHandBuiltSliver` and the `sliverPerturbationPasses` setting (default 10; `perturb()` reads it). Not wired into `RCDTMesher` yet. Check: criteria 1, 2 and 4, plus goldens unchanged (criterion 3). Done: the fallback was measured and dropped, and the triangle rule became the `minAngleDegrees` floor.
 3. **Wire it into `RCDTMesher::buildSurfaceMesh()`** after smoothing, sharing the extracted tetrahedra. Set `sliverPerturbationPasses` to 0 in `SliverExuderTest`, and add `MovesNeitherCurveNodesNorConnectivity`. Check: criteria 2, 5, 7, 8, 9 and 11. Re-bless BoxWithHole and ThinCapBoxVolume.
-4. **Add `ImprovesBoxWithHoleSlivers`** with the measured thresholds, and update the docs (Assumption 10). Check: criteria 6, 10, and `./scripts/check-docs.sh` OK. Record the final numbers on OPE-221.
+4. **Add `FewSliversRemain`** to `VolumeMesher3DBoxWithHoleTest` with the measured thresholds, and update the docs (Assumption 10). Check: criteria 6, 10, and `./scripts/check-docs.sh` OK. Record the final numbers on OPE-221.

@@ -1,4 +1,5 @@
 #include "Geometry/3D/Base/DiscretizationSettings3D.h"
+#include "Meshing/Core/3D/General/ElementGeometry3D.h"
 #include "Meshing/Core/3D/General/SizingFieldBuilder3D.h"
 #include "Meshing/Core/3D/Volume/VolumeMesher3D.h"
 #include "Meshing/Data/3D/SurfaceMesh3DQualitySettings.h"
@@ -47,6 +48,7 @@ using namespace Meshing;
 //      triangles
 //   3. Its volume matches the analytic value for box-minus-cylinder
 //   4. Every declared boundary face group carries triangles
+//   5. Exudation and perturbation leave few slivers, none badly flat
 // ============================================================================
 
 class VolumeMesher3DBoxWithHoleTest : public ::testing::Test
@@ -210,4 +212,27 @@ TEST_F(VolumeMesher3DBoxWithHoleTest, AllBoundaryFacesCovered)
     EXPECT_FALSE(mesh_.boundaryFaceTriangleIds.empty());
     for (const auto& [surfaceId, triangleIds] : mesh_.boundaryFaceTriangleIds)
         EXPECT_FALSE(triangleIds.empty()) << "Boundary face " << surfaceId << " has no triangles";
+}
+
+// ============================================================================
+// 5. Few slivers are left
+// ============================================================================
+
+// Before SliverPerturber this mesh had 49 tetrahedra below 15 degrees, the
+// worst at 5.88. With it: 21, the worst at 8.37 (OPE-221). The bounds sit
+// just outside those measured values, so a regression in either step fails.
+TEST_F(VolumeMesher3DBoxWithHoleTest, FewSliversRemain)
+{
+    double worst = 180.0;
+    size_t below15Degrees = 0;
+    for (const auto& tetrahedron : mesh_.tetrahedra)
+    {
+        auto angle = ElementGeometry3D::computeMinimumDihedralAngle(
+            {mesh_.nodes[tetrahedron[0].value()], mesh_.nodes[tetrahedron[1].value()],
+             mesh_.nodes[tetrahedron[2].value()], mesh_.nodes[tetrahedron[3].value()]});
+        worst = std::min(worst, angle);
+        if (angle < 15.0) ++below15Degrees;
+    }
+    EXPECT_GT(worst, 8.0);
+    EXPECT_LE(below15Degrees, 25u);
 }
