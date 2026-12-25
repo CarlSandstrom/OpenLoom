@@ -51,6 +51,7 @@ bool destroysRestrictedFace(NodeId nodeId,
                             const MeshData3D& meshData,
                             const RestrictedFaceMap& restrictedFaces);
 std::unordered_set<FaceKey, FaceKeyHash> facesOf(const std::vector<ElementId>& elements, const MeshData3D& meshData);
+std::unordered_set<NodeId> weightedNodesOf(const MeshData3D& meshData);
 
 } // namespace
 
@@ -61,7 +62,8 @@ SliverExuder::SliverExuder(MeshingContext3D& context,
     context_(&context),
     restriction_(&restriction),
     restrictedFaces_(&restrictedFaces),
-    sliverAngleDegrees_(sliverAngleDegrees)
+    sliverAngleDegrees_(sliverAngleDegrees),
+    protectingBallNodes_(weightedNodesOf(context.getMeshData()))
 {
 }
 
@@ -116,7 +118,7 @@ std::vector<std::pair<double, ElementId>> SliverExuder::findSlivers() const
 bool SliverExuder::pumpVertex(NodeId nodeId)
 {
     auto& meshData = context_->getMeshData();
-    if (isBoundingNode(nodeId, meshData) || meshData.getNode(nodeId)->getWeight() != 0.0) return false;
+    if (isBoundingNode(nodeId, meshData) || protectingBallNodes_.contains(nodeId)) return false;
 
     auto candidates = findCandidates(nodeId);
     std::sort(candidates.begin(), candidates.end(),
@@ -127,8 +129,9 @@ bool SliverExuder::pumpVertex(NodeId nodeId)
     return false;
 }
 
-/// Every tried weight whose retriangulation is valid and improves the worst
-/// angle among the tetrahedra it replaces. Read-only.
+/// Every tried weight, between the vertex's current weight and the limit,
+/// whose retriangulation is valid and improves the worst angle among the
+/// tetrahedra it replaces.
 std::vector<SliverExuder::Candidate> SliverExuder::findCandidates(NodeId nodeId) const
 {
     auto& meshData = context_->getMeshData();
@@ -141,11 +144,13 @@ std::vector<SliverExuder::Candidate> SliverExuder::findCandidates(NodeId nodeId)
             if (otherId != nodeId)
                 nearestSquared = std::min(nearestSquared, (meshData.getNode(otherId)->getCoordinates() - point).squaredNorm());
     auto maximumWeight = SQUARED_DELTA * nearestSquared;
+    auto currentWeight = meshData.getNode(nodeId)->getWeight();
 
     std::vector<Candidate> candidates;
+    if (maximumWeight <= currentWeight) return candidates;
     for (int step = 1; step <= WEIGHT_STEPS; ++step)
     {
-        auto weight = maximumWeight * step / WEIGHT_STEPS;
+        auto weight = currentWeight + (maximumWeight - currentWeight) * step / WEIGHT_STEPS;
         auto cavity = RegularConflictRegion::findForWeightIncrease(nodeId, weight, meshData, connectivity);
         auto after = worstAngleAfter(nodeId, cavity, meshData, context_->getOperations().getQueries());
         if (!after) continue;
@@ -287,6 +292,14 @@ std::unordered_set<FaceKey, FaceKeyHash> facesOf(const std::vector<ElementId>& e
         for (auto& faceNodes : dynamic_cast<const TetrahedronElement*>(meshData.getElement(elementId))->getFaces())
             faces.insert(FaceKey(faceNodes));
     return faces;
+}
+
+std::unordered_set<NodeId> weightedNodesOf(const MeshData3D& meshData)
+{
+    std::unordered_set<NodeId> weighted;
+    for (auto& [nodeId, node] : meshData.getNodes())
+        if (node->getWeight() != 0.0) weighted.insert(nodeId);
+    return weighted;
 }
 
 } // namespace
