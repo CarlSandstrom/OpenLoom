@@ -33,9 +33,10 @@ VolumeMesh3D meshThinCapBox(double sliverDihedralAngleDegrees)
 
     SurfaceMesh3DQualitySettings quality;
     quality.sliverDihedralAngleDegrees = sliverDihedralAngleDegrees;
-    // Smoothing moves boundary nodes, so with it off both runs keep the
-    // refined positions and differ only by exudation.
+    // Smoothing and perturbation move nodes, so with both off the runs keep
+    // the refined positions and differ only by exudation.
     quality.smoothingIterations = 0;
+    quality.sliverPerturbationPasses = 0;
 
     VolumeMesher3D mesher(converter.getGeometryCollection(), converter.getTopology(),
                           Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0), quality);
