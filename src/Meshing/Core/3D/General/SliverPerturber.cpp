@@ -5,6 +5,7 @@
 #include "Geometry/3D/Base/ISurface3D.h"
 #include "Meshing/Core/3D/General/ElementGeometry3D.h"
 #include "Meshing/Core/3D/General/RobustPredicates3D.h"
+#include "Meshing/Core/3D/General/SliverFinder.h"
 #include "Meshing/Core/3D/General/SurfaceNodeClassification.h"
 #include "Meshing/Core/3D/General/SurfaceProjector.h"
 #include "Meshing/Data/3D/SurfaceMesh3D.h"
@@ -95,7 +96,6 @@ PerturbationContext buildContext(const Geometry3D::GeometryCollection3D& geometr
                                  double triangleAngleBoundDegrees,
                                  const SurfaceMesh3D& mesh,
                                  const Tetrahedra& tetrahedra);
-Slivers findSlivers(const SurfaceMesh3D& mesh, const Tetrahedra& tetrahedra, double sliverAngleDegrees);
 VertexKind kindOf(NodeId nodeId, const SurfaceNodeClassification& classification);
 bool tryToMove(NodeId nodeId, const PerturbationContext& context, SurfaceMesh3D& mesh, const Tetrahedra& tetrahedra);
 void logSummary(const Slivers& initial,
@@ -118,13 +118,13 @@ void SliverPerturber::perturb(const Geometry3D::GeometryCollection3D& geometry,
     if (!(sliverAngleDegrees > 0.0) || passes == 0) return;
 
     auto context = buildContext(geometry, composites, quality.minAngleDegrees, mesh, tetrahedra);
-    auto initial = findSlivers(mesh, tetrahedra, sliverAngleDegrees);
+    auto initial = SliverFinder::find(tetrahedra, mesh.nodes, sliverAngleDegrees);
     std::size_t moved = 0;
     for (std::size_t pass = 0; pass < passes; ++pass)
     {
         bool changed = false;
-        for (auto& sliver : findSlivers(mesh, tetrahedra, sliverAngleDegrees))
-            for (auto nodeId : tetrahedra[sliver.second])
+        for (auto [angle, index] : SliverFinder::find(tetrahedra, mesh.nodes, sliverAngleDegrees))
+            for (auto nodeId : tetrahedra[index])
             {
                 if (!tryToMove(nodeId, context, mesh, tetrahedra)) continue;
                 ++moved;
@@ -133,7 +133,7 @@ void SliverPerturber::perturb(const Geometry3D::GeometryCollection3D& geometry,
             }
         if (!changed) break;
     }
-    logSummary(initial, findSlivers(mesh, tetrahedra, sliverAngleDegrees), moved, sliverAngleDegrees, tetrahedra,
+    logSummary(initial, SliverFinder::find(tetrahedra, mesh.nodes, sliverAngleDegrees), moved, sliverAngleDegrees, tetrahedra,
                context.classification);
 }
 
@@ -184,19 +184,6 @@ PerturbationContext buildContext(const Geometry3D::GeometryCollection3D& geometr
         for (auto nodeId : mesh.triangles[index])
             context.trianglesByNode[nodeId.value()].push_back(index);
     return context;
-}
-
-/// The tetrahedra below the bound, worst first, ties in element order.
-Slivers findSlivers(const SurfaceMesh3D& mesh, const Tetrahedra& tetrahedra, double sliverAngleDegrees)
-{
-    Slivers slivers;
-    for (std::size_t index = 0; index < tetrahedra.size(); ++index)
-    {
-        auto angle = ElementGeometry3D::computeMinimumDihedralAngle(tetrahedra[index], mesh.nodes);
-        if (angle < sliverAngleDegrees) slivers.emplace_back(angle, index);
-    }
-    std::sort(slivers.begin(), slivers.end());
-    return slivers;
 }
 
 VertexKind kindOf(NodeId nodeId, const SurfaceNodeClassification& classification)
@@ -372,10 +359,10 @@ void logSummary(const Slivers& initial,
                 const SurfaceNodeClassification& classification)
 {
     std::map<std::array<int, 3>, int> remainingByKinds;
-    for (auto& sliver : remaining)
+    for (auto [angle, index] : remaining)
     {
         std::array<int, 3> kinds{};
-        for (auto nodeId : tetrahedra[sliver.second])
+        for (auto nodeId : tetrahedra[index])
             ++kinds[static_cast<std::size_t>(kindOf(nodeId, classification))];
         ++remainingByKinds[kinds];
     }

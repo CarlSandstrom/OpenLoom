@@ -219,8 +219,9 @@ TEST_F(VolumeMesher3DBoxWithHoleTest, AllBoundaryFacesCovered)
 // ============================================================================
 
 // Before SliverPerturber this mesh had 49 tetrahedra below 15 degrees, the
-// worst at 5.88. With it: 21, the worst at 8.37 (OPE-221). The bounds sit
-// just outside those measured values, so a regression in either step fails.
+// worst at 5.88; after it 21, the worst at 8.37 (OPE-221); after
+// SliverSwapper 4, the worst still at 8.37 (OPE-287). The bounds sit just
+// outside the last measured values, so a regression in any step fails.
 TEST_F(VolumeMesher3DBoxWithHoleTest, FewSliversRemain)
 {
     double worst = 180.0;

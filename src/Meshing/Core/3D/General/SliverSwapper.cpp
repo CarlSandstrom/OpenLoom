@@ -1,8 +1,12 @@
 #include "Meshing/Core/3D/General/SliverSwapper.h"
 
+#include "Common/Exceptions/MeshException.h"
 #include "Common/Types.h"
+#include "Meshing/Connectivity/EdgeKey.h"
+#include "Meshing/Connectivity/FaceKey.h"
 #include "Meshing/Core/3D/General/ElementGeometry3D.h"
 #include "Meshing/Core/3D/General/RobustPredicates3D.h"
+#include "Meshing/Core/3D/General/SliverFinder.h"
 #include "Meshing/Data/3D/SurfaceMesh3DQualitySettings.h"
 #include "Meshing/Data/3D/VolumeMesh3D.h"
 #include "spdlog/spdlog.h"
@@ -29,22 +33,20 @@ constexpr std::size_t MAXIMUM_RING_SIZE = 7;
 
 using Tetrahedron = std::array<NodeId, 4>;
 using Slivers = std::vector<std::pair<double, std::size_t>>;
-using Edge = std::pair<NodeId, NodeId>;
-using Face = std::array<NodeId, 3>;
 using Triangulation = std::vector<std::array<std::size_t, 3>>;
 
 /// The edges and faces of the boundary triangles, which no swap may touch.
 struct Boundary
 {
-    std::set<Edge> edges;
-    std::set<Face> faces;
+    std::set<EdgeKey> edges;
+    std::set<FaceKey> faces;
 };
 
-/// The state of one pass: which tetrahedra each node belongs to (each list
+/// The bookkeeping of one pass: which tetrahedra each node belongs to (each list
 /// sorted), the slots a swap rewrote in this pass (their slivers are skipped),
 /// and the slots a swap left empty, dropped when the pass ends. Every accepted
 /// swap keeps all three up to date.
-struct Pass
+struct PassBookkeeping
 {
     std::vector<std::vector<std::size_t>> tetrahedraByNode;
     std::vector<bool> rewritten;
@@ -52,31 +54,29 @@ struct Pass
 };
 
 /// The slots of the tetrahedra a swap replaces, in ascending order, and the
-/// tetrahedra that fill the same region. Two replaced tetrahedra make a 2-3
-/// flip; more make the removal of the edge they ring.
+/// tetrahedra that fill the same region. A 2-3 flip replaces two; the removal
+/// of an edge replaces the ring around it.
 struct Swap
 {
     std::vector<std::size_t> replaced;
     std::vector<Tetrahedron> created;
 };
 
-/// What the candidate swaps of one sliver are drawn from, and the list they
-/// are collected in.
-struct CandidateSearch
+struct SwapCounts
 {
-    const Boundary& boundary;
-    const Pass& pass;
-    const VolumeMesh3D& mesh;
-    std::vector<Swap> candidates;
+    std::map<std::size_t, std::size_t> edgeRemovalsByRingSize;
+    std::size_t faceFlips = 0;
 };
 
-using SwapCounts = std::map<std::size_t, std::size_t>;
-
 Boundary collectBoundary(const VolumeMesh3D& mesh);
-Pass startPass(const VolumeMesh3D& mesh);
+PassBookkeeping indexTetrahedra(const VolumeMesh3D& mesh);
 Slivers findSlivers(const VolumeMesh3D& mesh, double sliverAngleDegrees);
-std::optional<Swap> bestSwap(std::size_t sliverIndex, const Boundary& boundary, const Pass& pass, const VolumeMesh3D& mesh);
-void apply(const Swap& swap, Pass& pass, VolumeMesh3D& mesh);
+std::optional<Swap> bestSwap(std::size_t sliverIndex,
+                             const Boundary& boundary,
+                             const PassBookkeeping& bookkeeping,
+                             const VolumeMesh3D& mesh);
+void count(const Swap& swap, SwapCounts& counts);
+void apply(const Swap& swap, PassBookkeeping& bookkeeping, VolumeMesh3D& mesh);
 void dropEmptiedSlots(VolumeMesh3D& mesh, const std::vector<bool>& emptied);
 void logSummary(const Slivers& initial, const Slivers& remaining, const SwapCounts& counts, double sliverAngleDegrees);
 
@@ -86,86 +86,74 @@ void SliverSwapper::swap(VolumeMesh3D& mesh, const SurfaceMesh3DQualitySettings&
 {
     auto sliverAngleDegrees = quality.sliverDihedralAngleDegrees;
     auto passes = quality.sliverSwapPasses;
-    if (!(sliverAngleDegrees > 0.0) || passes == 0) return;
+    if (sliverAngleDegrees <= 0.0 || passes == 0) return;
 
     auto boundary = collectBoundary(mesh);
     auto initial = findSlivers(mesh, sliverAngleDegrees);
-    SwapCounts swapsByReplacedCount;
-    for (std::size_t passIndex = 0; passIndex < passes; ++passIndex)
+    SwapCounts counts;
+    for (std::size_t pass = 0; pass < passes; ++pass)
     {
-        auto pass = startPass(mesh);
+        auto bookkeeping = indexTetrahedra(mesh);
         bool changed = false;
-        for (auto& sliver : findSlivers(mesh, sliverAngleDegrees))
+        for (auto [angle, slot] : findSlivers(mesh, sliverAngleDegrees))
         {
-            if (pass.rewritten[sliver.second]) continue;
-            auto best = bestSwap(sliver.second, boundary, pass, mesh);
+            if (bookkeeping.rewritten[slot]) continue;
+            auto best = bestSwap(slot, boundary, bookkeeping, mesh);
             if (!best) continue;
-            ++swapsByReplacedCount[best->replaced.size()];
-            apply(*best, pass, mesh);
+            count(*best, counts);
+            apply(*best, bookkeeping, mesh);
             changed = true;
         }
-        dropEmptiedSlots(mesh, pass.emptied);
+        dropEmptiedSlots(mesh, bookkeeping.emptied);
         if (!changed) break;
     }
-    logSummary(initial, findSlivers(mesh, sliverAngleDegrees), swapsByReplacedCount, sliverAngleDegrees);
+    logSummary(initial, findSlivers(mesh, sliverAngleDegrees), counts, sliverAngleDegrees);
 }
 
 namespace
 {
-
-Edge sortedEdge(NodeId first, NodeId second)
-{
-    return first < second ? Edge{first, second} : Edge{second, first};
-}
-
-Face sortedFace(Face face)
-{
-    std::sort(face.begin(), face.end());
-    return face;
-}
 
 Boundary collectBoundary(const VolumeMesh3D& mesh)
 {
     Boundary boundary;
     for (auto& triangle : mesh.boundaryTriangles)
     {
-        boundary.faces.insert(sortedFace(triangle));
+        boundary.faces.insert(FaceKey(triangle));
         for (std::size_t corner = 0; corner < 3; ++corner)
-            boundary.edges.insert(sortedEdge(triangle[corner], triangle[(corner + 1) % 3]));
+            boundary.edges.insert(EdgeKey(triangle[corner], triangle[(corner + 1) % 3]));
     }
     return boundary;
 }
 
-Pass startPass(const VolumeMesh3D& mesh)
+PassBookkeeping indexTetrahedra(const VolumeMesh3D& mesh)
 {
-    Pass pass{std::vector<std::vector<std::size_t>>(mesh.nodes.size()), std::vector<bool>(mesh.tetrahedra.size(), false),
-              std::vector<bool>(mesh.tetrahedra.size(), false)};
+    PassBookkeeping bookkeeping{std::vector<std::vector<std::size_t>>(mesh.nodes.size()),
+                                std::vector<bool>(mesh.tetrahedra.size(), false),
+                                std::vector<bool>(mesh.tetrahedra.size(), false)};
     for (std::size_t index = 0; index < mesh.tetrahedra.size(); ++index)
         for (auto nodeId : mesh.tetrahedra[index])
-            pass.tetrahedraByNode[nodeId.value()].push_back(index);
-    return pass;
+            bookkeeping.tetrahedraByNode[nodeId.value()].push_back(index);
+    return bookkeeping;
 }
 
-/// The tetrahedra below the bound, worst first, ties in element order.
 Slivers findSlivers(const VolumeMesh3D& mesh, double sliverAngleDegrees)
 {
-    Slivers slivers;
-    for (std::size_t index = 0; index < mesh.tetrahedra.size(); ++index)
-    {
-        auto angle = ElementGeometry3D::computeMinimumDihedralAngle(mesh.tetrahedra[index], mesh.nodes);
-        if (angle < sliverAngleDegrees) slivers.emplace_back(angle, index);
-    }
-    std::sort(slivers.begin(), slivers.end());
-    return slivers;
+    return SliverFinder::find(mesh.tetrahedra, mesh.nodes, sliverAngleDegrees);
+}
+
+[[noreturn]] void throwBrokenMesh(const std::string& what)
+{
+    OPENLOOM_THROW_CODE(OpenLoom::MeshException, OpenLoom::MeshException::ErrorCode::INVALID_TOPOLOGY,
+                        "SliverSwapper: " + what);
 }
 
 /// The slots of the tetrahedra that contain every one of nodeIds, ascending.
-std::vector<std::size_t> tetrahedraContaining(const std::vector<NodeId>& nodeIds, const Pass& pass)
+std::vector<std::size_t> tetrahedraContaining(const std::vector<NodeId>& nodeIds, const PassBookkeeping& bookkeeping)
 {
-    auto shared = pass.tetrahedraByNode[nodeIds.front().value()];
+    auto shared = bookkeeping.tetrahedraByNode[nodeIds.front().value()];
     for (std::size_t position = 1; position < nodeIds.size(); ++position)
     {
-        auto& others = pass.tetrahedraByNode[nodeIds[position].value()];
+        auto& others = bookkeeping.tetrahedraByNode[nodeIds[position].value()];
         std::vector<std::size_t> both;
         std::set_intersection(shared.begin(), shared.end(), others.begin(), others.end(), std::back_inserter(both));
         shared = std::move(both);
@@ -176,7 +164,7 @@ std::vector<std::size_t> tetrahedraContaining(const std::vector<NodeId>& nodeIds
 /// The tetrahedron's vertices with leading first and the rest in stored order,
 /// the last two exchanged if needed so the order is an even permutation of
 /// the stored one and so keeps its orientation.
-Tetrahedron leadingWith(const Tetrahedron& tetrahedron, const std::vector<NodeId>& leading)
+Tetrahedron reorderedKeepingOrientation(const Tetrahedron& tetrahedron, const std::vector<NodeId>& leading)
 {
     Tetrahedron reordered{};
     std::size_t filled = 0;
@@ -196,42 +184,42 @@ Tetrahedron leadingWith(const Tetrahedron& tetrahedron, const std::vector<NodeId
     return reordered;
 }
 
-/// The vertices around edge (node0, node1), in the order its ring of
+/// The vertices around interior edge (node0, node1), in the order its ring of
 /// tetrahedra links them: each tetrahedron (node0, node1, x, y), positively
-/// ordered, links x to y. nullopt when the ring is not one closed cycle.
-std::optional<std::vector<NodeId>> ringPolygon(NodeId node0,
-                                               NodeId node1,
-                                               const std::vector<std::size_t>& ring,
-                                               const VolumeMesh3D& mesh)
+/// ordered, links x to y. In a conforming mesh the ring of an edge on no
+/// boundary triangle is one closed cycle; anything else throws.
+std::vector<NodeId> ringPolygon(NodeId node0, NodeId node1, const std::vector<std::size_t>& ring, const VolumeMesh3D& mesh)
 {
     std::map<NodeId, NodeId> next;
     for (auto slot : ring)
     {
-        auto ordered = leadingWith(mesh.tetrahedra[slot], {node0, node1});
-        if (!next.emplace(ordered[2], ordered[3]).second) return std::nullopt;
+        auto ordered = reorderedKeepingOrientation(mesh.tetrahedra[slot], {node0, node1});
+        if (!next.emplace(ordered[2], ordered[3]).second) throwBrokenMesh("an interior edge's ring repeats a vertex");
     }
     std::vector<NodeId> polygon{next.begin()->first};
     std::set<NodeId> visited{polygon.front()};
     while (polygon.size() < ring.size())
     {
         auto link = next.find(polygon.back());
-        if (link == next.end() || !visited.insert(link->second).second) return std::nullopt;
+        if (link == next.end() || !visited.insert(link->second).second)
+            throwBrokenMesh("an interior edge's ring is not one closed cycle");
         polygon.push_back(link->second);
     }
     auto closing = next.find(polygon.back());
-    if (closing == next.end() || closing->second != polygon.front()) return std::nullopt;
+    if (closing == next.end() || closing->second != polygon.front())
+        throwBrokenMesh("an interior edge's ring is not one closed cycle");
     return polygon;
 }
 
 /// Every triangulation of the convex polygon first..last, each triangle's
 /// corners in polygon order, in a fixed recursive order.
-std::vector<Triangulation> triangulate(std::size_t first, std::size_t last)
+std::vector<Triangulation> allTriangulations(std::size_t first, std::size_t last)
 {
     if (last - first < 2) return {Triangulation{}};
     std::vector<Triangulation> triangulations;
     for (auto apex = first + 1; apex < last; ++apex)
-        for (auto& left : triangulate(first, apex))
-            for (auto& right : triangulate(apex, last))
+        for (auto& left : allTriangulations(first, apex))
+            for (auto& right : allTriangulations(apex, last))
             {
                 auto triangulation = left;
                 triangulation.push_back({first, apex, last});
@@ -243,11 +231,11 @@ std::vector<Triangulation> triangulate(std::size_t first, std::size_t last)
 
 const std::vector<Triangulation>& polygonTriangulations(std::size_t vertexCount)
 {
-    static const auto table = []
+    static auto table = []
     {
         std::array<std::vector<Triangulation>, MAXIMUM_RING_SIZE + 1> triangulations;
         for (std::size_t count = 3; count <= MAXIMUM_RING_SIZE; ++count)
-            triangulations[count] = triangulate(0, count - 1);
+            triangulations[count] = allTriangulations(0, count - 1);
         return triangulations;
     }();
     return table[vertexCount];
@@ -257,56 +245,67 @@ const std::vector<Triangulation>& polygonTriangulations(std::size_t vertexCount)
 /// polygon. Polygon order is counterclockwise seen from node1, so a triangle
 /// (vertex0, vertex1, vertex2) becomes (node0, vertex0, vertex1, vertex2) and
 /// (node1, vertex0, vertex2, vertex1).
-void appendEdgeRemovals(NodeId node0, NodeId node1, CandidateSearch& search)
+std::vector<Swap> edgeRemovals(NodeId node0,
+                               NodeId node1,
+                               const Boundary& boundary,
+                               const PassBookkeeping& bookkeeping,
+                               const VolumeMesh3D& mesh)
 {
-    if (search.boundary.edges.contains(sortedEdge(node0, node1))) return;
-    auto ring = tetrahedraContaining({node0, node1}, search.pass);
-    if (ring.size() > MAXIMUM_RING_SIZE) return;
-    auto polygon = ringPolygon(node0, node1, ring, search.mesh);
-    if (!polygon) return;
-    for (auto& triangulation : polygonTriangulations(polygon->size()))
+    std::vector<Swap> removals;
+    if (boundary.edges.contains(EdgeKey(node0, node1))) return removals;
+    auto ring = tetrahedraContaining({node0, node1}, bookkeeping);
+    if (ring.size() > MAXIMUM_RING_SIZE) return removals;
+    auto polygon = ringPolygon(node0, node1, ring, mesh);
+    for (auto& triangulation : polygonTriangulations(polygon.size()))
     {
         Swap swap{ring, {}};
         for (auto& triangle : triangulation)
         {
-            auto vertex0 = (*polygon)[triangle[0]];
-            auto vertex1 = (*polygon)[triangle[1]];
-            auto vertex2 = (*polygon)[triangle[2]];
+            auto vertex0 = polygon[triangle[0]];
+            auto vertex1 = polygon[triangle[1]];
+            auto vertex2 = polygon[triangle[2]];
             swap.created.push_back({node0, vertex0, vertex1, vertex2});
             swap.created.push_back({node1, vertex0, vertex2, vertex1});
         }
-        search.candidates.push_back(std::move(swap));
+        removals.push_back(std::move(swap));
     }
+    return removals;
 }
 
 /// The 2-3 flip of the sliver's face opposite its corner apexCorner: the edge
 /// between the two apexes replaces the face. Written as the sliver
 /// (apex, x, y, z), positively ordered, the new tetrahedra are
 /// (apex, otherApex, x, y), (apex, otherApex, y, z) and (apex, otherApex, z, x).
-void appendFaceFlip(std::size_t sliverIndex, std::size_t apexCorner, CandidateSearch& search)
+/// nullopt for a boundary face; an interior face that two tetrahedra do not
+/// share throws.
+std::optional<Swap> faceFlip(std::size_t sliverIndex,
+                             std::size_t apexCorner,
+                             const Boundary& boundary,
+                             const PassBookkeeping& bookkeeping,
+                             const VolumeMesh3D& mesh)
 {
-    auto& sliver = search.mesh.tetrahedra[sliverIndex];
-    auto ordered = leadingWith(sliver, {sliver[apexCorner]});
-    if (search.boundary.faces.contains(sortedFace({ordered[1], ordered[2], ordered[3]}))) return;
-    auto sharing = tetrahedraContaining({ordered[1], ordered[2], ordered[3]}, search.pass);
-    if (sharing.size() != 2) return;
+    auto& sliver = mesh.tetrahedra[sliverIndex];
+    auto ordered = reorderedKeepingOrientation(sliver, {sliver[apexCorner]});
+    if (boundary.faces.contains(FaceKey(ordered[1], ordered[2], ordered[3]))) return std::nullopt;
+    auto sharing = tetrahedraContaining({ordered[1], ordered[2], ordered[3]}, bookkeeping);
+    if (sharing.size() != 2) throwBrokenMesh("an interior face is not shared by exactly two tetrahedra");
     auto otherIndex = sharing[0] == sliverIndex ? sharing[1] : sharing[0];
-    auto& other = search.mesh.tetrahedra[otherIndex];
+    auto& other = mesh.tetrahedra[otherIndex];
     auto otherApex = *std::find_if(other.begin(), other.end(),
                                    [&](NodeId nodeId)
                                    { return std::find(ordered.begin() + 1, ordered.end(), nodeId) == ordered.end(); });
     auto apex = ordered[0];
-    search.candidates.push_back(Swap{sharing,
-                                     {{apex, otherApex, ordered[1], ordered[2]},
-                                      {apex, otherApex, ordered[2], ordered[3]},
-                                      {apex, otherApex, ordered[3], ordered[1]}}});
+    return Swap{sharing,
+                {{apex, otherApex, ordered[1], ordered[2]},
+                 {apex, otherApex, ordered[2], ordered[3]},
+                 {apex, otherApex, ordered[3], ordered[1]}}};
 }
 
 /// The smallest dihedral angle of the swap's new tetrahedra; nullopt when one
 /// of them is not positively oriented, exactly. Positive means
 /// det[b - a, c - a, d - a] > 0, as in the extracted mesh; orientationSign()
 /// takes its rows from the last point and so has the opposite sign.
-std::optional<double> worstCreatedAngle(const Swap& swap, const VolumeMesh3D& mesh)
+std::optional<double> worstAngleIfValid(const Swap& swap, const VolumeMesh3D& mesh)
 {
     auto worst = 180.0;
     for (auto& tetrahedron : swap.created)
@@ -330,27 +329,44 @@ double worstReplacedAngle(const Swap& swap, const VolumeMesh3D& mesh)
 /// The candidate whose new tetrahedra have the largest smallest angle, among
 /// those that raise it above the replaced tetrahedra's; ties go to the first.
 /// Candidates come from the sliver's six edges, then its four faces.
-std::optional<Swap> bestSwap(std::size_t sliverIndex, const Boundary& boundary, const Pass& pass, const VolumeMesh3D& mesh)
+std::optional<Swap> bestSwap(std::size_t sliverIndex,
+                             const Boundary& boundary,
+                             const PassBookkeeping& bookkeeping,
+                             const VolumeMesh3D& mesh)
 {
     auto& sliver = mesh.tetrahedra[sliverIndex];
-    CandidateSearch search{boundary, pass, mesh, {}};
+    std::vector<Swap> candidates;
     for (std::size_t corner0 = 0; corner0 < 4; ++corner0)
         for (auto corner1 = corner0 + 1; corner1 < 4; ++corner1)
-            appendEdgeRemovals(sliver[corner0], sliver[corner1], search);
+            for (auto& removal : edgeRemovals(sliver[corner0], sliver[corner1], boundary, bookkeeping, mesh))
+                candidates.push_back(std::move(removal));
     for (std::size_t apexCorner = 0; apexCorner < 4; ++apexCorner)
-        appendFaceFlip(sliverIndex, apexCorner, search);
+        if (auto flip = faceFlip(sliverIndex, apexCorner, boundary, bookkeeping, mesh)) candidates.push_back(std::move(*flip));
 
     std::optional<Swap> best;
     auto bestAngle = 0.0;
-    for (auto& candidate : search.candidates)
+    for (auto& candidate : candidates)
     {
-        auto angle = worstCreatedAngle(candidate, mesh);
-        if (!angle || !(*angle > worstReplacedAngle(candidate, mesh))) continue;
-        if (best && !(*angle > bestAngle)) continue;
+        auto angle = worstAngleIfValid(candidate, mesh);
+        if (!angle || *angle <= worstReplacedAngle(candidate, mesh)) continue;
+        if (best && *angle <= bestAngle) continue;
         bestAngle = *angle;
         best = std::move(candidate);
     }
     return best;
+}
+
+bool isFaceFlip(const Swap& swap)
+{
+    return swap.replaced.size() == 2;
+}
+
+void count(const Swap& swap, SwapCounts& counts)
+{
+    if (isFaceFlip(swap))
+        ++counts.faceFlips;
+    else
+        ++counts.edgeRemovalsByRingSize[swap.replaced.size()];
 }
 
 void insertSorted(std::vector<std::size_t>& slots, std::size_t slot)
@@ -360,35 +376,37 @@ void insertSorted(std::vector<std::size_t>& slots, std::size_t slot)
 
 /// Writes the new tetrahedra into the replaced slots in ascending order,
 /// appends any beyond them and marks any left over as emptied.
-void apply(const Swap& swap, Pass& pass, VolumeMesh3D& mesh)
+void apply(const Swap& swap, PassBookkeeping& bookkeeping, VolumeMesh3D& mesh)
 {
     for (auto slot : swap.replaced)
     {
         for (auto nodeId : mesh.tetrahedra[slot])
         {
-            auto& slots = pass.tetrahedraByNode[nodeId.value()];
+            auto& slots = bookkeeping.tetrahedraByNode[nodeId.value()];
             slots.erase(std::lower_bound(slots.begin(), slots.end(), slot));
         }
-        pass.rewritten[slot] = true;
+        bookkeeping.rewritten[slot] = true;
     }
     for (std::size_t position = 0; position < swap.created.size(); ++position)
     {
-        auto slot = position < swap.replaced.size() ? swap.replaced[position] : mesh.tetrahedra.size();
-        if (slot == mesh.tetrahedra.size())
+        std::size_t slot;
+        if (position < swap.replaced.size())
+            slot = swap.replaced[position];
+        else
         {
+            slot = mesh.tetrahedra.size();
             mesh.tetrahedra.emplace_back();
-            pass.rewritten.push_back(true);
-            pass.emptied.push_back(false);
+            bookkeeping.rewritten.push_back(true);
+            bookkeeping.emptied.push_back(false);
         }
         mesh.tetrahedra[slot] = swap.created[position];
         for (auto nodeId : swap.created[position])
-            insertSorted(pass.tetrahedraByNode[nodeId.value()], slot);
+            insertSorted(bookkeeping.tetrahedraByNode[nodeId.value()], slot);
     }
     for (auto position = swap.created.size(); position < swap.replaced.size(); ++position)
-        pass.emptied[swap.replaced[position]] = true;
+        bookkeeping.emptied[swap.replaced[position]] = true;
 }
 
-/// Keeps the order of the remaining tetrahedra.
 void dropEmptiedSlots(VolumeMesh3D& mesh, const std::vector<bool>& emptied)
 {
     std::size_t kept = 0;
@@ -400,20 +418,14 @@ void dropEmptiedSlots(VolumeMesh3D& mesh, const std::vector<bool>& emptied)
 void logSummary(const Slivers& initial, const Slivers& remaining, const SwapCounts& counts, double sliverAngleDegrees)
 {
     std::string edgeRemovals;
-    std::size_t faceFlips = 0;
-    for (auto& [replacedCount, count] : counts)
-    {
-        if (replacedCount == 2)
-            faceFlips = count;
-        else
-            edgeRemovals += fmt::format(" {}x{}", count, replacedCount);
-    }
+    for (auto& [ringSize, removals] : counts.edgeRemovalsByRingSize)
+        edgeRemovals += fmt::format(" {}x{}", removals, ringSize);
     spdlog::info("SliverSwapper: slivers below {} degrees {} -> {}, worst {:.3f} -> {:.3f} degrees; "
                  "edge removals by ring size:{}; 2-3 flips: {}",
                  sliverAngleDegrees, initial.size(), remaining.size(),
                  initial.empty() ? sliverAngleDegrees : initial.front().first,
                  remaining.empty() ? sliverAngleDegrees : remaining.front().first,
-                 edgeRemovals.empty() ? " none" : edgeRemovals, faceFlips);
+                 edgeRemovals.empty() ? " none" : edgeRemovals, counts.faceFlips);
 }
 
 } // namespace

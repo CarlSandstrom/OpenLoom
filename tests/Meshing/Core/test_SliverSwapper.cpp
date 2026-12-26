@@ -1,23 +1,14 @@
 #include "Meshing/Core/3D/General/SliverSwapper.h"
 
-#include "Geometry/3D/Base/DiscretizationSettings3D.h"
-#include "Meshing/Core/3D/General/ElementGeometry3D.h"
 #include "Meshing/Core/3D/General/RobustPredicates3D.h"
-#include "Meshing/Core/3D/Volume/VolumeMesher3D.h"
 #include "Meshing/Data/3D/SurfaceMesh3DQualitySettings.h"
 #include "Meshing/Data/3D/VolumeMesh3D.h"
-#include "Readers/OpenCascade/TopoDS_ShapeConverter.h"
-
-#include <BRepAlgoAPI_Cut.hxx>
-#include <BRepPrimAPI_MakeBox.hxx>
-#include <TopoDS_Shape.hxx>
-#include <gp_Pnt.hxx>
+#include "ThinCapBox.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <map>
-#include <numbers>
 #include <set>
 #include <vector>
 
@@ -91,14 +82,6 @@ double volumeOf(const VolumeMesh3D& mesh)
     return volume;
 }
 
-double worstAngleOf(const VolumeMesh3D& mesh)
-{
-    auto worst = 180.0;
-    for (auto& tetrahedron : mesh.tetrahedra)
-        worst = std::min(worst, ElementGeometry3D::computeMinimumDihedralAngle(tetrahedron, mesh.nodes));
-    return worst;
-}
-
 bool allPositive(const VolumeMesh3D& mesh)
 {
     return std::all_of(mesh.tetrahedra.begin(), mesh.tetrahedra.end(),
@@ -106,21 +89,11 @@ bool allPositive(const VolumeMesh3D& mesh)
                        { return orientationOf(tetrahedron, mesh) > 0; });
 }
 
-/// The ThinCapBoxVolume example's model, a 10 mm box with a pocket cut from
-/// below that leaves a 1 mm cap.
 VolumeMesh3D meshThinCapBox(std::size_t swapPasses)
 {
-    TopoDS_Shape box = BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape();
-    TopoDS_Shape pocket = BRepPrimAPI_MakeBox(gp_Pnt(2.0, 2.0, 0.0), 6.0, 6.0, 9.0).Shape();
-    Readers::TopoDS_ShapeConverter converter(BRepAlgoAPI_Cut(box, pocket).Shape());
-
     SurfaceMesh3DQualitySettings quality;
     quality.sliverSwapPasses = swapPasses;
-
-    VolumeMesher3D mesher(converter.getGeometryCollection(), converter.getTopology(),
-                          Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0), quality);
-    mesher.mesh();
-    return *mesher.getMesh();
+    return TestSupport::meshThinCapBox(quality);
 }
 
 /// How many tetrahedra share each face, keyed by its sorted nodes.
@@ -153,14 +126,14 @@ TEST(SliverSwapperTest, RemovesASliverByThreeTwoFlip)
 {
     auto mesh = ringOfThree(SLIVER_RING_BELOW, SLIVER_RING_ABOVE, SLIVER_RING_POLYGON);
     ASSERT_TRUE(allPositive(mesh));
-    ASSERT_LT(worstAngleOf(mesh), 15.0);
+    ASSERT_LT(TestSupport::worstDihedralAngle(mesh), 15.0);
     auto volume = volumeOf(mesh);
 
     SliverSwapper::swap(mesh, SurfaceMesh3DQualitySettings{});
 
     EXPECT_EQ(mesh.tetrahedra.size(), 2u);
     EXPECT_TRUE(allPositive(mesh));
-    EXPECT_GT(worstAngleOf(mesh), 15.0);
+    EXPECT_GT(TestSupport::worstDihedralAngle(mesh), 15.0);
     EXPECT_NEAR(volumeOf(mesh), volume, 1e-12 * volume);
 }
 
@@ -171,14 +144,14 @@ TEST(SliverSwapperTest, RemovesASliverByTwoThreeFlip)
     auto mesh = pairOfTwo({0.1, 0.1, -0.1}, {0.1, 0.1, 0.1},
                           {Point3D{1.0, 0.0, 0.0}, Point3D{-0.5, 0.866, 0.0}, Point3D{-0.5, -0.866, 0.0}});
     ASSERT_TRUE(allPositive(mesh));
-    ASSERT_LT(worstAngleOf(mesh), 15.0);
+    ASSERT_LT(TestSupport::worstDihedralAngle(mesh), 15.0);
     auto volume = volumeOf(mesh);
 
     SliverSwapper::swap(mesh, SurfaceMesh3DQualitySettings{});
 
     EXPECT_EQ(mesh.tetrahedra.size(), 3u);
     EXPECT_TRUE(allPositive(mesh));
-    EXPECT_GT(worstAngleOf(mesh), 15.0);
+    EXPECT_GT(TestSupport::worstDihedralAngle(mesh), 15.0);
     EXPECT_NEAR(volumeOf(mesh), volume, 1e-12 * volume);
 }
 
@@ -236,6 +209,6 @@ TEST(SliverSwapperTest, ThinCapKeepsBoundaryAndRaisesWorstAngle)
     for (auto& face : boundaryFaces)
         EXPECT_TRUE(valences.contains(face));
 
-    EXPECT_LT(worstAngleOf(plain), 15.0);
-    EXPECT_GT(worstAngleOf(swapped), 15.0);
+    EXPECT_LT(TestSupport::worstDihedralAngle(plain), 15.0);
+    EXPECT_GT(TestSupport::worstDihedralAngle(swapped), 15.0);
 }

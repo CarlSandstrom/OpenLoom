@@ -49,6 +49,7 @@ set(TEST_SOURCES
     Meshing/Core/test_ProtectingBallPlacer.cpp
     Meshing/Core/SaddleShape.cpp
     Meshing/Core/OffsetCylindersShape.cpp
+    Meshing/Core/ThinCapBox.cpp
     Meshing/Core/test_RCDTMesherOffsetCylinders.cpp
     Meshing/Core/test_RCDTMesherSteppedCylinder.cpp
     Meshing/Core/test_RCDTMesherZFold.cpp
