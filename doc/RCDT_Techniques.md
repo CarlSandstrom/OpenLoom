@@ -499,6 +499,22 @@ rule blocked most moves, since nearly every sliver vertex lies on the surface:
 reproducible; a fixed-direction substitute was measured and dropped (+27% run
 time, and worse than the gradient alone without the strict rule). OPE-221.
 
+### Sliver swapping  *(volume meshing only)*
+`Core/3D/General/SliverSwapper`
+
+Perturbation cannot reach a sliver whose vertices are all on curves or corners,
+which is what it leaves behind. After extraction, each sliver, worst first, is
+removed by changing connectivity instead (TetWild §3.2; Freitag and
+Ollivier-Gooch 1997): removal of one of its interior edges, retriangulating the
+ring of at most 7 tetrahedra around it in every possible way, or a 2-3 flip of
+one of its interior faces. The best candidate is kept if every new tetrahedron is
+positive, decided exactly, and their smallest dihedral angle beats the replaced
+tetrahedra's. Since they are positive they tile exactly the region they replace,
+so the mesh stays conforming. No edge or face of a boundary triangle is ever
+swapped and no node moves, so the boundary is untouched. `BoxWithHole` 21 → 4
+tetrahedra below 15° (worst 8.37°, unchanged); `ThinCapBoxVolume` 8 → 0 (worst
+13.06° → 16.05°). OPE-287.
+
 ### Node compaction
 `Core/3D/General/UnreferencedNodeRemover`
 
