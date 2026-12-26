@@ -48,7 +48,7 @@ TetrahedronInversionGuard::TetrahedronInversionGuard(const std::vector<std::arra
             tetrahedraByNode_[nodeId].push_back(tetrahedronIndex);
 }
 
-void TetrahedronInversionGuard::revertInvertingMoves(const std::vector<Point3D>& current,
+bool TetrahedronInversionGuard::revertInvertingMoves(const std::vector<Point3D>& current,
                                                      std::vector<Point3D>& proposed) const
 {
     std::vector<NodeId> movedNodeIds;
@@ -58,6 +58,7 @@ void TetrahedronInversionGuard::revertInvertingMoves(const std::vector<Point3D>&
             movedNodeIds.push_back(nodeId);
     }
 
+    bool anyReverted = false;
     bool reverted = true;
     while (reverted)
     {
@@ -77,10 +78,12 @@ void TetrahedronInversionGuard::revertInvertingMoves(const std::vector<Point3D>&
                 for (auto cornerNodeId : tetrahedron)
                     proposed[cornerNodeId.value()] = current[cornerNodeId.value()];
                 reverted = true;
+                anyReverted = true;
                 break;
             }
         }
     }
+    return anyReverted;
 }
 
 } // namespace Meshing

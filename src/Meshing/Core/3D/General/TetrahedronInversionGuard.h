@@ -39,8 +39,8 @@ public:
     ///
     /// A node that is put back never moves again in this call, so this
     /// terminates, and a tetrahedron whose nodes are all back has exactly the
-    /// orientation it started with.
-    void revertInvertingMoves(const std::vector<Point3D>& current, std::vector<Point3D>& proposed) const;
+    /// orientation it started with. Returns whether it put any node back.
+    bool revertInvertingMoves(const std::vector<Point3D>& current, std::vector<Point3D>& proposed) const;
 
 private:
     const std::vector<std::array<NodeId, 4>>& tetrahedra_;

@@ -47,8 +47,10 @@ namespace Meshing
 /// second hands the proposal to a TetrahedronInversionGuard: when the surface
 /// bounds a volume mesh its nodes are shared with the tetrahedra, and a move
 /// that is harmless for the surface can turn an adjacent tetrahedron inside
-/// out, so the guard undoes the moves that would. With no tetrahedra to
-/// guard, the proposal is taken as it stands.
+/// out, so the guard undoes the moves that would. The second phase also
+/// undoes the moves that would leave a triangle with a smaller angle than it
+/// had and than the worst triangle had: a Laplacian move does not always
+/// improve angles, and a sweep must never lower the worst one.
 class SurfaceMeshSmoother
 {
 public:
