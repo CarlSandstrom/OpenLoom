@@ -66,6 +66,11 @@ struct SurfaceMesh3DQualitySettings
     /// RCDTMesher::meshVolume(). It moves their vertices with the mesh
     /// connectivity fixed. Set to 0 to disable.
     std::size_t sliverPerturbationPasses = 10;
+    /// Passes of SliverSwapper over the slivers left after perturbation, in
+    /// RCDTMesher::meshVolume(). It changes the connectivity of interior
+    /// tetrahedra with every node and boundary triangle fixed. Set to 0 to
+    /// disable.
+    std::size_t sliverSwapPasses = 20;
 
     /// Maximum number of refinement iterations before the RCDT refiner gives
     /// up. The default is a safety cap for ordinary meshes. Geometries
