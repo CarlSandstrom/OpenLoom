@@ -125,7 +125,7 @@ include(GoogleTest)
 # loop can skip them (ctest -j$(nproc) -LE slow) and run them before a commit.
 set(SLOW_TEST_FILTER
     "RCDTMesherTorusTest.*:RCDTMesherSphereTest.*:RCDTMesherCylinderTest.*"
-    ":VolumeMesher3DBoxWithHoleTest.*:RCDTMesherOffsetCylindersTest.*:RCDTMesherSteppedCylinderTest.*:RCDTMesherZFoldTest.*:RCDTMesherVolumeWithHoleInBoundaryTest.*:SizingFieldBuilder3DTest.*:SliverExuderTest.*:SliverPerturberTest.RaisesWorstAngleKeepingCurveNodesAndConnectivity"
+    ":VolumeMesher3DBoxWithHoleTest.*:RCDTMesherOffsetCylindersTest.*:RCDTMesherSteppedCylinderTest.*:RCDTMesherZFoldTest.*:RCDTMesherVolumeWithHoleInBoundaryTest.*:SizingFieldBuilder3DTest.*:SliverExuderTest.*:SliverPerturberTest.RaisesWorstAngleKeepingCurveNodesAndConnectivity:SliverSwapperTest.ThinCapKeepsBoundaryAndRaisesWorstAngle"
     ":ShewchukRefiner2D.*CurvedConstraintSplitProducesValidMesh"
     ":ShewchukRefiner2D.SquareWithInternalCirclesTerminates")
 string(JOIN "" SLOW_TEST_FILTER ${SLOW_TEST_FILTER})

@@ -231,6 +231,6 @@ TEST_F(VolumeMesher3DBoxWithHoleTest, FewSliversRemain)
         worst = std::min(worst, angle);
         if (angle < 15.0) ++below15Degrees;
     }
-    EXPECT_GT(worst, 8.0);
-    EXPECT_LE(below15Degrees, std::size_t{25});
+    EXPECT_GE(worst, 8.3);
+    EXPECT_LE(below15Degrees, std::size_t{6});
 }

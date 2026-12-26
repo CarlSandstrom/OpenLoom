@@ -11,6 +11,7 @@
 #include "Meshing/Core/3D/General/NarrowSurfaceGrouper.h"
 #include "Meshing/Core/3D/General/SizingField3D.h"
 #include "Meshing/Core/3D/General/SliverPerturber.h"
+#include "Meshing/Core/3D/General/SliverSwapper.h"
 #include "Meshing/Core/3D/General/SurfaceMeshSmoother.h"
 #include "Meshing/Core/3D/General/UnreferencedNodeRemover.h"
 #include "Meshing/Core/3D/RCDT/AmbientTetrahedronRemover.h"
@@ -177,6 +178,7 @@ void RCDTMesher::meshVolume()
     // extractVolumeMesh() reads.
     volumeMesh_ = std::make_unique<VolumeMesh3D>(
         RCDTMeshExtractor::extractVolumeMesh(context.getMeshData(), restrictedFaces, topology));
+    SliverSwapper::swap(*volumeMesh_, qualitySettings_);
     volumeMesh_->boundaryFaceTriangleIds =
         topology.getCompositeSurfaceCollection().groupByComposite(volumeMesh_->boundaryFaceTriangleIds);
     auto renumbering = UnreferencedNodeRemover::remove(*volumeMesh_);

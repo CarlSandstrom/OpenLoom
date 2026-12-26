@@ -1,13 +1,24 @@
 #include "Meshing/Core/3D/General/SliverSwapper.h"
 
+#include "Geometry/3D/Base/DiscretizationSettings3D.h"
 #include "Meshing/Core/3D/General/ElementGeometry3D.h"
 #include "Meshing/Core/3D/General/RobustPredicates3D.h"
+#include "Meshing/Core/3D/Volume/VolumeMesher3D.h"
 #include "Meshing/Data/3D/SurfaceMesh3DQualitySettings.h"
 #include "Meshing/Data/3D/VolumeMesh3D.h"
+#include "Readers/OpenCascade/TopoDS_ShapeConverter.h"
+
+#include <BRepAlgoAPI_Cut.hxx>
+#include <BRepPrimAPI_MakeBox.hxx>
+#include <TopoDS_Shape.hxx>
+#include <gp_Pnt.hxx>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <map>
+#include <numbers>
+#include <set>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -95,6 +106,40 @@ bool allPositive(const VolumeMesh3D& mesh)
                        { return orientationOf(tetrahedron, mesh) > 0; });
 }
 
+/// The ThinCapBoxVolume example's model, a 10 mm box with a pocket cut from
+/// below that leaves a 1 mm cap.
+VolumeMesh3D meshThinCapBox(std::size_t swapPasses)
+{
+    TopoDS_Shape box = BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape();
+    TopoDS_Shape pocket = BRepPrimAPI_MakeBox(gp_Pnt(2.0, 2.0, 0.0), 6.0, 6.0, 9.0).Shape();
+    Readers::TopoDS_ShapeConverter converter(BRepAlgoAPI_Cut(box, pocket).Shape());
+
+    SurfaceMesh3DQualitySettings quality;
+    quality.sliverSwapPasses = swapPasses;
+
+    VolumeMesher3D mesher(converter.getGeometryCollection(), converter.getTopology(),
+                          Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0), quality);
+    mesher.mesh();
+    return *mesher.getMesh();
+}
+
+/// How many tetrahedra share each face, keyed by its sorted nodes.
+std::map<std::array<NodeId, 3>, int> faceValences(const VolumeMesh3D& mesh)
+{
+    std::map<std::array<NodeId, 3>, int> valences;
+    for (auto& tetrahedron : mesh.tetrahedra)
+        for (std::size_t apex = 0; apex < 4; ++apex)
+        {
+            std::array<NodeId, 3> face{};
+            std::size_t filled = 0;
+            for (std::size_t corner = 0; corner < 4; ++corner)
+                if (corner != apex) face[filled++] = tetrahedron[corner];
+            std::sort(face.begin(), face.end());
+            ++valences[face];
+        }
+    return valences;
+}
+
 // The axis pierces the polygon just inside its edge 2-3, so the ring
 // tetrahedron (0, 1, 2, 3) is a 2 degree sliver; split across the polygon
 // instead, the worst angle is 54.7 degrees.
@@ -162,4 +207,35 @@ TEST(SliverSwapperTest, RemovesAFlatTetrahedron)
     EXPECT_EQ(mesh.tetrahedra.size(), 2u);
     EXPECT_TRUE(allPositive(mesh));
     EXPECT_NEAR(volumeOf(mesh), volume, 1e-12 * volume);
+}
+
+// Swapping changes only tetrahedra: the nodes and the boundary are those of
+// the same mesh unswapped, the tetrahedra still fill the same volume and meet
+// face to face, and none is left below the sliver bound.
+TEST(SliverSwapperTest, ThinCapKeepsBoundaryAndRaisesWorstAngle)
+{
+    auto plain = meshThinCapBox(0);
+    auto swapped = meshThinCapBox(SurfaceMesh3DQualitySettings{}.sliverSwapPasses);
+
+    EXPECT_EQ(swapped.nodes, plain.nodes);
+    EXPECT_EQ(swapped.boundaryTriangles, plain.boundaryTriangles);
+    EXPECT_EQ(swapped.boundaryFaceTriangleIds, plain.boundaryFaceTriangleIds);
+    EXPECT_EQ(swapped.boundaryEdgeNodeIds, plain.boundaryEdgeNodeIds);
+    EXPECT_NEAR(volumeOf(swapped), volumeOf(plain), 1e-12 * volumeOf(plain));
+    EXPECT_TRUE(allPositive(swapped));
+
+    std::set<std::array<NodeId, 3>> boundaryFaces;
+    for (auto triangle : swapped.boundaryTriangles)
+    {
+        std::sort(triangle.begin(), triangle.end());
+        boundaryFaces.insert(triangle);
+    }
+    auto valences = faceValences(swapped);
+    for (auto& [face, valence] : valences)
+        EXPECT_EQ(valence, boundaryFaces.contains(face) ? 1 : 2);
+    for (auto& face : boundaryFaces)
+        EXPECT_TRUE(valences.contains(face));
+
+    EXPECT_LT(worstAngleOf(plain), 15.0);
+    EXPECT_GT(worstAngleOf(swapped), 15.0);
 }
