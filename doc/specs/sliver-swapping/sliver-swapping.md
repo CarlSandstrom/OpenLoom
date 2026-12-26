@@ -60,9 +60,9 @@ Add a `SliverSwapper` that runs on the extracted `VolumeMesh3D`, after `SliverPe
    1. its 6 edges, in local order (0,1), (0,2), … (2,3), each giving an edge removal when the edge is interior and its ring has at most `MAXIMUM_RING_SIZE = 7` tets, with every triangulation of the ring polygon (Catalan(n−2), 42 at most), enumerated in a fixed recursive order;
    2. its 4 faces, in local order, each giving a 2-3 flip when the face is interior.
    Apply the best acceptable candidate, with ties going to the first in that order. Stop when a pass changes nothing or after `sliverSwapPasses` passes.
-6. **Acceptance.** A candidate is acceptable only if every new tet has `orientationSign > 0` (exact), and the smallest dihedral angle over the new tets is strictly greater than the smallest over the tets it replaces. The rule says nothing about the replaced tets, so a flat (orientation 0) or inverted input tet can be swapped away (clip-4 comment). The best candidate is the one with the highest new minimum.
+6. **Acceptance.** A candidate is acceptable only if every new tet is positive, `det[b−a, c−a, d−a] > 0`, decided exactly as `orientationSign < 0` (Assumption 5), and the smallest dihedral angle over the new tets is strictly greater than the smallest over the tets it replaces. The rule says nothing about the replaced tets, so a flat (orientation 0) or inverted input tet can be swapped away (clip-4 comment). The best candidate is the one with the highest new minimum.
 7. **Why this preserves the mesh.** The new tets have the same boundary as the region they replace: the ring polyhedron for edge removal, the bipyramid for a 2-3 flip. All of them are positively oriented, so they tile that region and every new edge lies inside it. So the mesh stays conforming, and no boundary face is touched. Step 2 tests this; it is not assumed.
-8. **Storage.** The new tets fill the slots of the removed ones in ascending slot order, and any extras are appended. A 3-2 removal frees one slot. Freed slots are compacted at the end, keeping the relative order. Each new tet is written in the vertex order its construction gives; if that is negative, its last two vertices are swapped.
+8. **Storage.** The new tets fill the slots of the removed ones in ascending slot order, and any extras are appended. A 3-2 removal frees one slot. Freed slots are compacted at the end of each pass, keeping the relative order, and the node-to-tet index is rebuilt for the next pass. Each new tet is written in the vertex order its construction gives. That order comes from the parity of the replaced tets' stored order, so a new tet that is not positive is a rejected candidate, never a tet to reorder.
 9. **Log.** One info line: slivers before and after, worst angle before and after, the number of edge removals by ring size, and the number of 2-3 flips.
 
 ## 6. Acceptance criteria
@@ -73,7 +73,7 @@ Add a `SliverSwapper` that runs on the extracted `VolumeMesh3D`, after `SliverPe
    1. `RemovesASliverByThreeTwoFlip`: three tets around an interior edge, one of them a sliver, become two. The sliver is gone and the volume sum is unchanged to 1e-12 relative.
    2. `RemovesASliverByTwoThreeFlip`: two tets sharing a face become three, the same way.
    3. `LeavesBoundaryEdgesAlone`: the same 3-2 configuration, with the edge listed in a boundary triangle, is unchanged.
-   4. `RemovesAFlatTetrahedron`: an input tet with `orientationSign == 0` is removed and every output tet is positive.
+   4. `RemovesAFlatTetrahedron`: an input tet with `orientationSign == 0` is removed and every output tet is positive (`det[b−a, c−a, d−a] > 0`).
 4. New test `SliverSwapperTest.ThinCapKeepsBoundaryAndRaisesWorstAngle`, on the ThinCap model (helper as in `test_SliverPerturber.cpp`), with swapping on and off:
    1. the nodes, `boundaryTriangles`, `boundaryFaceTriangleIds` and `boundaryEdgeNodeIds` are identical;
    2. the tet volume sums agree to 1e-12 relative;
@@ -93,7 +93,7 @@ Add a `SliverSwapper` that runs on the extracted `VolumeMesh3D`, after `SliverPe
 2. "Sliver" means a tet below `sliverDihedralAngleDegrees`, as for the exuder and the perturber.
 3. `MAXIMUM_RING_SIZE = 7` and 20 passes come from the prototype. The ring polygon's triangulations are enumerated, not chosen by dynamic programming (Shewchuk's edge removal). At n ≤ 7 that costs little, and it matches what was measured.
 4. Acceptance compares the minimum over the replaced tets only, not over a wider neighbourhood, as the prototype did.
-5. The orientation convention of `RobustPredicates3D::orientationSign()` agrees with the golden determinant sign (§4.3). Step 2 asserts that every output tet is positive, which checks it.
+5. `RobustPredicates3D::orientationSign()` takes its rows from the last point, so its sign is the opposite of the golden determinant `det[b−a, c−a, d−a]` (§4.3): every golden tet has `orientationSign < 0`. Measured on the BoxWithHole golden (1028 of 1028), and checked by the step 2 tests.
 6. The boundary triangles reach the swapper exactly as tet faces: same node triples, in any order. The conformity check in criterion 4 confirms this.
 7. The surface mesh (`surfaceMesh_`) is not affected. Nothing reads it in volume mode after `buildSurfaceMesh()`.
 8. The prototype measured BoxWithHole's worst angle as unchanged by swapping (8.37°). The 8.3° floor allows for float versus exact differences, not a promised gain.
