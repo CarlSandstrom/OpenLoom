@@ -93,7 +93,7 @@ One executable per `.cc` file under `src/Examples/`, built to the same path unde
 - `ThinCapBoxVolume` - Volume counterpart of `ThinCapBoxSurface`
 - `MeshStepFile3DVolume` - Mesh any 3D STEP file
 
-The STEP examples take `<step-file> [--composite <id>=<face>,<face>,...]... [--minimum-feature-width <width>]` (parsed by `MeshingOptions`, printed by `BoundaryDefectPrinter`); each `--composite` names a group of CAD faces meshed as one surface (`CompositeTopologyBuilder`), and `--minimum-feature-width` sets the narrowest feature the mesh resolves. `SteppedCylinderSurfaceMesh` takes the width option too. Every run prints the surfaces narrower than that width. Real parts live in `src/Examples/3D/STEP/`.
+The STEP examples take `<step-file> [--composite <id>=<face>,<face>,...]... [--minimum-feature-width <width>] [--maximum-element-size <size>] [--chord-tolerance <distance>] [--maximum-insertions <count>]` (parsed by `MeshingOptions`, printed by `BoundaryDefectPrinter`); each `--composite` names a group of CAD faces meshed as one surface (`CompositeTopologyBuilder`), and `--minimum-feature-width` sets the narrowest feature the mesh resolves. `--maximum-element-size` bounds curve segments, triangles and tetrahedra (`SurfaceMesh3DQualitySettings::maximumElementSize`); reaching the insertion cap with it set is an error. `SteppedCylinderSurfaceMesh` takes every option but `--composite`. Every run prints the surfaces narrower than that width. Real parts live in `src/Examples/3D/STEP/`.
 
 View output with ParaView: `paraview output.vtu`
 

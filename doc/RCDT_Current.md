@@ -70,6 +70,7 @@ A `CurveSegment [a, b]` is a straight mesh edge whose endpoints are consecutive 
 - First, `NarrowSurfaceFinder` lists every surface (composites as one) on which two different boundary curves come closer than the minimum feature width, away from the corners they share. Balls at the minimum size cannot resolve such a surface. The list is logged as warnings; nothing is refused for it.
 - Then, unless `SurfaceMesh3DQualitySettings::compositeNarrowSurfaces` is off, `NarrowSurfaceGrouper` merges each narrow surface with every neighbour it continues within 10° of flat, and with at most one caller composite, as a composite surface. Flatness is `EdgeWedgeAngle`'s smallest angle over 5 samples on each shared curve. The curves between them are then internal, so they get no balls and nothing narrower than the minimum size is left to protect there. If anything merged, `RCDTMesher` rebuilds the topology with `CompositeTopologyBuilder` and discretizes the boundary again on it (R1.1); the minimum sizes stay those of the first discretization. Everything from here on meshes the merged topology. The merges are listed in `BoundaryDefectReport3D::automaticComposites`; the narrow surfaces left unmerged, such as one meeting its neighbours at a fold, stay in `BoundaryDefectReport3D::narrowSurfaces`.
 - Size every corner and curve ball from the discretization's existing point spacing (the size function), capped at half the distance from its centre to the nearest surface sharing no corner with it (`NonIncidentSurfaceDistance`), so a ball never reaches a surface its curve has nothing to do with.
+- With `SurfaceMesh3DQualitySettings::maximumElementSize` set, no ball is wider than half of it. Neighbours overlap, so no curve segment is longer than the size (OPE-289). The enlarged ball of a G1-tangent corner is exempt; the segments that end up too long are counted in the log. A size below twice the minimum ball is refused.
 - Repair overlaps iteratively (`refine_balls`): shrink any pair of non-neighbour balls that intersect, and any pair of neighbours whose chord midpoint lies further than `chordDeviationTolerance` from the curve at their mid-arc (CGAL's `approx_is_too_large`, OPE-255; chords from a G1-tangent corner are not checked), to at most their distance / 2.1; repopulate gaps between neighbours; repeat to a fixed point, at most 29 rounds.
 - Minimum size (CGAL's `minimal_size`): `SurfaceMesh3DQualitySettings::minimumFeatureWidth` / 2.1 when set, otherwise 1e-3 of the model's bounding-box diagonal (`GeometryCollection3D::getBoundingBox()`, and the width is 2.1 times that). `RCDTMesher` resolves it and passes it in. No ball is placed smaller. A ball that repair would shrink below it gets exactly that size, is not shrunk by a non-neighbour or the chord check again, and may keep overlapping. Without it, two curves touching away from a corner shrink each other's balls without bound (OPE-249).
 - Produces a weight (squared radius) per protected point, meeting the three conditions in "Protecting ball" above.
@@ -100,13 +101,14 @@ Classify every face once, then refine until no classification is wrong and no fa
 ### Priority 1 — Refine bad restricted facets
 `SurfaceDelaunayRefiner`, `SurfaceFacetCriteria`
 
-**When:** a restricted facet fails one of CGAL's three criteria, checked in this order:
+**When:** a restricted facet fails one of CGAL's four criteria, checked in this order:
 
 0. **shape** — sin² of its smallest angle below sin²(minimum angle);
-1. **distance** — its orthocentre further than the chord-deviation tolerance from its surface Delaunay ball centre;
-2. **same patch** — its two surface-interior vertices lie on different CAD surfaces. This is a facet straddling a crease — the historical path refused to restrict these; this path refines them instead. Surfaces are compared by composite id (`CompositeSurfaceCollection`, OPE-259): a facet across two members of one composite is not refined, since the composite has no protected curve there for refinement to converge on.
+1. **size** — only with `maximumElementSize` set: the weighted radius of its surface Delaunay ball above half of it;
+2. **distance** — its orthocentre further than the chord-deviation tolerance from its surface Delaunay ball centre;
+3. **same patch** — its two surface-interior vertices lie on different CAD surfaces. This is a facet straddling a crease — the historical path refused to restrict these; this path refines them instead. Surfaces are compared by composite id (`CompositeSurfaceCollection`, OPE-259): a facet across two members of one composite is not refined, since the composite has no protected curve there for refinement to converge on.
 
-Restriction gates all three: `reclassify` returns the moment the dual-edge test says no, so a face that is not restricted is never measured against any criterion, and no criterion — present or added later — can bring it back. Conversely the exemption in step 4 below waives 0 and 1 independently of each other, and never waives 2.
+Restriction gates all three: `reclassify` returns the moment the dual-edge test says no, so a face that is not restricted is never measured against any criterion, and no criterion — present or added later — can bring it back. Conversely the exemption in step 4 below waives 0 and 2 independently of each other, and never waives 1 or 3. CGAL bounds the unweighted radius and waives the size criterion beside balls; the weighted radius already leaves out what lies inside them.
 
 **Steps:**
 1. Bad facets are ranked worst first, by the first failing criterion, then by how badly.
@@ -114,14 +116,14 @@ Restriction gates all three: `reclassify` returns the moment the dual-edge test 
 3. Insert it via weighted Bowyer-Watson, **unless refused**: the point is hidden by an existing ball, coincides with an existing vertex, or no tetrahedron beside the facet actually conflicts with it (so inserting it would not remove the bad facet). A refused facet is left exactly as it was — there is no fallback split, unlike the historical path's curve-split demotion.
 4. A facet with a weighted vertex is **exempt** from the shape criterion when it is small relative to the ball(s) it touches, and from the distance criterion when smaller still (`ProtectionExemption`) — refining it would only place a point inside the ball, where it would be refused anyway.
 
-**Termination:** an empty bad-facet queue, or `maxRefinementIterations` (CGAL's `maximal_number_of_vertices`). This follows the standard Delaunay-refinement argument — insertions cannot accumulate arbitrarily close together away from protected features — rather than an explicit size-reduction rule like the historical path's segment splits. A persistently bad facet (one of the 51 CGAL itself leaves under 30° at a crease, on the saddle) simply stays bad in the final mesh; nothing retries it once refused.
+**Termination:** an empty bad-facet queue, or `maxRefinementIterations` (CGAL's `maximal_number_of_vertices`), which is an error when `maximumElementSize` is set. This follows the standard Delaunay-refinement argument — insertions cannot accumulate arbitrarily close together away from protected features — rather than an explicit size-reduction rule like the historical path's segment splits. A persistently bad facet (one of the 51 CGAL itself leaves under 30° at a crease, on the saddle) simply stays bad in the final mesh; nothing retries it once refused.
 
 ---
 
 ### Priority 2 — Refine bad tetrahedra *(volume meshing only)*
 `TetrahedronDelaunayRefiner`
 
-**When:** no bad facet remains, and an interior tetrahedron's weighted circumradius / shortest edge exceeds the quality bound (default 2.5; Shewchuk's bound only guarantees termination above 2.0).
+**When:** no bad facet remains, and an interior tetrahedron's weighted circumradius / shortest edge exceeds the quality bound (default 2.5; Shewchuk's bound only guarantees termination above 2.0), or its weighted circumradius exceeds half of `maximumElementSize`, when set. Tetrahedra failing the ratio go first, then the merely large ones, largest first.
 
 **Steps:**
 1. Compute its orthocentre.
