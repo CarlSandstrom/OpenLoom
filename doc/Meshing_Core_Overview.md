@@ -92,7 +92,7 @@ src/Meshing/Core/
 
 ### RCDT (ambient-space mesher)
 CGAL Mesh_3's design (OPE-186); `doc/RCDT_Techniques.md` explains each piece.
-- **RCDTMesher**: Implements both `ISurfaceMesher3D` and `IVolumeMesher3D` on one pipeline: seed → refine → exude slivers (volume) → audit boundary (a volume refuses holes) → remove ambient tetrahedra → extract → smooth → compact nodes. `meshSurface()` and `meshVolume()` differ in whether tetrahedra are refined and in the extraction step
+- **RCDTMesher**: Implements both `ISurfaceMesher3D` and `IVolumeMesher3D` on one pipeline: refuse a CAD model without a closed shell (volume) → seed → refine → exude slivers (volume) → audit boundary (a volume refuses holes) → remove ambient tetrahedra → extract → smooth → compact nodes. `meshSurface()` and `meshVolume()` differ in whether tetrahedra are refined and in the extraction step
 - **ProtectingBallPlacer**: Places the weighted protecting balls on corners and curves (CGAL's `Protect_edges_sizing_field`), sized from the boundary discretization's spacing
 - **SurfaceDelaunayRefiner**: Facet refinement (CGAL's `Refine_facets_3`): restricted facets that fail `SurfaceFacetCriteria` are refined worst first at their surface Delaunay ball centre
 - **TetrahedronDelaunayRefiner**: Tetrahedron refinement for volumes (CGAL's `Refine_cells_3`), the level below the facet refiner: inside tetrahedra over the radius-edge bound are refined at their orthocentre, or the facet they encroach is refined instead

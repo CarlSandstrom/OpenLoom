@@ -64,6 +64,7 @@ public:
     VolumeMesher3D& operator=(VolumeMesher3D&&) noexcept;
 
     /// Runs the volume meshing pipeline. May only be called once per instance.
+    /// Throws if the CAD model has no closed shell or the meshed boundary has holes.
     void mesh();
 
     /// The mesh built by mesh(); nullptr until it has run.

@@ -16,6 +16,8 @@ class IVolumeMesher3D
 public:
     virtual ~IVolumeMesher3D() = default;
 
+    /// Throws if the CAD model has no closed shell, before meshing starts, or
+    /// if the meshed boundary has holes.
     virtual void meshVolume() = 0;
 
     /// The mesh built by meshVolume(); nullptr until it has run.

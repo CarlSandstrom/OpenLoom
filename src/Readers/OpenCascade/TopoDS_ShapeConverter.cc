@@ -20,6 +20,7 @@ using namespace Readers;
 namespace
 {
 Eigen::AlignedBox3d computeBoundingBox(const TopoDS_Shape& shape);
+bool liesInsideFace(const TopoDS_Edge& edge, const TopoDS_Face& face);
 } // namespace
 
 TopoDS_ShapeConverter::TopoDS_ShapeConverter(const TopoDS_Shape& shape) :
@@ -216,6 +217,9 @@ void TopoDS_ShapeConverter::createEdges()
                 if (optionalFaceId.has_value())
                 {
                     adjacentSurfaceIds.push_back(optionalFaceId.value());
+                    // The face lies on both sides, but OpenCASCADE lists it once
+                    if (liesInsideFace(edge, face))
+                        adjacentSurfaceIds.push_back(optionalFaceId.value());
                 }
             }
         }
@@ -358,6 +362,19 @@ void TopoDS_ShapeConverter::createVolumes()
 
 namespace
 {
+
+/// True for an edge imprinted on the face rather than bounding it.
+bool liesInsideFace(const TopoDS_Edge& edge, const TopoDS_Face& face)
+{
+    // The explorer combines the face's orientation into its edges', so on a face
+    // that is itself internal to a solid every edge would read as internal.
+    for (TopExp_Explorer explorer(face.Oriented(TopAbs_FORWARD), TopAbs_EDGE); explorer.More(); explorer.Next())
+    {
+        if (explorer.Current().IsSame(edge))
+            return explorer.Current().Orientation() == TopAbs_INTERNAL;
+    }
+    return false;
+}
 
 Eigen::AlignedBox3d computeBoundingBox(const TopoDS_Shape& shape)
 {
