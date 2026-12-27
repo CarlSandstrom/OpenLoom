@@ -115,8 +115,6 @@ TEST_F(SurfaceMeshSmootherTest, MoveThatLowersTheWorstTriangleAngleIsUndone)
 
     for (const auto& triangle : mesh_.triangles)
     {
-        auto angle = ElementGeometry3D::computeMinimumTriangleAngle(
-            {mesh_.nodes[triangle[0].value()], mesh_.nodes[triangle[1].value()], mesh_.nodes[triangle[2].value()]});
-        EXPECT_GE(angle, 45.0 - 1e-9);
+        EXPECT_GE(ElementGeometry3D::computeMinimumTriangleAngle(triangle, mesh_.nodes), 45.0 - 1e-9);
     }
 }

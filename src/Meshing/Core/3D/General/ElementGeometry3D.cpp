@@ -82,6 +82,13 @@ double ElementGeometry3D::computeMinimumDihedralAngle(const std::array<NodeId, 4
                                         nodes[tetrahedron[2].value()], nodes[tetrahedron[3].value()]});
 }
 
+double ElementGeometry3D::computeMinimumTriangleAngle(const std::array<NodeId, 3>& triangle,
+                                                      const std::vector<Point3D>& nodes)
+{
+    return computeMinimumTriangleAngle(
+        {nodes[triangle[0].value()], nodes[triangle[1].value()], nodes[triangle[2].value()]});
+}
+
 double ElementGeometry3D::computeMinimumTriangleAngle(const std::array<Point3D, 3>& points)
 {
     double minimum = 180.0;

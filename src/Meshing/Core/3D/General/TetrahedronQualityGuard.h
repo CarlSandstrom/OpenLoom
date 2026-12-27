@@ -28,7 +28,7 @@ namespace Meshing
 class TetrahedronQualityGuard
 {
 public:
-    /// tetrahedra index into the node vectors passed to revertWorseningMoves()
+    /// tetrahedra index into the node vectors passed to revertInvertingOrSliveringMoves()
     /// and must outlive this guard. An empty set makes every call a no-op.
     /// sliverAngleDegrees 0 guards against inversion only.
     TetrahedronQualityGuard(const std::vector<std::array<NodeId, 4>>& tetrahedra, double sliverAngleDegrees);
@@ -40,7 +40,7 @@ public:
     /// A node that is put back never moves again in this call, so this
     /// terminates, and a tetrahedron whose nodes are all back has exactly the
     /// orientation it started with. Returns whether it put any node back.
-    bool revertWorseningMoves(const std::vector<Point3D>& current, std::vector<Point3D>& proposed) const;
+    bool revertInvertingOrSliveringMoves(const std::vector<Point3D>& current, std::vector<Point3D>& proposed) const;
 
 private:
     const std::vector<std::array<NodeId, 4>>& tetrahedra_;

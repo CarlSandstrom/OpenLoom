@@ -95,30 +95,25 @@ std::vector<Point3D> proposeSmoothedPositions(const Geometry3D::GeometryCollecti
     return proposed;
 }
 
-std::array<Point3D, 3> cornerPoints(const std::array<NodeId, 3>& triangle, const std::vector<Point3D>& nodes)
-{
-    return {nodes[triangle[0].value()], nodes[triangle[1].value()], nodes[triangle[2].value()]};
-}
-
 double worstTriangleAngle(const SurfaceMesh3D& mesh)
 {
     auto worst = std::numeric_limits<double>::infinity();
     for (const auto& triangle : mesh.triangles)
-        worst = std::min(worst, ElementGeometry3D::computeMinimumTriangleAngle(cornerPoints(triangle, mesh.nodes)));
+        worst = std::min(worst, ElementGeometry3D::computeMinimumTriangleAngle(triangle, mesh.nodes));
     return worst;
 }
 
 // Puts back the nodes of every triangle the proposal would leave with a
 // smaller angle than it had and than the worst triangle had, so a sweep never
-// lowers the mesh's worst angle. Returns whether it put any node back.
-bool revertTriangleWorseningMoves(const SurfaceMesh3D& mesh, double worstAngle, std::vector<Point3D>& proposed)
+// lowers the mesh's worst angle.
+bool revertMovesBelowWorstTriangleAngle(const SurfaceMesh3D& mesh, double worstAngleBefore, std::vector<Point3D>& proposed)
 {
     bool reverted = false;
     for (const auto& triangle : mesh.triangles)
     {
-        auto after = ElementGeometry3D::computeMinimumTriangleAngle(cornerPoints(triangle, proposed));
-        if (after >= worstAngle) continue;
-        if (after >= ElementGeometry3D::computeMinimumTriangleAngle(cornerPoints(triangle, mesh.nodes))) continue;
+        auto after = ElementGeometry3D::computeMinimumTriangleAngle(triangle, proposed);
+        if (after >= worstAngleBefore) continue;
+        if (after >= ElementGeometry3D::computeMinimumTriangleAngle(triangle, mesh.nodes)) continue;
 
         for (auto nodeId : triangle)
         {
@@ -152,12 +147,12 @@ void SurfaceMeshSmoother::smooth(const Geometry3D::GeometryCollection3D& geometr
     for (size_t iteration = 0; iteration < iterations; ++iteration)
     {
         auto proposed = proposeSmoothedPositions(geometry, mesh, neighborhood);
-        auto worstAngle = worstTriangleAngle(mesh);
+        auto worstAngleBefore = worstTriangleAngle(mesh);
         bool reverted = true;
         while (reverted)
         {
-            reverted = tetrahedronGuard.revertWorseningMoves(mesh.nodes, proposed);
-            reverted = revertTriangleWorseningMoves(mesh, worstAngle, proposed) || reverted;
+            reverted = tetrahedronGuard.revertInvertingOrSliveringMoves(mesh.nodes, proposed);
+            reverted = revertMovesBelowWorstTriangleAngle(mesh, worstAngleBefore, proposed) || reverted;
         }
         mesh.nodes = std::move(proposed);
     }

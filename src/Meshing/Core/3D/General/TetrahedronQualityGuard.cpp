@@ -48,8 +48,8 @@ TetrahedronQualityGuard::TetrahedronQualityGuard(const std::vector<std::array<No
             tetrahedraByNode_[nodeId].push_back(tetrahedronIndex);
 }
 
-bool TetrahedronQualityGuard::revertWorseningMoves(const std::vector<Point3D>& current,
-                                                   std::vector<Point3D>& proposed) const
+bool TetrahedronQualityGuard::revertInvertingOrSliveringMoves(const std::vector<Point3D>& current,
+                                                              std::vector<Point3D>& proposed) const
 {
     std::vector<NodeId> movedNodeIds;
     for (auto& [nodeId, tetrahedronIndices] : tetrahedraByNode_)

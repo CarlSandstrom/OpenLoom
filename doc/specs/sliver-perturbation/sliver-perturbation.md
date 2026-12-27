@@ -28,7 +28,7 @@ Add a `SliverPerturber` that runs after surface smoothing in volume mode. For ea
 1. `RCDTMesher::buildSurfaceMesh()` (`src/Meshing/Core/3D/RCDT/RCDTMesher.cpp`) calls `smoothSurfaceMesh()`. In volume mode, that function builds the tetrahedra with `RCDTMeshExtractor::extractTetrahedra()`, calls `SurfaceMeshSmoother::smooth()`, then copies the positions back into `MeshData3D` with `synchronizeNodePositions()`. It returns early when `smoothingIterations == 0`.
 2. `SurfaceMesh3D::nodes` is indexed by `NodeId` and holds every live node, interior ones included, until `UnreferencedNodeRemover::remove()` runs.
 3. `SurfaceMeshSmoother.cpp` has the file-local `collectFixedNodeIds()` (curve nodes, plus nodes under two faces of one composite) and `buildNodeToFaceMap()`. Surface vertices are re-projected with `SurfaceProjector::projectToSurface()`, which is a CAD projection and expensive.
-4. `TetrahedronInversionGuard` checks inversion and the sliver bound for a whole smoothing sweep. `ElementGeometry3D::computeMinimumDihedralAngle()` computes the angle.
+4. `TetrahedronQualityGuard` checks inversion and the sliver bound for a whole smoothing sweep. `ElementGeometry3D::computeMinimumDihedralAngle()` computes the angle.
 5. `tests/Meshing/Core/test_SliverExuder.cpp` sets `smoothingIterations = 0`. It expects the node positions to be identical with and without exudation.
 6. Goldens: BoxWithHole and ThinCapBoxVolume are in the full tier of `./scripts/refactor-check.sh`.
 
@@ -77,7 +77,7 @@ Add a `SliverPerturber` that runs after surface smoothing in volume mode. For ea
 3. The gradient move follows CGAL's `Dihedral_angle_perturbation` (about 40 steps of 0.05). CGAL's random perturbation is left out, for reproducibility, and so is a fixed-direction substitute, by measurement. The constants are `STEP_FRACTION = 0.05` and `GRADIENT_STEPS = 10`. The default `sliverPerturbationPasses` is 10, like `SliverExuder::MAXIMUM_PASSES`.
 4. The surface-triangle floor applies to the triangle's minimum interior angle only. Chord deviation is not checked, the same as in `SurfaceMeshSmoother`, which also moves surface nodes by projection without checking it.
 5. The surface normal for the tangent projection comes from the `ISurface3D` of `nodeToFace` at the projected point. A node whose projection fails stays where it is.
-6. Moves are applied one vertex at a time, Gauss-Seidel style, not as a sweep. So `TetrahedronInversionGuard`'s simultaneous-move logic is not needed, and the perturber checks only `v`'s star.
+6. Moves are applied one vertex at a time, Gauss-Seidel style, not as a sweep. So `TetrahedronQualityGuard`'s simultaneous-move logic is not needed, and the perturber checks only `v`'s star.
 7. A star-to-node index is built once per call. The tetrahedra are referenced, not copied.
 8. The numerical gradient uses central differences with `h = 1e-3 · d`.
 9. The info log line replaces any need for a new `BoundaryDefectReport3D` field. Remaining slivers are not reported to callers.
