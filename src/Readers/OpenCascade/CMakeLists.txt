@@ -12,6 +12,10 @@ target_include_directories(ReaderOpenCascade INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
+# OCC_CATCH_SIGNALS only catches a converted signal when this matches the
+# definition OpenCASCADE itself was built with on Linux
+target_compile_definitions(ReaderOpenCascade PRIVATE OCC_CONVERT_SIGNALS)
+
 # Find spdlog for logging
 find_package(spdlog REQUIRED)
 
