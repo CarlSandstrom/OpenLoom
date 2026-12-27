@@ -12,6 +12,7 @@
 #include "Topology/Topology3D.h"
 #include "spdlog/spdlog.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -79,6 +80,12 @@ void SurfaceDelaunayRefiner::refineQueued()
 bool SurfaceDelaunayRefiner::hasReachedInsertionCap() const
 {
     return insertionCount_ >= settings_.maxRefinementIterations;
+}
+
+bool SurfaceDelaunayRefiner::hasTooLargeFacet() const
+{
+    return std::ranges::any_of(queue_, [this](const auto& entry)
+                               { return criteria_.isTooLarge(entry.second, facets_.at(entry.second), context_->getMeshData()); });
 }
 
 RestrictedFaceMap SurfaceDelaunayRefiner::getRestrictedFaces() const

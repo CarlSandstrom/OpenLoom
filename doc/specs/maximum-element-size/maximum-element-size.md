@@ -55,7 +55,7 @@ Paths are under `src/Meshing/Core/3D/RCDT/` unless given.
    3. Put the weighted squared radius of a facet in one shared function, used here and by `findEncroachedFacet`.
 5. **Tetrahedra.** Split `squaredRadiusEdgeRatio` so it yields the squared weighted radius and the squared shortest edge. A tetrahedron is also bad when its squared radius exceeds h²/4. Process ratio failures first in today's order, then size-only failures, largest radius first. Unset, the order is exactly today's.
 6. **Tessellation.** When h is set and `minimumEdgeLength` is not, use `min(derived value, h / 10)`, so cells stay finer than the facets being classified. An explicit `minimumEdgeLength` is left alone.
-7. **Insertion cap.** With h set, `refineSurface` and `refineVolume` throw a `MeshException` naming the cap and h when `hasReachedInsertionCap()` is true after refinement, before sliver exudation. `TetrahedronDelaunayRefiner` needs an accessor forwarding to its surface refiner's. Unset: the warning, as today.
+7. **Insertion cap.** With h set, `refineSurface` and `refineVolume` throw a `MeshException` naming the cap and h when refinement stopped at the cap with a facet or inside tetrahedron still waiting to be refined that is larger than h allows, before sliver exudation. Otherwise: the warning, as today.
 8. **Chord tolerance of 0.** `RCDTMesher` passes infinity to the placer when the tolerance is 0. Its constructor refuses a negative or non-finite tolerance.
 9. **Options.** Add `--maximum-element-size <size>`, `--chord-tolerance <distance>` and `--maximum-insertions <count>`. Add `MeshingOptions::qualitySettings() const`, returning settings with the given options applied, and use it in all three examples in place of the copied assignment.
 
@@ -79,7 +79,7 @@ Paths are under `src/Meshing/Core/3D/RCDT/` unless given.
 3. The derived tessellation floor is capped at h/10. The 10 matches `MINIMUM_EDGE_LENGTH_DIVISOR`; it was not measured for this use. The 400-sample cap per direction still applies, so a very small h on a large face can exceed it (it warns).
 4. The passes after refinement (exudation, smoothing, perturbation, swapping) do not check h. The 1.5h in criterion 6 allows for them; it is my estimate, not a measurement.
 5. Facets and tetrahedra that refinement cannot split may stay larger than h. The existing "dropped" and "left unrefined" log counts cover them; they do not make meshing fail.
-6. With h set, reaching the cap throws whichever criterion is unmet, even if the last allowed insertion happened to finish the work.
+6. Reaching the cap with only shape, chord or ratio failures left is still a warning, h set or not. (Corrected in review: the first version threw whenever the cap was reached.)
 7. An h too large to bind changes nothing beyond the h/10 floor, and is not an error.
 8. The chord-tolerance-0 fix belongs in this ticket because the new option exposes it. It is its own commit.
 9. Refusing a negative chord tolerance is new; today a negative value turns the facet check off.

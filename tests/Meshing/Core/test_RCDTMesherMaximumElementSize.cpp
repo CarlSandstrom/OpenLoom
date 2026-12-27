@@ -119,3 +119,23 @@ TEST_F(RCDTMesherMaximumElementSizeTest, InsertionCapBeforeSizeIsReached_Throws)
     EXPECT_THROW(makeMesher(qualitySettings).meshSurface(), OpenLoom::MeshException);
     EXPECT_THROW(makeMesher(qualitySettings).meshVolume(), OpenLoom::MeshException);
 }
+
+// A size every element already meets must not turn the cap into an error.
+TEST_F(RCDTMesherMaximumElementSizeTest, InsertionCapWithSizeAlreadyMet_DoesNotThrow)
+{
+    SurfaceMesh3DQualitySettings qualitySettings;
+    qualitySettings.maxRefinementIterations = 0;
+    qualitySettings.maximumElementSize = 100.0;
+    EXPECT_NO_THROW(makeMesher(qualitySettings).meshSurface());
+    EXPECT_NO_THROW(makeMesher(qualitySettings).meshVolume());
+}
+
+// Enough insertions for the surface (264 when written) but not for the inside.
+TEST_F(RCDTMesherMaximumElementSizeTest, InsertionCapLeavingLargeTetrahedra_Throws)
+{
+    SurfaceMesh3DQualitySettings qualitySettings;
+    qualitySettings.maxRefinementIterations = 300;
+    qualitySettings.maximumElementSize = MAXIMUM_ELEMENT_SIZE;
+    EXPECT_NO_THROW(makeMesher(qualitySettings).meshSurface());
+    EXPECT_THROW(makeMesher(qualitySettings).meshVolume(), OpenLoom::MeshException);
+}

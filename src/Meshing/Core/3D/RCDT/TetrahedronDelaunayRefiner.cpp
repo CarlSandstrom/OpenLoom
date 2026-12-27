@@ -58,6 +58,22 @@ void TetrahedronDelaunayRefiner::refine()
                  insertionCount_, encroachmentCount_, unrefinable_.size());
 }
 
+bool TetrahedronDelaunayRefiner::hasTooLargeElement() const
+{
+    if (surfaceRefiner_.hasTooLargeFacet()) return true;
+
+    auto& meshData = context_->getMeshData();
+    auto ambient = AmbientTetrahedronClassifier::classify(meshData, context_->getConnectivity(), surfaceRefiner_.getRestrictedFaces());
+    for (auto& [elementId, element] : meshData.getElements())
+    {
+        auto tetrahedron = dynamic_cast<const TetrahedronElement*>(element.get());
+        if (!tetrahedron || ambient.contains(elementId) || unrefinable_.contains(elementId)) continue;
+        auto squaredExtent = squaredExtentOf(*tetrahedron, meshData);
+        if (squaredExtent && squaredExtent->radius > radiusBound_ * radiusBound_) return true;
+    }
+    return false;
+}
+
 /// One pass over the bad tetrahedra inside the domain, as labelled at its
 /// start: those failing the ratio, worst first, then those only too large,
 /// largest first. Tetrahedra an earlier insertion in the pass

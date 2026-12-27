@@ -55,6 +55,9 @@ public:
                                        const RestrictedFacet& facet,
                                        const MeshData3D& meshData) const;
 
+    /// Whether the facet fails the size criterion, whatever else it fails.
+    bool isTooLarge(const FaceKey& face, const RestrictedFacet& facet, const MeshData3D& meshData) const;
+
 private:
     double minimumAngleDegrees_;
     std::optional<double> squaredSizeBound_;

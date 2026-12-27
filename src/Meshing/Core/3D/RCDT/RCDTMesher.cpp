@@ -73,7 +73,7 @@ void warnNarrowSurfaces(const std::vector<NarrowSurface3D>& narrowSurfaces, doub
 std::vector<AutomaticComposite3D> reportAutomaticComposites(const NarrowSurfaceGrouping& grouping);
 void requirePositiveIfSet(const std::optional<double>& value, const std::string& name);
 void requireValidChordTolerance(double tolerance);
-void requireSizeReached(bool reachedInsertionCap, const SurfaceMesh3DQualitySettings& qualitySettings);
+void requireSizeReached(bool tooLargeElementLeft, const SurfaceMesh3DQualitySettings& qualitySettings);
 ProtectingBallBounds resolveBallBounds(const SurfaceMesh3DQualitySettings& qualitySettings, double minimumBallSize);
 std::unordered_set<NodeId> toNodeIds(const std::unordered_set<std::size_t>& pointIndices,
                                      const std::map<size_t, NodeId>& pointIndexToNodeIdMap);
@@ -399,15 +399,15 @@ void requireValidChordTolerance(double tolerance)
                                            "0 turns the chord check off");
 }
 
-// Without a size the cap only costs quality, and refinement has warned of it;
-// with one, the mesh would be coarser than the caller asked for.
-void requireSizeReached(bool reachedInsertionCap, const SurfaceMesh3DQualitySettings& qualitySettings)
+// Reaching the insertion cap only costs quality, and refinement has warned of
+// it, unless it leaves elements larger than the caller asked for.
+void requireSizeReached(bool tooLargeElementLeft, const SurfaceMesh3DQualitySettings& qualitySettings)
 {
-    if (!qualitySettings.maximumElementSize || !reachedInsertionCap) return;
+    if (!tooLargeElementLeft) return;
     OPENLOOM_THROW_MESH(GENERATION_FAILED,
                         "RCDTMesher: refinement stopped at maxRefinementIterations (" +
                             std::to_string(qualitySettings.maxRefinementIterations) +
-                            ") before reaching maximumElementSize " +
+                            ") with elements still larger than maximumElementSize " +
                             std::to_string(*qualitySettings.maximumElementSize) + "; raise either");
 }
 
@@ -492,7 +492,7 @@ RestrictedFaceMap refineSurface(MeshingContext3D& context,
     SurfaceDelaunayRefiner refiner(context, topology, qualitySettings, minimumEdgeLength);
     refiner.refine();
     refiner.writeSnapshot("refined");
-    requireSizeReached(refiner.hasReachedInsertionCap(), qualitySettings);
+    requireSizeReached(refiner.hasReachedInsertionCap() && refiner.hasTooLargeFacet(), qualitySettings);
     return refiner.getRestrictedFaces();
 }
 
@@ -505,7 +505,7 @@ RestrictedFaceMap refineVolume(MeshingContext3D& context,
     // surface facets (step 5) and bad interior tetrahedra (step 6)
     TetrahedronDelaunayRefiner refiner(context, topology, qualitySettings, minimumEdgeLength);
     refiner.refine();
-    requireSizeReached(refiner.hasReachedInsertionCap(), qualitySettings);
+    requireSizeReached(refiner.hasReachedInsertionCap() && refiner.hasTooLargeElement(), qualitySettings);
     auto restrictedFaces = refiner.getRestrictedFaces();
     SliverExuder(context, refiner.getRestriction(), restrictedFaces, qualitySettings.sliverDihedralAngleDegrees).exude();
     return restrictedFaces;

@@ -26,8 +26,8 @@ struct SurfaceMesh3DQualitySettings
     /// touches a protecting ball may reach about 1.4 times it, and the passes
     /// after refinement do not check it. Curve segments at a corner where two
     /// curves are G1-tangent may also exceed it. It only ever makes the mesh
-    /// finer. Meshing fails if maxRefinementIterations is reached with it set,
-    /// or if half of it is below the protecting balls' minimum size (see
+    /// finer. Meshing fails if maxRefinementIterations is reached while an
+    /// element is still too large, or if half of it is below the protecting balls' minimum size (see
     /// minimumFeatureWidth). If set, it must be finite and strictly positive;
     /// if unset, size is not bounded.
     std::optional<double> maximumElementSize;
@@ -91,6 +91,8 @@ struct SurfaceMesh3DQualitySettings
     /// segment-splitting cascade that terminates correctly via the minimum
     /// edge length floor but requires more iterations. Increase this for
     /// stress tests or geometries with known acute input angles.
+    /// Reaching it is a warning, or an error if elements are still larger than
+    /// maximumElementSize.
     std::size_t maxRefinementIterations = 50000;
 };
 

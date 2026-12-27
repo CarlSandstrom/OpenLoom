@@ -91,6 +91,10 @@ public:
 
     bool hasReachedInsertionCap() const;
 
+    /// Whether a facet still waiting to be refined exceeds maximumElementSize.
+    /// Facets refinement could not split are not waiting.
+    bool hasTooLargeFacet() const;
+
     /// The restricted facets, each against the surface it was restricted to.
     RestrictedFaceMap getRestrictedFaces() const;
 

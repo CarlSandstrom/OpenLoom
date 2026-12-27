@@ -58,6 +58,10 @@ public:
     /// Whether refinement stopped at the insertion cap, which counts both levels.
     bool hasReachedInsertionCap() const { return surfaceRefiner_.hasReachedInsertionCap(); }
 
+    /// Whether a facet, or a tetrahedron inside the domain, still waiting to
+    /// be refined exceeds maximumElementSize.
+    bool hasTooLargeElement() const;
+
     /// The restricted facets of the level below; valid once refine() has run.
     RestrictedFaceMap getRestrictedFaces() const { return surfaceRefiner_.getRestrictedFaces(); }
 

@@ -53,11 +53,8 @@ std::optional<SurfaceFacetCriteria::Badness> SurfaceFacetCriteria::findBadness(c
         }
     }
 
-    if (squaredSizeBound_)
-    {
-        auto squaredRadius = squaredSurfaceBallRadius(face, facet, meshData);
-        if (squaredRadius > *squaredSizeBound_) return Badness{SIZE_CRITERION, *squaredSizeBound_ / squaredRadius};
-    }
+    if (isTooLarge(face, facet, meshData))
+        return Badness{SIZE_CRITERION, *squaredSizeBound_ / squaredSurfaceBallRadius(face, facet, meshData)};
 
     if (!exemption.chord && distanceBound_ > 0.0)
     {
@@ -81,6 +78,13 @@ std::optional<SurfaceFacetCriteria::Badness> SurfaceFacetCriteria::findBadness(c
         patch = &nodePatch;
     }
     return std::nullopt;
+}
+
+bool SurfaceFacetCriteria::isTooLarge(const FaceKey& face,
+                                      const RestrictedFacet& facet,
+                                      const MeshData3D& meshData) const
+{
+    return squaredSizeBound_ && squaredSurfaceBallRadius(face, facet, meshData) > *squaredSizeBound_;
 }
 
 namespace
