@@ -107,8 +107,8 @@ std::vector<DefectiveRestrictedEdge> findFoldedEdges(const RestrictedFaceMap& re
 /// Every surface of the topology that no restricted face lies on, by composite
 /// id, sorted. The edge checks above see a lost surface only through a
 /// neighbour's face on a shared curve, so they miss one that has no neighbour
-/// or whose neighbours are lost too. A composite counts as meshed as
-/// soon as one member has a face: a narrow member may well get none.
+/// or whose neighbours are lost too. A composite counts as meshed as soon as one
+/// member has a face: a narrow member may well get none.
 std::vector<std::string> findUnmeshedSurfaces(const RestrictedFaceMap& restrictedFaces,
                                               const Topology3D::Topology3D& topology);
 

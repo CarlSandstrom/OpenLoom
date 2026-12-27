@@ -17,9 +17,10 @@ public:
     virtual ~IVolumeMesher3D() = default;
 
     /// Throws if the CAD model has no closed shell, before meshing starts, or
-    /// if the meshed boundary has holes or no triangles at all. A run that lost
-    /// only some surfaces returns its mesh, without the body or cavity they
-    /// bound, and lists them in BoundaryDefectReport3D::unmeshedSurfaceIds.
+    /// if the meshed boundary has holes or no triangles at all. A lost
+    /// surface leaves a hole where a meshed one shares a curve with it. A whole
+    /// body or cavity that is lost leaves none: the mesh is returned without it,
+    /// and BoundaryDefectReport3D::unmeshedSurfaceIds lists its surfaces.
     virtual void meshVolume() = 0;
 
     /// The mesh built by meshVolume(); nullptr until it has run.

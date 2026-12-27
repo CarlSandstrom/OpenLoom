@@ -614,7 +614,7 @@ void requireNonEmptyBoundary(const RestrictedFaceMap& restrictedFaces)
 
     OPENLOOM_THROW_MESH(GENERATION_FAILED,
                         "RCDTMesher: no surface received any triangles, so the mesh would be empty; a smaller "
-                        "minimumFeatureWidth may help");
+                        "minimumFeatureWidth may help; see getBoundaryDefects()");
 }
 
 // Only a hole is refused: it lets AmbientTetrahedronRemover's flood fill walk

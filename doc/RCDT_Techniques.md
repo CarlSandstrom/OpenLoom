@@ -467,8 +467,10 @@ than its protecting balls has no neighbour and goes unnoticed.
 `findUnmeshedSurfaces` compares the topology's surfaces with the restricted faces
 instead, a composite counting as meshed when any member has a face, and the
 missing ones are listed in `BoundaryDefectReport3D::unmeshedSurfaceIds`. A run
-that lost only some surfaces still returns its mesh; one that lost all of them is
-refused (OPE-284).
+that lost all of its surfaces is refused. Losing only some is not refused in
+itself, so a volume mesh without a whole body or cavity is still returned; a lost
+surface beside a meshed one leaves a hole, which `meshVolume()` refuses as above
+(OPE-284).
 
 ### Ambient classification and removal
 `Core/3D/RCDT/AmbientTetrahedronClassifier`, `Core/3D/RCDT/AmbientTetrahedronRemover`
