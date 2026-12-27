@@ -114,9 +114,9 @@ RestrictedFaceMap refineVolume(MeshingContext3D& context,
                                const SurfaceMesh3DQualitySettings& qualitySettings,
                                double minimumEdgeLength);
 std::unique_ptr<BoundaryDefectReport3D> completeAndLogReport(BoundaryDefectReport3D report,
-                                                              std::vector<std::string> unmeshedSurfaceIds,
-                                                              std::vector<NarrowSurface3D> narrowSurfaces,
-                                                              std::vector<AutomaticComposite3D> automaticComposites);
+                                                             std::vector<std::string> unmeshedSurfaceIds,
+                                                             std::vector<NarrowSurface3D> narrowSurfaces,
+                                                             std::vector<AutomaticComposite3D> automaticComposites);
 void requireClosedCadShell(const Geometry3D::GeometryCollection3D& geometry, const Topology3D::Topology3D& topology);
 void requireNonEmptyBoundary(const RestrictedFaceMap& restrictedFaces);
 void requireClosedBoundary(const BoundaryDefectReport3D& report);
@@ -161,9 +161,9 @@ void RCDTMesher::meshSurface()
     // which surfaces are empty and where the folds are.
     auto defects = BoundaryDefectReporter::audit(restrictedFaces, topology, context.getMeshData());
     boundaryDefects_ = completeAndLogReport(BoundaryDefectReporter::toReport(defects, context.getMeshData(), flooredNodes),
-                                             RestrictedFaceAudit::findUnmeshedSurfaces(restrictedFaces, topology),
-                                             std::move(boundary.narrowSurfaces),
-                                             std::move(boundary.automaticComposites));
+                                            RestrictedFaceAudit::findUnmeshedSurfaces(restrictedFaces, topology),
+                                            std::move(boundary.narrowSurfaces),
+                                            std::move(boundary.automaticComposites));
     requireNonEmptyBoundary(restrictedFaces);
     requireNoFoldedFaces(*boundaryDefects_);
 
@@ -193,9 +193,9 @@ void RCDTMesher::meshVolume()
     // and where the holes are.
     auto defects = BoundaryDefectReporter::audit(restrictedFaces, topology, context.getMeshData());
     boundaryDefects_ = completeAndLogReport(BoundaryDefectReporter::toReport(defects, context.getMeshData(), flooredNodes),
-                                             RestrictedFaceAudit::findUnmeshedSurfaces(restrictedFaces, topology),
-                                             std::move(boundary.narrowSurfaces),
-                                             std::move(boundary.automaticComposites));
+                                            RestrictedFaceAudit::findUnmeshedSurfaces(restrictedFaces, topology),
+                                            std::move(boundary.narrowSurfaces),
+                                            std::move(boundary.automaticComposites));
     requireNonEmptyBoundary(restrictedFaces);
     requireClosedBoundary(*boundaryDefects_);
 
@@ -535,9 +535,9 @@ RestrictedFaceMap refineVolume(MeshingContext3D& context,
 // The defects the audit found, completed with the findings about whole
 // surfaces, logged.
 std::unique_ptr<BoundaryDefectReport3D> completeAndLogReport(BoundaryDefectReport3D report,
-                                                              std::vector<std::string> unmeshedSurfaceIds,
-                                                              std::vector<NarrowSurface3D> narrowSurfaces,
-                                                              std::vector<AutomaticComposite3D> automaticComposites)
+                                                             std::vector<std::string> unmeshedSurfaceIds,
+                                                             std::vector<NarrowSurface3D> narrowSurfaces,
+                                                             std::vector<AutomaticComposite3D> automaticComposites)
 {
     report.unmeshedSurfaceIds = std::move(unmeshedSurfaceIds);
     report.narrowSurfaces = std::move(narrowSurfaces);
