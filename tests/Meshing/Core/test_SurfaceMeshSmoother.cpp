@@ -2,6 +2,7 @@
 
 #include "Geometry/3D/Base/GeometryCollection3D.h"
 #include "Geometry/3D/Base/ISurface3D.h"
+#include "Meshing/Core/3D/General/ElementGeometry3D.h"
 #include "Meshing/Data/3D/SurfaceMesh3D.h"
 #include "Readers/OpenCascade/TopoDS_ShapeConverter.h"
 #include "Topology/CompositeSurfaceCollection.h"
@@ -93,4 +94,27 @@ TEST_F(SurfaceMeshSmootherTest, NodeOnTwoFacesOfOneCompositeIsPinned)
     SurfaceMeshSmoother::smooth(converter_->getGeometryCollection(), composites, mesh_, 1, {}, 0.0);
 
     EXPECT_EQ(mesh_.nodes[SHARED_NODE.value()], Point3D(1.0, 0.5, 1.0));
+}
+
+// A free node at the centre of the left half's top, fanned to six pinned
+// nodes on a square with one extra node on two of its sides. Its worst
+// triangle angle is 45 degrees; at its neighbours' centroid (0.57, 0.43) it
+// would be 35.5, so smoothing must leave it where it is (OPE-222).
+TEST_F(SurfaceMeshSmootherTest, MoveThatLowersTheWorstTriangleAngleIsUndone)
+{
+    constexpr NodeId CENTRE{6};
+    mesh_.nodes = {Point3D(0.1, 0.1, 1.0), Point3D(0.5, 0.1, 1.0), Point3D(0.9, 0.1, 1.0), Point3D(0.9, 0.5, 1.0),
+                   Point3D(0.9, 0.9, 1.0), Point3D(0.1, 0.9, 1.0), Point3D(0.5, 0.5, 1.0)};
+    mesh_.triangles.clear();
+    for (std::size_t corner = 0; corner < 6; ++corner)
+        mesh_.triangles.push_back({CENTRE, NodeId{corner}, NodeId{(corner + 1) % 6}});
+    mesh_.faceTriangleIds = {{leftHalf_, {0, 1, 2, 3, 4, 5}}};
+    mesh_.edgeNodeIds = {{"rim", {NodeId{0}, NodeId{1}, NodeId{2}, NodeId{3}, NodeId{4}, NodeId{5}}}};
+
+    SurfaceMeshSmoother::smooth(converter_->getGeometryCollection(), {}, mesh_, 1, {}, 0.0);
+
+    for (const auto& triangle : mesh_.triangles)
+    {
+        EXPECT_GE(ElementGeometry3D::computeMinimumTriangleAngle(triangle, mesh_.nodes), 45.0 - 1e-9);
+    }
 }

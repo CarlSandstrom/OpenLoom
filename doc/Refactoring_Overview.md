@@ -203,7 +203,7 @@ Every class under `src/`, one row per header/source pair, grouped by directory. 
 | [x] | `SurfaceProjector` | 65 | 127 |
 | [x] | `SurfaceTessellation` | 61 | 252 |
 | [x] | `TetrahedronDelaunayRefiner` | 71 | 153 |
-| [x] | `TetrahedronInversionGuard` | 46 | 69 |
+| [x] | `TetrahedronQualityGuard` | 46 | 69 |
 | [x] | `TriangleSoupIndex` | 88 | 214 |
 | [x] | `WeightedDualRestriction` | 81 | 146 |
 

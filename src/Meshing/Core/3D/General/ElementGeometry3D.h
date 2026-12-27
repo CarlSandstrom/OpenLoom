@@ -49,6 +49,9 @@ public:
     /// The smallest of a triangle's three interior angles, in degrees.
     static double computeMinimumTriangleAngle(const std::array<Point3D, 3>& points);
 
+    /// The same, for a triangle given as node ids into nodes.
+    static double computeMinimumTriangleAngle(const std::array<NodeId, 3>& triangle, const std::vector<Point3D>& nodes);
+
     /// The angle in degrees between two triangles about their shared edge,
     /// each given by its third vertex: 0 when they are folded flat onto each
     /// other, 180 when they continue each other. 0 when either is degenerate.

@@ -471,8 +471,17 @@ every triangle under 30° touches a crease (the exemption zone); with it, many o
 those improve and a few interior ones appear. Removing it was worse on every
 model.
 
-### Tetrahedron inversion guard
-`Core/3D/General/TetrahedronInversionGuard`
+Laplacian moves do not always improve angles, so a sweep puts back the nodes of
+any triangle it would leave with a smaller angle than it had and than the mesh's
+worst triangle had. A sweep therefore never lowers the worst triangle angle. The
+triangle check and the tetrahedron guard below run in turn until neither puts a
+node back. Before this check (OPE-222), smoothing lowered `ThinCapBoxVolume`'s
+worst triangle from 27.2° (unsmoothed) to 26.0°. With it the worst triangle is
+27.4°, and every golden model's worst triangle went up (saddle 5.2° → 7.3°,
+`SharpCreaseBracket` 4.9° → 7.1°, `HexNutSurfaceMesh` 23.7° → 27.2°).
+
+### Tetrahedron quality guard
+`Core/3D/General/TetrahedronQualityGuard`
 
 A sweep proposes every move at once, so two moves each harmless alone can invert
 a tetrahedron they share. Each tetrahedron is judged with **all four** of its

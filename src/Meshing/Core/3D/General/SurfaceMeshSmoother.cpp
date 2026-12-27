@@ -3,12 +3,15 @@
 #include "Common/Types.h"
 #include "Geometry/3D/Base/GeometryCollection3D.h"
 #include "Geometry/3D/Base/ISurface3D.h"
+#include "Meshing/Core/3D/General/ElementGeometry3D.h"
 #include "Meshing/Core/3D/General/SurfaceNodeClassification.h"
 #include "Meshing/Core/3D/General/SurfaceProjector.h"
-#include "Meshing/Core/3D/General/TetrahedronInversionGuard.h"
+#include "Meshing/Core/3D/General/TetrahedronQualityGuard.h"
 #include "Meshing/Data/3D/SurfaceMesh3D.h"
 
+#include <algorithm>
 #include <array>
+#include <limits>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -92,6 +95,36 @@ std::vector<Point3D> proposeSmoothedPositions(const Geometry3D::GeometryCollecti
     return proposed;
 }
 
+double worstTriangleAngle(const SurfaceMesh3D& mesh)
+{
+    auto worst = std::numeric_limits<double>::infinity();
+    for (const auto& triangle : mesh.triangles)
+        worst = std::min(worst, ElementGeometry3D::computeMinimumTriangleAngle(triangle, mesh.nodes));
+    return worst;
+}
+
+// Puts back the nodes of every triangle the proposal would leave with a
+// smaller angle than it had and than the worst triangle had, so a sweep never
+// lowers the mesh's worst angle.
+bool revertMovesBelowWorstTriangleAngle(const SurfaceMesh3D& mesh, double worstAngleBefore, std::vector<Point3D>& proposed)
+{
+    bool reverted = false;
+    for (const auto& triangle : mesh.triangles)
+    {
+        auto after = ElementGeometry3D::computeMinimumTriangleAngle(triangle, proposed);
+        if (after >= worstAngleBefore) continue;
+        if (after >= ElementGeometry3D::computeMinimumTriangleAngle(triangle, mesh.nodes)) continue;
+
+        for (auto nodeId : triangle)
+        {
+            if (proposed[nodeId.value()] == mesh.nodes[nodeId.value()]) continue;
+            proposed[nodeId.value()] = mesh.nodes[nodeId.value()];
+            reverted = true;
+        }
+    }
+    return reverted;
+}
+
 } // namespace
 
 void SurfaceMeshSmoother::smooth(const Geometry3D::GeometryCollection3D& geometry,
@@ -105,15 +138,22 @@ void SurfaceMeshSmoother::smooth(const Geometry3D::GeometryCollection3D& geometr
         return;
 
     auto neighborhood = buildNeighborhood(mesh, composites);
-    TetrahedronInversionGuard inversionGuard(tetrahedra, sliverAngleDegrees);
+    TetrahedronQualityGuard tetrahedronGuard(tetrahedra, sliverAngleDegrees);
 
-    // Each iteration is a proposal the guard then vetoes moves out of: the
-    // surface half decides where nodes want to go, the volume half decides
-    // which of those moves the tetrahedra can live with.
+    // Each iteration is a proposal that two checks then veto moves out of:
+    // the tetrahedra and the surface triangles. Putting a node back for one
+    // can change what the other sees, so both run until neither puts any
+    // node back. A node put back never moves again, so this ends.
     for (size_t iteration = 0; iteration < iterations; ++iteration)
     {
         auto proposed = proposeSmoothedPositions(geometry, mesh, neighborhood);
-        inversionGuard.revertInvertingMoves(mesh.nodes, proposed);
+        auto worstAngleBefore = worstTriangleAngle(mesh);
+        bool reverted = true;
+        while (reverted)
+        {
+            reverted = tetrahedronGuard.revertInvertingOrSliveringMoves(mesh.nodes, proposed);
+            reverted = revertMovesBelowWorstTriangleAngle(mesh, worstAngleBefore, proposed) || reverted;
+        }
         mesh.nodes = std::move(proposed);
     }
 }
