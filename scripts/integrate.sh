@@ -134,6 +134,15 @@ failsAt()
     [[ ${#failuresAtCommit[@]} -gt 0 ]]
 }
 
+isBaseFailure()
+{
+    local baseItem
+    for baseItem in "${baseFailures[@]}"; do
+        [[ "$1" == "$baseItem" ]] && return 0
+    done
+    return 1
+}
+
 joined()
 {
     tr '\n' ' ' <<<"$*" | sed 's/ *$//'
@@ -167,36 +176,37 @@ while [[ ${#remaining[@]} -gt 0 ]]; do
 
     echo "== Testing ${remaining[*]} on ${baseCommit:0:9} (tier $TIER)"
     mapfile -t failures < <(failingItems)
-    # Failures the base is already known to have are not news.
     newFailures=()
     for item in "${failures[@]}"; do
-        known=false
-        for baseItem in "${baseFailures[@]}"; do
-            [[ "$item" == "$baseItem" ]] && known=true
-        done
-        $known || newFailures+=("$item")
+        isBaseFailure "$item" || newFailures+=("$item")
     done
+
+    if [[ ${#newFailures[@]} -gt 0 ]]; then
+        echo "== Failing: ${newFailures[*]}"
+        checkoutCommit "$baseCommit"
+        mapfile -t failingOnBase < <(failingItems "${newFailures[@]}")
+        if [[ ${#failingOnBase[@]} -gt 0 ]]; then
+            echo "== Fails without any ticket: ${failingOnBase[*]}"
+            baseFailures+=("${failingOnBase[@]}")
+            status=1
+            # Nothing can be tested on a base that does not build.
+            isBaseFailure "$BUILD_FAILURE" && break
+            candidates=("${newFailures[@]}")
+            newFailures=()
+            for item in "${candidates[@]}"; do
+                isBaseFailure "$item" || newFailures+=("$item")
+            done
+        fi
+    fi
+
     if [[ ${#newFailures[@]} -eq 0 ]]; then
-        for index in "${!merged[@]}"; do
-            summary+=("PASSED ${merged[index]} ${testedCommit[${merged[index]}]:0:9}")
+        for branch in "${merged[@]}"; do
+            summary+=("PASSED $branch ${testedCommit[$branch]:0:9}")
         done
         break
     fi
-    echo "== Failing: ${newFailures[*]}"
 
-    checkoutCommit "$baseCommit"
-    mapfile -t failingOnBase < <(failingItems "${newFailures[@]}")
-    if [[ ${#failingOnBase[@]} -gt 0 ]]; then
-        echo "== Fails without any ticket: ${failingOnBase[*]}"
-        baseFailures+=("${failingOnBase[@]}")
-        status=1
-        if [[ " ${failingOnBase[*]} " == *" $BUILD_FAILURE "* ]]; then
-            break # nothing can be tested on a base that does not build
-        fi
-        continue
-    fi
-
-    # The base passes and the last merge fails: find the first that fails.
+    # The base passes these and the last merge does not: find the first that fails.
     low=0
     high=$((${#heads[@]} - 1))
     if ! failsAt "${heads[high]}" "${newFailures[@]}"; then
