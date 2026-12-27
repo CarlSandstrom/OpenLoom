@@ -1,25 +1,25 @@
 #include "StepReader2D.h"
+#include "Common/Exceptions/GeometryException.h"
 #include "Geometry/2D/OpenCascade/OpenCascade2DCorner.h"
 #include "Geometry/2D/OpenCascade/OpenCascade2DEdge.h"
+#include "Readers/OpenCascade/StepShapeReading.h"
 #include <BRepTools.hxx>
 #include <BRepTools_WireExplorer.hxx>
 #include <BRep_Tool.hxx>
 #include <Geom2d_TrimmedCurve.hxx>
-#include <STEPControl_Reader.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 #include <gp_Pnt2d.hxx>
 #include <spdlog/spdlog.h>
-#include <stdexcept>
 
 using namespace Readers;
 
-StepReader2D::StepReader2D(const std::string& filePath)
+StepReader2D::StepReader2D(const std::string& filePath) :
+    shape_(readStepShape(filePath))
 {
     geometry_ = std::make_unique<Geometry2D::GeometryCollection2D>();
-    loadStep(filePath);
-    extractFace();
+    extractFace(filePath);
     buildTopologyAndGeometry();
 }
 
@@ -38,28 +38,14 @@ std::unique_ptr<Geometry2D::GeometryCollection2D> StepReader2D::takeGeometry()
     return std::move(geometry_);
 }
 
-void StepReader2D::loadStep(const std::string& filePath)
-{
-    STEPControl_Reader reader;
-    IFSelect_ReturnStatus status = reader.ReadFile(filePath.c_str());
-
-    if (status != IFSelect_RetDone)
-    {
-        throw std::runtime_error("Failed to read STEP file: " + filePath);
-    }
-
-    reader.TransferRoots();
-    shape_ = reader.OneShape();
-
-    spdlog::info("STEP file loaded: {}", filePath);
-}
-
-void StepReader2D::extractFace()
+void StepReader2D::extractFace(const std::string& filePath)
 {
     TopExp_Explorer explorer(shape_, TopAbs_FACE);
     if (!explorer.More())
     {
-        throw std::runtime_error("No faces found in STEP file");
+        OPENLOOM_THROW_CODE(OpenLoom::GeometryException,
+                            OpenLoom::GeometryException::ErrorCode::EMPTY_COLLECTION,
+                            "STEP file " + filePath + " contains no face");
     }
 
     face_ = TopoDS::Face(explorer.Current());
