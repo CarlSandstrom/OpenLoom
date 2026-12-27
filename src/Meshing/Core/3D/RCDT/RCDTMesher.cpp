@@ -73,6 +73,7 @@ void warnNarrowSurfaces(const std::vector<NarrowSurface3D>& narrowSurfaces, doub
 std::vector<AutomaticComposite3D> reportAutomaticComposites(const NarrowSurfaceGrouping& grouping);
 void requirePositiveIfSet(const std::optional<double>& value, const std::string& name);
 void requireValidChordTolerance(double tolerance);
+void requireSizeReached(bool reachedInsertionCap, const SurfaceMesh3DQualitySettings& qualitySettings);
 ProtectingBallBounds resolveBallBounds(const SurfaceMesh3DQualitySettings& qualitySettings, double minimumBallSize);
 std::unordered_set<NodeId> toNodeIds(const std::unordered_set<std::size_t>& pointIndices,
                                      const std::map<size_t, NodeId>& pointIndexToNodeIdMap);
@@ -286,8 +287,14 @@ double resolveMinimumEdgeLength(const SurfaceMesh3DQualitySettings& qualitySetti
                                 const std::vector<Point3D>& points)
 {
     if (qualitySettings.minimumEdgeLength) return *qualitySettings.minimumEdgeLength;
-    if (sizingField) return MinimumEdgeLengthEstimator::fromSizingField(*sizingField);
-    return MinimumEdgeLengthEstimator::fromPointSpacing(points);
+    auto derived = sizingField ? MinimumEdgeLengthEstimator::fromSizingField(*sizingField)
+                               : MinimumEdgeLengthEstimator::fromPointSpacing(points);
+    // The boundary points do not know the element size: without this the
+    // tessellation could be coarser than the facets it classifies.
+    constexpr double ELEMENT_SIZE_DIVISOR = 10.0;
+    if (qualitySettings.maximumElementSize)
+        derived = std::min(derived, *qualitySettings.maximumElementSize / ELEMENT_SIZE_DIVISOR);
+    return derived;
 }
 
 // No protecting ball is smaller than the floor, and two balls shrink to their
@@ -392,6 +399,18 @@ void requireValidChordTolerance(double tolerance)
                                            "0 turns the chord check off");
 }
 
+// Without a size the cap only costs quality, and refinement has warned of it;
+// with one, the mesh would be coarser than the caller asked for.
+void requireSizeReached(bool reachedInsertionCap, const SurfaceMesh3DQualitySettings& qualitySettings)
+{
+    if (!qualitySettings.maximumElementSize || !reachedInsertionCap) return;
+    OPENLOOM_THROW_MESH(GENERATION_FAILED,
+                        "RCDTMesher: refinement stopped at maxRefinementIterations (" +
+                            std::to_string(qualitySettings.maxRefinementIterations) +
+                            ") before reaching maximumElementSize " +
+                            std::to_string(*qualitySettings.maximumElementSize) + "; raise either");
+}
+
 // Boissonnat-Oudot protecting balls: corner and curve points enter the initial
 // triangulation as weighted points, so every crease appears as an edge chain.
 // Returns the nodes of the balls the surface cap floored, for the defect report.
@@ -473,6 +492,7 @@ RestrictedFaceMap refineSurface(MeshingContext3D& context,
     SurfaceDelaunayRefiner refiner(context, topology, qualitySettings, minimumEdgeLength);
     refiner.refine();
     refiner.writeSnapshot("refined");
+    requireSizeReached(refiner.hasReachedInsertionCap(), qualitySettings);
     return refiner.getRestrictedFaces();
 }
 

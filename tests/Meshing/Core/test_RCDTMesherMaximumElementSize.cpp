@@ -1,14 +1,20 @@
 #include "Common/Exceptions/MeshException.h"
 #include "Geometry/3D/Base/DiscretizationSettings3D.h"
 #include "Meshing/Core/3D/RCDT/RCDTMesher.h"
+#include "Meshing/Data/3D/BoundaryDefectReport3D.h"
+#include "Meshing/Data/3D/SurfaceMesh3D.h"
 #include "Meshing/Data/3D/SurfaceMesh3DQualitySettings.h"
 #include "Readers/OpenCascade/TopoDS_ShapeConverter.h"
 
 #include <BRepPrimAPI_MakeBox.hxx>
 
+#include <algorithm>
+#include <array>
+#include <cstddef>
 #include <limits>
 #include <numbers>
 #include <optional>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -20,6 +26,28 @@ using namespace Meshing;
 // SurfaceMesh3DQualitySettings::maximumElementSize on a 10 x 10 x 10 box,
 // which without it meshes far coarser than the size asked for here.
 // ============================================================================
+
+namespace
+{
+
+constexpr double MAXIMUM_ELEMENT_SIZE = 2.0;
+
+// Edges touching a protecting ball may reach sqrt(2) times the size, and
+// smoothing moves nodes after that.
+constexpr double LONGEST_EDGE_FACTOR = 1.5;
+
+template <std::size_t NodeCount>
+double longestEdge(const std::vector<std::array<NodeId, NodeCount>>& elements, const std::vector<Point3D>& nodes)
+{
+    double longest = 0.0;
+    for (auto& nodeIds : elements)
+        for (std::size_t i = 0; i < NodeCount; ++i)
+            for (std::size_t j = i + 1; j < NodeCount; ++j)
+                longest = std::max(longest, (nodes[nodeIds[i].value()] - nodes[nodeIds[j].value()]).norm());
+    return longest;
+}
+
+} // namespace
 
 class RCDTMesherMaximumElementSizeTest : public ::testing::Test
 {
@@ -53,4 +81,27 @@ TEST_F(RCDTMesherMaximumElementSizeTest, BelowSmallestProtectingBall_Throws)
 
     EXPECT_THROW(mesher.meshSurface(), OpenLoom::MeshException);
     EXPECT_THROW(mesher.meshVolume(), OpenLoom::MeshException);
+}
+
+TEST_F(RCDTMesherMaximumElementSizeTest, SurfaceEdgesStayWithinSize)
+{
+    SurfaceMesh3DQualitySettings qualitySettings;
+    qualitySettings.maximumElementSize = MAXIMUM_ELEMENT_SIZE;
+    auto mesher = makeMesher(qualitySettings);
+    mesher.meshSurface();
+
+    EXPECT_TRUE(mesher.getBoundaryDefects()->defects.empty());
+    auto& mesh = *mesher.getSurfaceMesh();
+    EXPECT_LE(longestEdge(mesh.triangles, mesh.nodes), LONGEST_EDGE_FACTOR * MAXIMUM_ELEMENT_SIZE);
+}
+
+// The cap alone is no error, but a mesh coarser than the size asked for is.
+TEST_F(RCDTMesherMaximumElementSizeTest, InsertionCapBeforeSizeIsReached_Throws)
+{
+    SurfaceMesh3DQualitySettings qualitySettings;
+    qualitySettings.maxRefinementIterations = 0;
+    EXPECT_NO_THROW(makeMesher(qualitySettings).meshSurface());
+
+    qualitySettings.maximumElementSize = MAXIMUM_ELEMENT_SIZE;
+    EXPECT_THROW(makeMesher(qualitySettings).meshSurface(), OpenLoom::MeshException);
 }

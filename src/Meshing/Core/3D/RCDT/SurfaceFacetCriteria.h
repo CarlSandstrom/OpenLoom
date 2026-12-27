@@ -23,15 +23,21 @@ namespace Meshing
  * refinement path (SurfaceDelaunayRefiner):
  *
  *  0. shape -- sin^2 of the smallest angle below sin^2(minAngleDegrees);
- *  1. distance -- the facet's weighted circumcenter further than
+ *  1. size -- the surface Delaunay ball's weighted radius above half of
+ *     maximumElementSize, when that is set;
+ *  2. distance -- the facet's weighted circumcenter further than
  *     chordDeviationTolerance from its surface Delaunay ball centre;
- *  2. same patch -- two surface-interior vertices on different surfaces
+ *  3. same patch -- two surface-interior vertices on different surfaces
  *     (curve and corner vertices are ignored, as in CGAL's
  *     Facet_on_same_surface_criterion). Members of one composite surface
  *     count as the same surface.
  *
  * Shape and distance are waived next to protecting balls (protectionExemption,
- * CGAL's Facet_criterion_visitor_with_features).
+ * CGAL's Facet_criterion_visitor_with_features). Size is not: CGAL bounds the
+ * unweighted radius and has to waive it there, but the weighted radius already
+ * leaves out what lies inside the balls. Bounding it also ends refinement: a
+ * facet's centre is outside every ball and further than the bound from every
+ * unweighted node.
  */
 class SurfaceFacetCriteria
 {
@@ -51,6 +57,7 @@ public:
 
 private:
     double minimumAngleDegrees_;
+    std::optional<double> squaredSizeBound_;
     double distanceBound_;
     std::unordered_set<std::string> surfaceIds_;
     Topology3D::CompositeSurfaceCollection composites_;

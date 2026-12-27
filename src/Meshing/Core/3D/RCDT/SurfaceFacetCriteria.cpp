@@ -17,8 +17,9 @@ namespace
 {
 
 constexpr int SHAPE_CRITERION = 0;
-constexpr int DISTANCE_CRITERION = 1;
-constexpr int SAME_PATCH_CRITERION = 2;
+constexpr int SIZE_CRITERION = 1;
+constexpr int DISTANCE_CRITERION = 2;
+constexpr int SAME_PATCH_CRITERION = 3;
 
 std::optional<double> aspectRatio(const FaceKey& face, const MeshData3D& meshData);
 
@@ -32,6 +33,8 @@ SurfaceFacetCriteria::SurfaceFacetCriteria(const SurfaceMesh3DQualitySettings& s
     surfaceIds_(std::move(surfaceIds)),
     composites_(std::move(composites))
 {
+    // An edge between unweighted nodes is at most twice the ball's radius.
+    if (settings.maximumElementSize) squaredSizeBound_ = std::pow(*settings.maximumElementSize / 2.0, 2);
 }
 
 std::optional<SurfaceFacetCriteria::Badness> SurfaceFacetCriteria::findBadness(const FaceKey& face,
@@ -48,6 +51,12 @@ std::optional<SurfaceFacetCriteria::Badness> SurfaceFacetCriteria::findBadness(c
         {
             return Badness{SHAPE_CRITERION, *ratio};
         }
+    }
+
+    if (squaredSizeBound_)
+    {
+        auto squaredRadius = squaredSurfaceBallRadius(face, facet, meshData);
+        if (squaredRadius > *squaredSizeBound_) return Badness{SIZE_CRITERION, *squaredSizeBound_ / squaredRadius};
     }
 
     if (!exemption.chord && distanceBound_ > 0.0)
