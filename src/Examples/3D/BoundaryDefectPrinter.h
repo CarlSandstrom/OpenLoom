@@ -27,6 +27,9 @@ public:
     /// for each surface the report lists as narrow.
     static void printNarrowSurfaces(std::ostream& stream, const Meshing::BoundaryDefectReport3D& report);
 
+    /// Writes `unmeshed surface <id>` for each surface without triangles.
+    static void printUnmeshedSurfaces(std::ostream& stream, const Meshing::BoundaryDefectReport3D& report);
+
     /// Writes `automatic composite <id>: <surface>, <surface>, ...` for each
     /// composite the mesher built or extended to absorb narrow surfaces.
     static void printAutomaticComposites(std::ostream& stream, const Meshing::BoundaryDefectReport3D& report);

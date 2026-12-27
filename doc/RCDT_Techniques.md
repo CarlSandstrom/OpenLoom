@@ -461,6 +461,14 @@ edge along a CAD curve, faces on two different surfaces that both meet at that
 curve, since the CAD itself may close to a knife edge there. Measured: on every golden
 model and clip-4 no two faces on an edge are closer than 16°.
 
+Both checks look at edges that carry a face, so neither sees a surface that lost
+all of its faces, such as a sphere smaller than its protecting balls.
+`findUnmeshedSurfaces` compares the topology's surfaces with the restricted faces
+instead, a composite counting as meshed when any member has a face, and the
+missing ones are listed in `BoundaryDefectReport3D::unmeshedSurfaceIds`. A run
+that lost only some surfaces still returns its mesh; one that lost all of them is
+refused (OPE-284).
+
 ### Ambient classification and removal
 `Core/3D/RCDT/AmbientTetrahedronClassifier`, `Core/3D/RCDT/AmbientTetrahedronRemover`
 
