@@ -8,6 +8,7 @@ Exit code 2 blocks the call and shows stderr to Claude.
 """
 
 import json
+import os
 import re
 import shlex
 import subprocess
@@ -45,54 +46,75 @@ def current_branch(directory):
     return result.stdout.strip()
 
 
-def check_git(arguments, directory):
+class Shell:
+    """What the command line has changed so far: directory and branch."""
+
+    def __init__(self, directory):
+        self.directory = directory
+        self.switched_to = None
+
+    def branch(self, directory):
+        return self.switched_to or current_branch(directory)
+
+
+def check_git(arguments, shell):
+    directory = shell.directory
     index = 0
     while index < len(arguments) and arguments[index].startswith("-"):
         if arguments[index] == "-C" and index + 1 < len(arguments):
-            directory = arguments[index + 1]
+            directory = os.path.join(directory, arguments[index + 1])
         index += 2 if arguments[index] in GIT_OPTIONS_WITH_VALUE else 1
     if index >= len(arguments):
         return
     subcommand, rest = arguments[index], arguments[index + 1 :]
     if subcommand in {"push", "send-pack"}:
         block("git push. The user pushes, or asks for it, after reviewing.")
-    if subcommand in COMMITTING and current_branch(directory) == "main":
+    if subcommand in COMMITTING and shell.branch(directory) == "main":
         block(f"git {subcommand} on main. Work on the ticket branch.")
     if subcommand in {"branch", "update-ref"} and any(word in {"main", "refs/heads/main"} for word in rest):
         block("changing the main branch.")
     if subcommand in {"checkout", "switch"} and any(word in {"-B", "-C"} for word in rest) and "main" in rest:
         block("changing the main branch.")
+    if subcommand in {"checkout", "switch"} and "--" not in rest:
+        names = [word for word in rest if not word.startswith("-")]
+        if names:
+            shell.switched_to = names[0]  # with -c or -b, the new branch
 
 
-def check_command(command, directory):
+def check_command(command, shell):
+    # Heredoc bodies are text, such as a commit message, not commands.
+    command = re.sub(r"(<<-?\s*(['\"]?)(\w+)\2[^\n]*\n)(?:.*?\n)??\s*\3(?=\W|$)", r"\1", command, flags=re.DOTALL)
     try:
         words = words_of(command)
     except ValueError:
-        # Unbalanced quotes, as in a heredoc: fall back to the plain text.
-        if re.search(r"(^|[;&|(\n])\s*git\s+(-\S+\s+)*push\b|(^|[;&|(\n])\s*gh\s", command):
-            block("git push or gh.")
+        if re.search(r"\b(git|gh)\b", command):
+            block("a git command this check cannot parse. Run git on its own, with simple quoting.")
         return
     segment = []
     for word in words + [";"]:
         if set(word) <= set(";&|()"):
-            check_segment(segment, directory)
+            check_segment(segment, shell)
             segment = []
         else:
             segment.append(word)
 
 
-def check_segment(segment, directory):
+def check_segment(segment, shell):
+    if len(segment) == 2 and segment[0] == "cd":
+        shell.directory = os.path.join(shell.directory, os.path.expanduser(segment[1]))
+        shell.switched_to = None
+        return
     for index, word in enumerate(segment):
         program = word.rsplit("/", 1)[-1].lstrip("$`")
         if program == "git":
-            check_git(segment[index + 1 :], directory)
+            check_git(segment[index + 1 :], shell)
             return
         if program == "gh":
             block("gh. Pull requests are opened after the user has approved.")
         if program in SHELLS or program == "eval":
             for argument in segment[index + 1 :]:
                 if " " in argument:
-                    check_command(argument, directory)
+                    check_command(argument, shell)
             return
 
 
@@ -113,6 +135,6 @@ event = json.load(sys.stdin)
 name = event.get("tool_name", "")
 tool_input = event.get("tool_input", {})
 if name == "Bash":
-    check_command(tool_input.get("command", ""), event.get("cwd", "."))
+    check_command(tool_input.get("command", ""), Shell(event.get("cwd", ".")))
 elif name.startswith("mcp__plane__"):
     check_plane(name.removeprefix("mcp__plane__"), tool_input)

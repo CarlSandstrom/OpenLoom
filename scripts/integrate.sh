@@ -27,7 +27,7 @@ COMMON_GIT_DIRECTORY="$(git rev-parse --path-format=absolute --git-common-dir)"
 WORKTREE="$(dirname "$COMMON_GIT_DIRECTORY")/.claude/worktrees/integration"
 TIER="${TIER:-full}"
 BUILD_FAILURE="(build)"
-GOLDEN_FAILURE="(goldens)"
+GOLDEN_PREFIX="golden:" # followed by the model, or by "checks" for the script's own checks
 export JOBS="${JOBS:-5}"
 
 if [[ $# -eq 0 ]]; then
@@ -46,8 +46,10 @@ if [[ -z "${BASE:-}" ]]; then
     BASE=origin/main
 fi
 baseCommit="$(git rev-parse --verify "$BASE^{commit}")"
+# Fixed here, so that a commit added during the run is not reported as tested.
+declare -A testedCommit
 for branch in "$@"; do
-    git rev-parse --verify --quiet "$branch^{commit}" >/dev/null || { echo "No branch $branch." >&2; exit 2; }
+    testedCommit[$branch]="$(git rev-parse --verify --quiet "$branch^{commit}")" || { echo "No branch $branch." >&2; exit 2; }
 done
 
 if [[ ! -d "$WORKTREE" ]]; then
@@ -80,7 +82,7 @@ failingItems()
         for item in "$@"; do
             case "$item" in
                 "$BUILD_FAILURE") ;; # it built, so it passes
-                "$GOLDEN_FAILURE") runGoldens=true ;;
+                "$GOLDEN_PREFIX"*) runGoldens=true ;;
                 *) runTests=true; names+=("${item//./\\.}") ;;
             esac
         done
@@ -104,21 +106,32 @@ failingItems()
     fi
     if $runGoldens && ! TIER="$TIER" ./scripts/refactor-check.sh >"$log" 2>&1; then
         tail -60 "$log" >&2
-        echo "$GOLDEN_FAILURE"
+        local models
+        models="$(sed -nE \
+            -e 's/^(CHANGED|NO GOLDEN|ORPHANED GOLDEN): ([^/]+)\/.*/\2/p' \
+            -e 's/^(FAILED TO RUN|NO OUTPUT): ([A-Za-z0-9_]+).*/\2/p' "$log" | sort -u)"
+        for item in ${models:-checks}; do
+            # When re-running given items, other models are not of interest.
+            if [[ $# -eq 0 || " $* " == *" $GOLDEN_PREFIX$item "* ]]; then
+                echo "$GOLDEN_PREFIX$item"
+            fi
+        done
     fi
 }
 
 mergeBranch()
 {
-    git merge --quiet --no-ff --no-edit -m "Integrate $1" "$1" >/dev/null 2>&1
+    git merge --quiet --no-ff --no-edit -m "Integrate $1" "${testedCommit[$1]}" >/dev/null 2>&1
 }
 
+# Leaves what failed in failuresAtCommit.
 failsAt()
 {
     local commit="$1"
     shift
     checkoutCommit "$commit"
-    [[ -n "$(failingItems "$@")" ]]
+    mapfile -t failuresAtCommit < <(failingItems "$@")
+    [[ ${#failuresAtCommit[@]} -gt 0 ]]
 }
 
 joined()
@@ -145,7 +158,7 @@ while [[ ${#remaining[@]} -gt 0 ]]; do
         conflicts="$(git diff --name-only --diff-filter=U)"
         git merge --abort || checkoutCommit "$(git rev-parse HEAD)"
         kind=CONFLICT-BRANCH
-        git merge-tree --write-tree "$baseCommit" "$branch" >/dev/null 2>&1 || kind=CONFLICT-MAIN
+        git merge-tree --write-tree "$baseCommit" "${testedCommit[$branch]}" >/dev/null 2>&1 || kind=CONFLICT-MAIN
         summary+=("$kind $branch $(joined "$conflicts")")
         status=1
     done
@@ -165,7 +178,7 @@ while [[ ${#remaining[@]} -gt 0 ]]; do
     done
     if [[ ${#newFailures[@]} -eq 0 ]]; then
         for index in "${!merged[@]}"; do
-            summary+=("PASSED ${merged[index]} $(git rev-parse --short "${merged[index]}")")
+            summary+=("PASSED ${merged[index]} ${testedCommit[${merged[index]}]:0:9}")
         done
         break
     fi
@@ -191,11 +204,13 @@ while [[ ${#remaining[@]} -gt 0 ]]; do
         status=1
         break
     fi
+    offenderFailures=("${failuresAtCommit[@]}")
     while [[ $low -lt $high ]]; do
         middle=$(((low + high) / 2))
         echo "== Bisecting: with ${merged[*]:0:middle+1}"
         if failsAt "${heads[middle]}" "${newFailures[@]}"; then
             high=$middle
+            offenderFailures=("${failuresAtCommit[@]}") # not those a later branch causes
         else
             low=$((middle + 1))
         fi
@@ -206,14 +221,14 @@ while [[ ${#remaining[@]} -gt 0 ]]; do
     if [[ $low -gt 0 ]]; then
         checkoutCommit "$baseCommit"
         if mergeBranch "$offender"; then
-            [[ -n "$(failingItems "${newFailures[@]}")" ]] || kind=BROKEN-COMBINED
+            [[ -n "$(failingItems "${offenderFailures[@]}")" ]] || kind=BROKEN-COMBINED
         else
             git merge --abort
             kind=BROKEN-COMBINED
         fi
     fi
     echo "== $offender is the cause"
-    summary+=("$kind $offender ${newFailures[*]}")
+    summary+=("$kind $offender ${offenderFailures[*]}")
     status=1
     remaining=()
     for branch in "${merged[@]}"; do

@@ -21,7 +21,8 @@ JOBS="${JOBS:-5}"
 export CCACHE_BASEDIR="$MAIN_CHECKOUT"
 export CCACHE_NOHASHDIR=1
 
-if [[ ! -f "$ROOT/build/CMakeCache.txt" ]]; then
+# The cache file appears even if configuring fails; the makefile does not.
+if [[ ! -f "$ROOT/build/Makefile" ]]; then
     configureArguments=(-DCMAKE_BUILD_TYPE=Debug)
     if command -v ccache >/dev/null; then
         configureArguments+=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)

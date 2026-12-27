@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
 # The test subset for one ticket: builds, then runs the fast tests, the slow
-# tests the change can affect, and the fast goldens.
+# tests the change can affect, and the goldens: all of them if library code
+# changed, otherwise the fast tier.
 #
 #   scripts/test-affected.sh                     choose slow tests from the diff
 #   scripts/test-affected.sh --also '<regex>'    add slow tests (ctest -R syntax)
@@ -42,6 +43,8 @@ while IFS= read -r file; do
             run2D=true ;;
         src/Meshing/Core/3D/*|src/Geometry/3D/*|src/Topology/*|src/Readers/*)
             run3D=true ;;
+        src/Examples/Shapes/*)
+            run3D=true ;; # linked into the tests
         src/Examples/*)
             codeChanged=true ;; # the goldens run the examples
         src/*|CMakeLists.txt)
@@ -75,7 +78,9 @@ echo "test-affected: changes since ${base:0:9}"
 echo "  fast tests:   all"
 echo "  slow tests:   ${slowTests[*]:-none} (without the two longest)"
 echo "  named tests:  ${also:-none}"
-echo "  goldens:      fast tier"
+goldenTier=fast
+if $run2D || $run3D; then goldenTier=full; fi
+echo "  goldens:      $goldenTier tier"
 $listOnly && exit 0
 
 "$SCRIPTS/worktree-build.sh"
@@ -90,7 +95,7 @@ if [[ -n "$also" ]]; then
     # A name that matches nothing is a mistake in the spec, not a pass.
     ctest --test-dir build/tests -j"$JOBS" -R "$also" --no-tests=error --output-on-failure || failed=1
 fi
-./scripts/refactor-check.sh || failed=1
+TIER="$goldenTier" ./scripts/refactor-check.sh || failed=1
 
 if [[ $failed -eq 0 ]]; then
     echo "test-affected: PASSED"
