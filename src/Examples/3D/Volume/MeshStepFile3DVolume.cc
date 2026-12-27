@@ -33,7 +33,8 @@ int main(int argc, char* argv[])
     auto options = MeshingOptions::parse({argv + std::min(argc, 2), argv + argc});
     if (argc < 2 || !options)
     {
-        std::cerr << "Usage: " << argv[0] << " <step-file> " << MeshingOptions::USAGE << std::endl;
+        std::cerr << "Usage: " << argv[0] << " <step-file> " << MeshingOptions::COMPOSITE_USAGE << " "
+                  << MeshingOptions::QUALITY_USAGE << std::endl;
         return 1;
     }
 
@@ -46,8 +47,7 @@ int main(int argc, char* argv[])
     Readers::TopoDS_ShapeConverter converter(reader.getShape());
     auto topology = Topology3D::CompositeTopologyBuilder::build(converter.getTopology(), options->composites);
 
-    Meshing::SurfaceMesh3DQualitySettings qualitySettings;
-    qualitySettings.minimumFeatureWidth = options->minimumFeatureWidth;
+    auto qualitySettings = options->qualitySettings();
     Geometry3D::DiscretizationSettings3D discretizationSettings(std::nullopt,
                                                                 MAX_ANGLE_BETWEEN_SEGMENTS);
 

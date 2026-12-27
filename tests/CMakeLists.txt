@@ -75,6 +75,9 @@ set(TEST_SOURCES
     Meshing/Core/test_BoundaryDefectReporter.cpp
     Meshing/Core/test_TwinManager2D.cpp
 
+    # Example support tests
+    Examples/test_MeshingOptions.cpp
+
     # Topology tests
     Topology/test_Edge.cpp
     Topology/test_Surface.cpp
@@ -109,6 +112,9 @@ target_link_libraries(runTests PRIVATE
 
     # Shapes shared with the examples
     ExampleShapes
+
+    # The examples' command-line options
+    ExampleSupport3D
 )
 
 target_compile_definitions(runTests PRIVATE OPENLOOM_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
