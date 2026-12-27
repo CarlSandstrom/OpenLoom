@@ -22,7 +22,14 @@ namespace Meshing
 namespace
 {
 
-std::optional<double> squaredRadiusEdgeRatio(const TetrahedronElement& tetrahedron, const MeshData3D& meshData);
+/// What a tetrahedron's criteria are measured from.
+struct SquaredExtent
+{
+    double radius; // weighted circumradius
+    double shortestEdge;
+};
+
+std::optional<SquaredExtent> squaredExtentOf(const TetrahedronElement& tetrahedron, const MeshData3D& meshData);
 
 } // namespace
 
@@ -65,8 +72,11 @@ bool TetrahedronDelaunayRefiner::refineRound()
         auto tetrahedron = dynamic_cast<const TetrahedronElement*>(element.get());
         if (!tetrahedron || ambient.contains(elementId) || unrefinable_.contains(elementId))
             continue;
-        if (auto ratio = squaredRadiusEdgeRatio(*tetrahedron, meshData); ratio && *ratio > squaredBound)
-            badTetrahedra.emplace_back(*ratio, elementId);
+        auto squaredExtent = squaredExtentOf(*tetrahedron, meshData);
+        if (!squaredExtent) continue;
+        // CGAL's Cell_radius_edge_criterion.
+        if (auto ratio = squaredExtent->radius / squaredExtent->shortestEdge; ratio > squaredBound)
+            badTetrahedra.emplace_back(ratio, elementId);
     }
     std::sort(badTetrahedra.begin(), badTetrahedra.end(), std::greater<>());
 
@@ -127,11 +137,9 @@ bool TetrahedronDelaunayRefiner::refineTetrahedron(ElementId elementId, const Te
 namespace
 {
 
-/// Squared weighted circumradius over squared shortest edge, CGAL's
-/// Cell_radius_edge_criterion. nullopt for a tetrahedron without an
-/// orthocentre or with a non-positive weighted radius, which no insertion
-/// inside it can improve.
-std::optional<double> squaredRadiusEdgeRatio(const TetrahedronElement& tetrahedron, const MeshData3D& meshData)
+/// nullopt for a tetrahedron without an orthocentre or with a non-positive
+/// weighted radius, which no insertion inside it can improve.
+std::optional<SquaredExtent> squaredExtentOf(const TetrahedronElement& tetrahedron, const MeshData3D& meshData)
 {
     auto orthocenter = ElementGeometry3D(meshData).computeOrthocenter(tetrahedron);
     if (!orthocenter)
@@ -148,7 +156,7 @@ std::optional<double> squaredRadiusEdgeRatio(const TetrahedronElement& tetrahedr
                              .squaredNorm());
     if (squaredRadius <= 0.0 || squaredShortestEdge <= 0.0)
         return std::nullopt;
-    return squaredRadius / squaredShortestEdge;
+    return SquaredExtent{squaredRadius, squaredShortestEdge};
 }
 
 } // namespace
