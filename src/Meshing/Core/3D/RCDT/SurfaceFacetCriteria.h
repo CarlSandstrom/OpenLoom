@@ -42,6 +42,15 @@ namespace Meshing
 class SurfaceFacetCriteria
 {
 public:
+    /// In the order they are checked.
+    enum Criterion : int
+    {
+        SHAPE_CRITERION,
+        SIZE_CRITERION,
+        DISTANCE_CRITERION,
+        SAME_PATCH_CRITERION
+    };
+
     /// The first failing criterion's index, then its quality; smaller is
     /// worse, so this orders CGAL's facet queue.
     using Badness = std::pair<int, double>;
@@ -60,7 +69,7 @@ public:
 
 private:
     double minimumAngleDegrees_;
-    std::optional<double> squaredSizeBound_;
+    double radiusBound_; // infinity when no element size is set
     double distanceBound_;
     std::unordered_set<std::string> surfaceIds_;
     Topology3D::CompositeSurfaceCollection composites_;

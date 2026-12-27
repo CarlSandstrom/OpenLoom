@@ -29,6 +29,9 @@ public:
     /// of h(x) lowers the floor, which rebuilds the tessellations finer too. The
     /// sources are set by the geometry and do not move with the discretization.
     static double fromSizingField(const SizingField3D& sizingField);
+
+    /// The floor for elements no larger than maximumElementSize.
+    static double fromMaximumElementSize(double maximumElementSize);
 };
 
 } // namespace Meshing

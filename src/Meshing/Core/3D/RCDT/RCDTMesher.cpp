@@ -48,6 +48,21 @@
 namespace Meshing
 {
 
+struct RCDTMesher::PreparedBoundary
+{
+    /// The caller's topology with narrow surfaces merged into composites;
+    /// null when nothing merged.
+    std::unique_ptr<Topology3D::Topology3D> compositeTopology;
+    /// The topology the run meshes: compositeTopology if set, otherwise
+    /// the caller's.
+    const Topology3D::Topology3D* topology;
+    std::unique_ptr<DiscretizationResult3D> discretization;
+    double minimumEdgeLength;
+    ProtectingBallBounds ballBounds;
+    std::vector<NarrowSurface3D> narrowSurfaces;
+    std::vector<AutomaticComposite3D> automaticComposites;
+};
+
 namespace
 {
 double resolveMinimumEdgeLength(const SurfaceMesh3DQualitySettings& qualitySettings,
@@ -116,13 +131,13 @@ RCDTMesher::RCDTMesher(const Geometry3D::GeometryCollection3D& geometry,
     qualitySettings_(std::move(qualitySettings)),
     sizingFieldSettings_(std::move(sizingFieldSettings))
 {
+    requirePositiveIfSet(qualitySettings_.maximumElementSize, "maximumElementSize");
+    requireValidChordTolerance(qualitySettings_.chordDeviationTolerance);
     // A non-positive floor is not "no floor": SurfaceTessellation builds no cells
     // for a target size <= 0, leaving the crossing test nothing to test against,
     // and protecting balls of no size never settle.
     requirePositiveIfSet(qualitySettings_.minimumEdgeLength, "minimumEdgeLength");
     requirePositiveIfSet(qualitySettings_.minimumFeatureWidth, "minimumFeatureWidth");
-    requirePositiveIfSet(qualitySettings_.maximumElementSize, "maximumElementSize");
-    requireValidChordTolerance(qualitySettings_.chordDeviationTolerance);
 }
 
 void RCDTMesher::meshSurface()
@@ -291,9 +306,8 @@ double resolveMinimumEdgeLength(const SurfaceMesh3DQualitySettings& qualitySetti
                                : MinimumEdgeLengthEstimator::fromPointSpacing(points);
     // The boundary points do not know the element size: without this the
     // tessellation could be coarser than the facets it classifies.
-    constexpr double ELEMENT_SIZE_DIVISOR = 10.0;
     if (qualitySettings.maximumElementSize)
-        derived = std::min(derived, *qualitySettings.maximumElementSize / ELEMENT_SIZE_DIVISOR);
+        derived = std::min(derived, MinimumEdgeLengthEstimator::fromMaximumElementSize(*qualitySettings.maximumElementSize));
     return derived;
 }
 
@@ -314,7 +328,8 @@ MinimumSizes resolveMinimumSizes(const SurfaceMesh3DQualitySettings& qualitySett
 }
 
 // Neighbouring balls overlap, so balls of half the element size keep the curve
-// segments within it. A chord tolerance of 0 turns the check off, which the placer spells as infinity.
+// segments within it. A chord tolerance of 0 turns the check off, which the
+// placer spells as infinity.
 ProtectingBallBounds resolveBallBounds(const SurfaceMesh3DQualitySettings& qualitySettings, double minimumBallSize)
 {
     ProtectingBallBounds bounds{minimumBallSize};
@@ -328,7 +343,7 @@ ProtectingBallBounds resolveBallBounds(const SurfaceMesh3DQualitySettings& quali
     {
         OPENLOOM_THROW_MESH(INVALID_OPERATION,
                             "RCDTMesher: maximumElementSize " + std::to_string(maximumElementSize) +
-                                " is less than twice the smallest protecting ball, " + std::to_string(minimumBallSize) +
+                                " is less than twice the smallest protecting ball radius, " + std::to_string(minimumBallSize) +
                                 "; raise it, or lower minimumFeatureWidth");
     }
     return bounds;

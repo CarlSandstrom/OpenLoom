@@ -177,16 +177,14 @@ constexpr double TANGENT_PRISM_HEIGHT = 5.0;
 /// corners the straight edge and the arc leave in the same direction.
 TopoDS_Shape buildTangentCornerPrism()
 {
-    constexpr double SIDE = TANGENT_PRISM_SIDE;
-    constexpr double HEIGHT = TANGENT_PRISM_HEIGHT;
     gp_Pnt cusp(0.0, 0.0, 0.0);
-    gp_Pnt square(SIDE, 0.0, 0.0);
-    gp_Pnt arcEnd(SIDE, SIDE, 0.0);
-    gp_Pnt arcMiddle(SIDE * std::numbers::sqrt2 / 2.0, SIDE * (1.0 - std::numbers::sqrt2 / 2.0), 0.0);
+    gp_Pnt square(TANGENT_PRISM_SIDE, 0.0, 0.0);
+    gp_Pnt arcEnd(TANGENT_PRISM_SIDE, TANGENT_PRISM_SIDE, 0.0);
+    gp_Pnt arcMiddle(TANGENT_PRISM_SIDE * std::numbers::sqrt2 / 2.0, TANGENT_PRISM_SIDE * (1.0 - std::numbers::sqrt2 / 2.0), 0.0);
     auto wire = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(cusp, square), BRepBuilderAPI_MakeEdge(square, arcEnd),
                                         BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(arcEnd, arcMiddle, cusp).Value()))
                     .Wire();
-    return BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(wire).Face(), gp_Vec(0.0, 0.0, HEIGHT)).Shape();
+    return BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(wire).Face(), gp_Vec(0.0, 0.0, TANGENT_PRISM_HEIGHT)).Shape();
 }
 
 /// Whether point is one of the prism's four corners where line meets arc smoothly.

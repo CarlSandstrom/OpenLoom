@@ -43,7 +43,7 @@ int main(int argc, char* argv[])
     Readers::TopoDS_ShapeConverter converter(reader.getShape());
     auto topology = Topology3D::CompositeTopologyBuilder::build(converter.getTopology(), options->composites);
 
-    auto qualitySettings = options->qualitySettings();
+    auto& qualitySettings = options->qualitySettings;
     Geometry3D::DiscretizationSettings3D discretizationSettings(std::nullopt, std::numbers::pi / 8.0);
 
     Meshing::SurfaceMesher3D mesher(converter.getGeometryCollection(),

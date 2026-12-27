@@ -39,7 +39,7 @@ namespace Meshing
  * ported one at a time into the earlier refiner:
  *
  *  - Restriction by the weighted dual edge alone (WeightedDualRestriction).
- *  - Three facet criteria (SurfaceFacetCriteria).
+ *  - The facet criteria (SurfaceFacetCriteria).
  *  - Worst facet first: ordered by the first criterion that fails, then by
  *    how badly.
  *  - The refinement point is the facet's surface Delaunay ball centre.

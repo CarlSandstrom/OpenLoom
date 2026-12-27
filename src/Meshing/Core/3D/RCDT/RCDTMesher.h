@@ -2,7 +2,6 @@
 
 #include "Geometry/3D/Base/DiscretizationSettings3D.h"
 #include "Meshing/Core/3D/General/SizingFieldBuilder3D.h"
-#include "Meshing/Core/3D/RCDT/ProtectingBallPlacer.h"
 #include "Meshing/Core/3D/RCDT/RestrictedFaceTypes.h"
 #include "Meshing/Data/3D/BoundaryDefectReport3D.h"
 #include "Meshing/Data/3D/SurfaceMesh3D.h"
@@ -79,20 +78,7 @@ private:
     std::unique_ptr<BoundaryDefectReport3D> boundaryDefects_;
 
     /// The boundary a run meshes, as prepareBoundary() leaves it.
-    struct PreparedBoundary
-    {
-        /// The caller's topology with narrow surfaces merged into composites;
-        /// null when nothing merged.
-        std::unique_ptr<Topology3D::Topology3D> compositeTopology;
-        /// The topology the run meshes: compositeTopology if set, otherwise
-        /// the caller's.
-        const Topology3D::Topology3D* topology;
-        std::unique_ptr<DiscretizationResult3D> discretization;
-        double minimumEdgeLength;
-        ProtectingBallBounds ballBounds;
-        std::vector<NarrowSurface3D> narrowSurfaces;
-        std::vector<AutomaticComposite3D> automaticComposites;
-    };
+    struct PreparedBoundary;
 
     /// Discretizes the boundary, resolves the size floor (qualitySettings_'s
     /// if set, otherwise MinimumEdgeLengthEstimator's), the minimum feature

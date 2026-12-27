@@ -41,16 +41,17 @@ struct ProtectingBalls
 /// The bounds ProtectingBallPlacer::place() keeps the balls within.
 struct ProtectingBallBounds
 {
-    /// No ball is smaller than this (CGAL's minimal_size).
-    double minimumSize;
+    /// No ball's radius is below this: the "minimum size" of place(), CGAL's
+    /// minimal_size.
+    double minimumRadius;
 
     /// How far the chord between two neighbouring balls may stray from their
     /// curve; infinity for no bound.
     double chordDeviationTolerance = std::numeric_limits<double>::infinity();
 
-    /// No ball is wider than this, so no curve segment is longer than twice
+    /// No ball's radius exceeds this, so no curve segment is longer than twice
     /// it, except at a corner where two curves are G1-tangent; infinity for no
-    /// bound. Must not be below minimumSize.
+    /// bound. Must not be below minimumRadius.
     double maximumRadius = std::numeric_limits<double>::infinity();
 };
 
@@ -81,7 +82,7 @@ struct ProtectingBallBounds
  *    this: it is angle-based, and neighbours sit 1.8 radii apart. Chords
  *    from a corner where two curves are G1-tangent are not checked.
  *  - Minimum size (CGAL's minimal_size, OPE-249): no ball is placed smaller
- *    than minimumSize, which the caller resolves from
+ *    than minimumRadius, which the caller resolves from
  *    SurfaceMesh3DQualitySettings::minimumFeatureWidth or, by default, from
  *    defaultMinimumSize(), and a ball repair would shrink below it gets
  *    exactly that size and is not shrunk by a non-neighbour or
@@ -92,10 +93,10 @@ struct ProtectingBallBounds
  * The size function is the spacing of the existing boundary discretization
  * along each curve, at most maximumRadius. Only the enlarged ball of a
  * G1-tangent corner may be wider: small balls there shrink each other in the
- * narrow gap between the curves (OPE-218). No ball is wider than half the distance from its centre
- * to the nearest surface sharing no corner with it (NonIncidentSurfaceDistance),
- * so a curve lying close to a surface it has nothing to do with is protected
- * by balls that stay clear of that surface.
+ * narrow gap between the curves (OPE-218). No ball is wider than half the
+ * distance from its centre to the nearest surface sharing no corner with it
+ * (NonIncidentSurfaceDistance), so a curve lying close to a surface it has
+ * nothing to do with is protected by balls that stay clear of that surface.
  *
  * chordDeviationTolerance is the surface's (SurfaceMesh3DQualitySettings), so
  * curve segments and facets meet one bound; an infinite tolerance flags

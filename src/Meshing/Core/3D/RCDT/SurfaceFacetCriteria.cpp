@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
 
 namespace Meshing
@@ -15,11 +16,6 @@ namespace Meshing
 
 namespace
 {
-
-constexpr int SHAPE_CRITERION = 0;
-constexpr int SIZE_CRITERION = 1;
-constexpr int DISTANCE_CRITERION = 2;
-constexpr int SAME_PATCH_CRITERION = 3;
 
 std::optional<double> aspectRatio(const FaceKey& face, const MeshData3D& meshData);
 
@@ -29,12 +25,12 @@ SurfaceFacetCriteria::SurfaceFacetCriteria(const SurfaceMesh3DQualitySettings& s
                                            std::unordered_set<std::string> surfaceIds,
                                            Topology3D::CompositeSurfaceCollection composites) :
     minimumAngleDegrees_(settings.minAngleDegrees),
+    // An edge between unweighted nodes is at most twice the ball's radius.
+    radiusBound_(settings.maximumElementSize.value_or(std::numeric_limits<double>::infinity()) / 2.0),
     distanceBound_(settings.chordDeviationTolerance),
     surfaceIds_(std::move(surfaceIds)),
     composites_(std::move(composites))
 {
-    // An edge between unweighted nodes is at most twice the ball's radius.
-    if (settings.maximumElementSize) squaredSizeBound_ = std::pow(*settings.maximumElementSize / 2.0, 2);
 }
 
 std::optional<SurfaceFacetCriteria::Badness> SurfaceFacetCriteria::findBadness(const FaceKey& face,
@@ -54,7 +50,10 @@ std::optional<SurfaceFacetCriteria::Badness> SurfaceFacetCriteria::findBadness(c
     }
 
     if (isTooLarge(face, facet, meshData))
-        return Badness{SIZE_CRITERION, *squaredSizeBound_ / squaredSurfaceBallRadius(face, facet, meshData)};
+    {
+        double squaredBound = radiusBound_ * radiusBound_;
+        return Badness{SIZE_CRITERION, squaredBound / weightedSquaredSurfaceBallRadius(face, facet, meshData)};
+    }
 
     if (!exemption.chord && distanceBound_ > 0.0)
     {
@@ -84,7 +83,7 @@ bool SurfaceFacetCriteria::isTooLarge(const FaceKey& face,
                                       const RestrictedFacet& facet,
                                       const MeshData3D& meshData) const
 {
-    return squaredSizeBound_ && squaredSurfaceBallRadius(face, facet, meshData) > *squaredSizeBound_;
+    return weightedSquaredSurfaceBallRadius(face, facet, meshData) > radiusBound_ * radiusBound_;
 }
 
 namespace

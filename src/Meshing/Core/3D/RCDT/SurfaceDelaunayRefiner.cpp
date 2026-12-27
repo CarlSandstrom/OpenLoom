@@ -219,7 +219,7 @@ std::optional<FaceKey> SurfaceDelaunayRefiner::findEncroachedFacet(const Point3D
             if (facet == facets_.end()) continue;
 
             auto squaredDistance = (point - facet->second.surfaceCenter).squaredNorm();
-            if (squaredDistance < squaredSurfaceBallRadius(face, facet->second, meshData)) return face;
+            if (squaredDistance < weightedSquaredSurfaceBallRadius(face, facet->second, meshData)) return face;
         }
     }
     return std::nullopt;

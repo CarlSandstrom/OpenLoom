@@ -91,7 +91,7 @@ double flooredCap(const SurfaceCap& cap, const Point3D& point, double radius)
     return cap.floor;
 }
 
-/// The largest radius a ball at point may have.
+/// The largest radius the surfaces near point allow a ball there.
 double capAt(const SurfaceCap& cap, const Point3D& point, const std::vector<std::string>& cornerIds)
 {
     return flooredCap(cap, point, surfaceCapRadiusAt(cap, point, cornerIds));
@@ -112,6 +112,12 @@ struct Curve
     std::vector<Ball> balls;
 };
 
+/// The largest radius a ball inside the curve may have at point.
+double largestRadiusAt(const Curve& curve, const Point3D& point)
+{
+    return std::min(curve.maximumRadius, capAt(curve.cap, point, curve.cornerIds));
+}
+
 double parameterAt(const Curve& curve, double arc)
 {
     auto [start, end] = curve.edge->getParameterBounds();
@@ -130,8 +136,7 @@ double sizeAt(const Curve& curve, double arc)
     auto& breaks = curve.sizeBreaks;
     auto upper = std::upper_bound(breaks.begin(), breaks.end(), arc);
     auto segment = std::clamp<std::size_t>(upper - breaks.begin(), 1, breaks.size() - 1);
-    auto size = std::min({breaks[segment] - breaks[segment - 1], curve.maximumRadius,
-                          capAt(curve.cap, pointAt(curve, arc), curve.cornerIds)});
+    auto size = std::min(breaks[segment] - breaks[segment - 1], largestRadiusAt(curve, pointAt(curve, arc)));
     return std::max(size, curve.cap.floor);
 }
 
@@ -193,7 +198,7 @@ std::vector<Ball> spacedBalls(const Curve& curve,
         auto arc = forward ? startBall.arc + distance : endBall.arc - distance;
         auto point = pointAt(curve, arc);
         auto radius = std::max(std::min({normalizedStep, smallRadius + distance / span * (largeRadius - smallRadius),
-                                         curve.maximumRadius, capAt(curve.cap, point, curve.cornerIds)}),
+                                         largestRadiusAt(curve, point)}),
                                curve.cap.floor);
         balls.push_back({arc, point, radius, {}});
         if (radiusIncrement > 0.0)
@@ -571,9 +576,9 @@ double tangentCornerFloor(const std::string& cornerId,
 }
 
 /// Corner radius: the size at the corner (the smallest adjacent discretization
-/// segment of its curves, at most maximumRadius), raised to tangentCornerFloor when a tangent curve
-/// pair demands more room (OPE-218), then capped at a third of the nearest
-/// other corner and by the surfaces not containing it.
+/// segment of its curves, at most maximumRadius), raised to tangentCornerFloor
+/// when a tangent curve pair demands more room (OPE-218), then capped at a
+/// third of the nearest other corner and by the surfaces not containing it.
 std::map<std::string, Ball> placeCorners(const std::vector<Curve>& curves,
                                          const std::vector<CurveEnds>& ends,
                                          const DiscretizationResult3D& discretization,
@@ -589,8 +594,8 @@ std::map<std::string, Ball> placeCorners(const std::vector<Curve>& curves,
         for (auto& [cornerId, value] : {std::make_pair(ends[curveIndex].startCorner, first),
                                         std::make_pair(ends[curveIndex].endCorner, last)})
         {
-            auto found = size.find(cornerId);
-            size[cornerId] = std::min(found == size.end() ? maximumRadius : found->second, value);
+            auto& cornerSize = size.try_emplace(cornerId, maximumRadius).first->second;
+            cornerSize = std::min(cornerSize, value);
         }
     }
 
@@ -762,7 +767,7 @@ ProtectingBalls ProtectingBallPlacer::place(DiscretizationResult3D& discretizati
                                             const ProtectingBallBounds& bounds)
 {
     NonIncidentSurfaceDistance surfaceDistance(geometry, topology);
-    SurfaceCap cap{&surfaceDistance, bounds.minimumSize};
+    SurfaceCap cap{&surfaceDistance, bounds.minimumRadius};
 
     std::vector<Curve> curves;
     std::vector<CurveEnds> ends;
@@ -775,7 +780,14 @@ ProtectingBalls ProtectingBallPlacer::place(DiscretizationResult3D& discretizati
             continue;
         auto& topologyEdge = topology.getEdge(edgeId);
         auto length = edge->getLength();
-        curves.push_back({edgeId, edge, cap, bounds.maximumRadius, {topologyEdge.getStartCornerId(), topologyEdge.getEndCornerId()}, length, sizeBreaksOf(chain, discretization.points, length), {}});
+        curves.push_back({.edgeId = edgeId,
+                          .edge = edge,
+                          .cap = cap,
+                          .maximumRadius = bounds.maximumRadius,
+                          .cornerIds = {topologyEdge.getStartCornerId(), topologyEdge.getEndCornerId()},
+                          .length = length,
+                          .sizeBreaks = sizeBreaksOf(chain, discretization.points, length),
+                          .balls = {}});
         ends.push_back({topologyEdge.getStartCornerId(), topologyEdge.getEndCornerId()});
     }
 
@@ -787,7 +799,7 @@ ProtectingBalls ProtectingBallPlacer::place(DiscretizationResult3D& discretizati
         curve.balls = insertBalls(curve, cornerBall(curve, ends[curveIndex].startCorner, 0.0, corners),
                                   cornerBall(curve, ends[curveIndex].endCorner, curve.length, corners), closedLoop);
     }
-    auto rounds = repairBalls(curves, ends, corners, bounds.minimumSize, bounds.chordDeviationTolerance);
+    auto rounds = repairBalls(curves, ends, corners, bounds.minimumRadius, bounds.chordDeviationTolerance);
 
     std::size_t curvePoints = 0;
     for (auto& curve : curves)
@@ -799,8 +811,8 @@ ProtectingBalls ProtectingBallPlacer::place(DiscretizationResult3D& discretizati
                  countBallsAtMinimumSize(curves, corners));
     auto maximumLength = 2.0 * bounds.maximumRadius;
     if (auto longSegments = countSegmentsLongerThan(maximumLength, curves, ends, corners); longSegments > 0)
-        spdlog::info("ProtectingBallPlacer: {} curve segments are longer than the maximum element size {}", longSegments,
-                     maximumLength);
+        spdlog::info("ProtectingBallPlacer: {} curve segments are longer than twice the maximum ball radius {}",
+                     longSegments, bounds.maximumRadius);
     return rebuild(discretization, curves, ends, corners, topology);
 }
 

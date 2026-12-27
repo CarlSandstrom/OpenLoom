@@ -201,7 +201,7 @@ TEST(SurfaceFacetCriteriaTest, SamePatchRuleFlagsOnlySurfaceInteriorVerticesOnDi
 
     const auto straddling = criteria.findBadness(FaceKey(onTop, onSide, onCurve), facet, meshData);
     ASSERT_TRUE(straddling.has_value());
-    EXPECT_EQ(straddling->first, 3);
+    EXPECT_EQ(straddling->first, SurfaceFacetCriteria::SAME_PATCH_CRITERION);
 
     EXPECT_FALSE(criteria.findBadness(FaceKey(onTop, alsoOnTop, onCurve), facet, meshData).has_value());
 }
@@ -229,7 +229,7 @@ TEST(SurfaceFacetCriteriaTest, SamePatchRuleTreatsCompositeMembersAsOneSurface)
 
     const auto straddling = criteria.findBadness(FaceKey(onFirstMember, onSecondMember, onOther), facet, meshData);
     ASSERT_TRUE(straddling.has_value());
-    EXPECT_EQ(straddling->first, 3);
+    EXPECT_EQ(straddling->first, SurfaceFacetCriteria::SAME_PATCH_CRITERION);
 }
 
 namespace

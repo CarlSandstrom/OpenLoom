@@ -73,7 +73,7 @@ int main(int argc, char* argv[])
     constexpr double RADIUS_0 = 10.0;
     auto radius1 = positionalCount > 1 ? std::stod(argv[1]) : 10.2;
     auto length = positionalCount > 2 ? std::stod(argv[2]) : 10.0;
-    auto qualitySettings = options->qualitySettings();
+    auto& qualitySettings = options->qualitySettings;
 
     gp_Dir axisZ(0.0, 0.0, 1.0);
     TopoDS_Shape cylinder0 = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0.0, 0.0, 0.0), axisZ), RADIUS_0, length).Shape();

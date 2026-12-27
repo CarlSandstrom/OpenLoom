@@ -3,7 +3,6 @@
 #include "Meshing/Data/3D/SurfaceMesh3DQualitySettings.h"
 #include "Topology/CompositeTopologyBuilder.h"
 
-#include <cstddef>
 #include <optional>
 #include <string>
 #include <vector>
@@ -30,16 +29,11 @@ struct MeshingOptions
     static constexpr const char* COMPOSITE_USAGE = "[--composite <id>=<face>,<face>,...]...";
 
     std::vector<Topology3D::CompositeSurface> composites;
-    std::optional<double> minimumFeatureWidth;
-    std::optional<double> maximumElementSize;
-    std::optional<double> chordTolerance;
-    std::optional<std::size_t> maximumInsertions;
+    /// The default settings with the options given applied.
+    Meshing::SurfaceMesh3DQualitySettings qualitySettings;
 
     /// The options named by @p arguments (the command line after the
     /// example's own arguments); nullopt when an argument is not one of them
     /// or its value is malformed.
     static std::optional<MeshingOptions> parse(const std::vector<std::string>& arguments);
-
-    /// The default settings with the options given applied.
-    Meshing::SurfaceMesh3DQualitySettings qualitySettings() const;
 };

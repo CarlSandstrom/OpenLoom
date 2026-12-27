@@ -11,7 +11,7 @@ TEST(MeshingOptionsTest, QualityOptionsReachTheSettings)
                                           "--chord-tolerance", "0.02", "--maximum-insertions", "70000"});
     ASSERT_TRUE(options.has_value());
 
-    auto settings = options->qualitySettings();
+    auto& settings = options->qualitySettings;
     EXPECT_EQ(settings.minimumFeatureWidth, 0.5);
     EXPECT_EQ(settings.maximumElementSize, 2.5);
     EXPECT_EQ(settings.chordDeviationTolerance, 0.02);
@@ -24,7 +24,7 @@ TEST(MeshingOptionsTest, WithoutOptionsSettingsAreTheDefaults)
     ASSERT_TRUE(options.has_value());
 
     Meshing::SurfaceMesh3DQualitySettings defaults;
-    auto settings = options->qualitySettings();
+    auto& settings = options->qualitySettings;
     EXPECT_EQ(settings.minimumFeatureWidth, defaults.minimumFeatureWidth);
     EXPECT_EQ(settings.maximumElementSize, defaults.maximumElementSize);
     EXPECT_EQ(settings.chordDeviationTolerance, defaults.chordDeviationTolerance);
