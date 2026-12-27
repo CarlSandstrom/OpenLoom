@@ -225,7 +225,7 @@ TEST_F(RCDTMesherBoxTest, IsAClosedTwoManifold)
 
 TEST_F(RCDTMesherBoxTest, ReportsNoBoundaryDefects)
 {
-    EXPECT_TRUE(boundaryDefects_.defects.empty());
+    EXPECT_TRUE(boundaryDefects_.isClean());
 }
 
 // ============================================================================
@@ -289,7 +289,7 @@ TEST_F(RCDTMesherBoxVolumeTest, Completes)
 
 TEST_F(RCDTMesherBoxVolumeTest, ReportsNoBoundaryDefects)
 {
-    EXPECT_TRUE(boundaryDefects_.defects.empty());
+    EXPECT_TRUE(boundaryDefects_.isClean());
 }
 
 TEST_F(RCDTMesherBoxVolumeTest, TetrahedraHaveDistinctValidNodeIds)
@@ -515,7 +515,7 @@ TEST(SurfaceMesher3DBoundaryDefectsTest, NullBeforeMeshingAndReportedAfter)
     EXPECT_EQ(mesher.getBoundaryDefects(), nullptr);
     mesher.mesh();
     ASSERT_NE(mesher.getBoundaryDefects(), nullptr);
-    EXPECT_TRUE(mesher.getBoundaryDefects()->defects.empty());
+    EXPECT_TRUE(mesher.getBoundaryDefects()->isClean());
 }
 
 TEST(VolumeMesher3DBoundaryDefectsTest, NullBeforeMeshingAndReportedAfter)
@@ -527,7 +527,7 @@ TEST(VolumeMesher3DBoundaryDefectsTest, NullBeforeMeshingAndReportedAfter)
     EXPECT_EQ(mesher.getBoundaryDefects(), nullptr);
     mesher.mesh();
     ASSERT_NE(mesher.getBoundaryDefects(), nullptr);
-    EXPECT_TRUE(mesher.getBoundaryDefects()->defects.empty());
+    EXPECT_TRUE(mesher.getBoundaryDefects()->isClean());
 }
 
 // ============================================================================

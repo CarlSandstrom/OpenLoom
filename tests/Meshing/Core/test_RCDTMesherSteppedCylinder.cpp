@@ -44,5 +44,5 @@ TEST(RCDTMesherSteppedCylinderTest, StepRingNarrowerThanTessellationCellHasNoBou
                       SurfaceMesh3DQualitySettings{});
     mesher.meshSurface();
 
-    EXPECT_TRUE(mesher.getBoundaryDefects()->defects.empty());
+    EXPECT_TRUE(mesher.getBoundaryDefects()->isClean());
 }

@@ -73,7 +73,7 @@ TEST(RCDTMesherOffsetCylindersTest, CompositeHasNoBoundaryDefects)
 
     auto meshed = meshSurface(converter, topology);
 
-    EXPECT_TRUE(meshed.defects.defects.empty());
+    EXPECT_TRUE(meshed.defects.isClean());
 
     // The dropped seams and crescent edges leave no curve to protect: a hole
     // along one would show here as an edge with a single triangle.

@@ -91,7 +91,7 @@ TEST_F(RCDTMesherMaximumElementSizeTest, SurfaceEdgesStayWithinSize)
     auto mesher = makeMesher(qualitySettings);
     mesher.meshSurface();
 
-    EXPECT_TRUE(mesher.getBoundaryDefects()->defects.empty());
+    EXPECT_TRUE(mesher.getBoundaryDefects()->isClean());
     auto& mesh = *mesher.getSurfaceMesh();
     EXPECT_LE(longestEdge(mesh.triangles, mesh.nodes), LONGEST_EDGE_FACTOR * MAXIMUM_ELEMENT_SIZE);
 }
@@ -103,7 +103,7 @@ TEST_F(RCDTMesherMaximumElementSizeTest, VolumeEdgesStayWithinSize)
     auto mesher = makeMesher(qualitySettings);
     mesher.meshVolume();
 
-    EXPECT_TRUE(mesher.getBoundaryDefects()->defects.empty());
+    EXPECT_TRUE(mesher.getBoundaryDefects()->isClean());
     auto& mesh = *mesher.getVolumeMesh();
     EXPECT_LE(longestEdge(mesh.tetrahedra, mesh.nodes), LONGEST_EDGE_FACTOR * MAXIMUM_ELEMENT_SIZE);
 }
