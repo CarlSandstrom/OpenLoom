@@ -33,7 +33,7 @@ src/Meshing/Core/
 │   │   ├── BoundaryDiscretizer3D.{h,cpp}
 │   │   ├── RegularConflictRegion.{h,cpp}
 │   │   ├── SurfaceTessellation.{h,cpp}, TriangleSoupIndex.{h,cpp}, SurfaceProjector.{h,cpp}
-│   │   ├── SurfaceMeshSmoother.{h,cpp}, TetrahedronInversionGuard.{h,cpp}, UnreferencedNodeRemover.{h,cpp}
+│   │   ├── SurfaceMeshSmoother.{h,cpp}, TetrahedronQualityGuard.{h,cpp}, UnreferencedNodeRemover.{h,cpp}
 │   │   ├── ExactArithmetic3D, OrientationDeterminant3D, RobustPredicates3D, RegularPredicates3D, OrthocenterCache
 │   │   ├── NonIncidentSurfaceDistance, LocalFeatureSize3D, SizingField3D, SizingFieldBuilder3D
 │   │   └── MeshSnapshotWriter.{h,cpp}
@@ -100,7 +100,7 @@ CGAL Mesh_3's design (OPE-186); `doc/RCDT_Techniques.md` explains each piece.
 - **RestrictedFaceAudit**: Finds the edges whose restricted faces don't match the CAD topology; `meshVolume()` refuses a boundary with holes
 - **BoundaryDefectReporter**: Turns the audit's findings into the `BoundaryDefectReport3D` callers read through `getBoundaryDefects()`, in the output mesh's node numbering
 - **AmbientTetrahedronClassifier / Remover**: Flood fill from the bounding tetrahedron across non-restricted faces; used to label inside tetrahedra and to strip the outside
-- **RCDTMeshExtractor**, **SurfaceMeshSmoother**, **TetrahedronInversionGuard**: Output assembly and Laplacian smoothing that never inverts a tetrahedron, makes a sliver worse, or lowers the worst triangle angle
+- **RCDTMeshExtractor**, **SurfaceMeshSmoother**, **TetrahedronQualityGuard**: Output assembly and Laplacian smoothing that never inverts a tetrahedron, makes a sliver worse, or lowers the worst triangle angle
 - **SliverExuder**: Raises vertex weights to flip slivers out of a volume mesh (CGAL's `Slivers_exuder`), undoing any change that alters restriction
 - **UnreferencedNodeRemover** (`3D/General/`): Drops output nodes nothing references and renumbers the rest
 - **CurveSegmentBuilder**: Records the protected point chains along each CAD curve in `CurveSegmentManager`

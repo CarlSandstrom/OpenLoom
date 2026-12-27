@@ -44,7 +44,7 @@ namespace Meshing
 ///
 /// Each iteration is two phases. The first proposes a new position for every
 /// movable node, all read off the positions the iteration started from. The
-/// second hands the proposal to a TetrahedronInversionGuard: when the surface
+/// second hands the proposal to a TetrahedronQualityGuard: when the surface
 /// bounds a volume mesh its nodes are shared with the tetrahedra, and a move
 /// that is harmless for the surface can turn an adjacent tetrahedron inside
 /// out, so the guard undoes the moves that would. The second phase also

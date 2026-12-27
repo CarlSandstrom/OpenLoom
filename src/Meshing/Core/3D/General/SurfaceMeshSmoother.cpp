@@ -6,7 +6,7 @@
 #include "Meshing/Core/3D/General/ElementGeometry3D.h"
 #include "Meshing/Core/3D/General/SurfaceNodeClassification.h"
 #include "Meshing/Core/3D/General/SurfaceProjector.h"
-#include "Meshing/Core/3D/General/TetrahedronInversionGuard.h"
+#include "Meshing/Core/3D/General/TetrahedronQualityGuard.h"
 #include "Meshing/Data/3D/SurfaceMesh3D.h"
 
 #include <algorithm>
@@ -143,7 +143,7 @@ void SurfaceMeshSmoother::smooth(const Geometry3D::GeometryCollection3D& geometr
         return;
 
     auto neighborhood = buildNeighborhood(mesh, composites);
-    TetrahedronInversionGuard inversionGuard(tetrahedra, sliverAngleDegrees);
+    TetrahedronQualityGuard tetrahedronGuard(tetrahedra, sliverAngleDegrees);
 
     // Each iteration is a proposal that two checks then veto moves out of:
     // the tetrahedra and the surface triangles. Putting a node back for one
@@ -156,7 +156,7 @@ void SurfaceMeshSmoother::smooth(const Geometry3D::GeometryCollection3D& geometr
         bool reverted = true;
         while (reverted)
         {
-            reverted = inversionGuard.revertInvertingMoves(mesh.nodes, proposed);
+            reverted = tetrahedronGuard.revertWorseningMoves(mesh.nodes, proposed);
             reverted = revertTriangleWorseningMoves(mesh, worstAngle, proposed) || reverted;
         }
         mesh.nodes = std::move(proposed);

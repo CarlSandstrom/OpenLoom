@@ -480,8 +480,8 @@ worst triangle from 27.2° (unsmoothed) to 26.0°. With it the worst triangle is
 27.4°, and every golden model's worst triangle went up (saddle 5.2° → 7.3°,
 `SharpCreaseBracket` 4.9° → 7.1°, `HexNutSurfaceMesh` 23.7° → 27.2°).
 
-### Tetrahedron inversion guard
-`Core/3D/General/TetrahedronInversionGuard`
+### Tetrahedron quality guard
+`Core/3D/General/TetrahedronQualityGuard`
 
 A sweep proposes every move at once, so two moves each harmless alone can invert
 a tetrahedron they share. Each tetrahedron is judged with **all four** of its

@@ -1,4 +1,4 @@
-#include "Meshing/Core/3D/General/TetrahedronInversionGuard.h"
+#include "Meshing/Core/3D/General/TetrahedronQualityGuard.h"
 
 #include "Meshing/Core/3D/General/ElementGeometry3D.h"
 
@@ -38,8 +38,8 @@ bool worsensSliver(const std::array<NodeId, 4>& tetrahedron,
 
 } // namespace
 
-TetrahedronInversionGuard::TetrahedronInversionGuard(const std::vector<std::array<NodeId, 4>>& tetrahedra,
-                                                     double sliverAngleDegrees) :
+TetrahedronQualityGuard::TetrahedronQualityGuard(const std::vector<std::array<NodeId, 4>>& tetrahedra,
+                                                 double sliverAngleDegrees) :
     tetrahedra_(tetrahedra),
     sliverAngleDegrees_(sliverAngleDegrees)
 {
@@ -48,8 +48,8 @@ TetrahedronInversionGuard::TetrahedronInversionGuard(const std::vector<std::arra
             tetrahedraByNode_[nodeId].push_back(tetrahedronIndex);
 }
 
-bool TetrahedronInversionGuard::revertInvertingMoves(const std::vector<Point3D>& current,
-                                                     std::vector<Point3D>& proposed) const
+bool TetrahedronQualityGuard::revertWorseningMoves(const std::vector<Point3D>& current,
+                                                   std::vector<Point3D>& proposed) const
 {
     std::vector<NodeId> movedNodeIds;
     for (auto& [nodeId, tetrahedronIndices] : tetrahedraByNode_)
