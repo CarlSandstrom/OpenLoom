@@ -471,6 +471,37 @@ TEST(RCDTMesherUnmeshedSurfaceTest, VolumeMeshReportsTheSurfaceItLost)
     expectOnlySphereUnmeshed(mesher.getVolumeMesh()->boundaryFaceTriangleIds, *mesher.getBoundaryDefects());
 }
 
+// Protecting balls larger than the sphere leave nothing to mesh. An empty mesh
+// is refused, and the report still names what was lost.
+TEST(RCDTMesherUnmeshedSurfaceTest, EmptyMeshIsRefused)
+{
+    Readers::TopoDS_ShapeConverter converter(BRepPrimAPI_MakeSphere(1.0).Shape());
+    SurfaceMesh3DQualitySettings qualitySettings;
+    qualitySettings.minimumFeatureWidth = 5.0;
+    RCDTMesher mesher(converter.getGeometryCollection(), converter.getTopology(),
+                      Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0), qualitySettings);
+
+    auto expectRefused = [&](void (RCDTMesher::*meshEntryPoint)())
+    {
+        try
+        {
+            (mesher.*meshEntryPoint)();
+            ADD_FAILURE() << "an empty mesh was returned";
+        }
+        catch (const OpenLoom::MeshException& exception)
+        {
+            EXPECT_EQ(exception.code(), OpenLoom::MeshException::ErrorCode::GENERATION_FAILED);
+        }
+        ASSERT_NE(mesher.getBoundaryDefects(), nullptr);
+        EXPECT_EQ(mesher.getBoundaryDefects()->unmeshedSurfaceIds, converter.getTopology().getAllSurfaceIds());
+    };
+
+    expectRefused(&RCDTMesher::meshSurface);
+    EXPECT_EQ(mesher.getSurfaceMesh(), nullptr);
+    expectRefused(&RCDTMesher::meshVolume);
+    EXPECT_EQ(mesher.getVolumeMesh(), nullptr);
+}
+
 // ============================================================================
 // SurfaceMesher3D / VolumeMesher3D forward the report
 // ============================================================================

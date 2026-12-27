@@ -117,6 +117,7 @@ std::unique_ptr<BoundaryDefectReport3D> reportBoundaryDefects(BoundaryDefectRepo
                                                               std::vector<NarrowSurface3D> narrowSurfaces,
                                                               std::vector<AutomaticComposite3D> automaticComposites);
 void requireClosedCadShell(const Geometry3D::GeometryCollection3D& geometry, const Topology3D::Topology3D& topology);
+void requireNonEmptyBoundary(const RestrictedFaceMap& restrictedFaces);
 void requireClosedBoundary(const BoundaryDefectReport3D& report);
 void requireNoFoldedFaces(const BoundaryDefectReport3D& report);
 } // namespace
@@ -155,13 +156,14 @@ void RCDTMesher::meshSurface()
                                                   boundary.ballBounds);
     auto restrictedFaces = refineSurface(context, topology, qualitySettings_, boundary.minimumEdgeLength);
 
-    // The report is kept even when it refuses, so a caller can see where the
-    // folds are.
+    // The report is kept even when the run is refused, so a caller can see
+    // which surfaces are empty and where the folds are.
     auto defects = BoundaryDefectReporter::audit(restrictedFaces, topology, context.getMeshData());
     boundaryDefects_ = reportBoundaryDefects(BoundaryDefectReporter::toReport(defects, context.getMeshData(), flooredNodes),
                                              RestrictedFaceAudit::findUnmeshedSurfaces(restrictedFaces, topology),
                                              std::move(boundary.narrowSurfaces),
                                              std::move(boundary.automaticComposites));
+    requireNonEmptyBoundary(restrictedFaces);
     requireNoFoldedFaces(*boundaryDefects_);
 
     auto renumbering = buildSurfaceMesh(context, topology, restrictedFaces, false);
@@ -186,12 +188,14 @@ void RCDTMesher::meshVolume()
     auto restrictedFaces = refineVolume(context, topology, qualitySettings_, boundary.minimumEdgeLength);
 
     // Meshing step 7, first part: the closed-boundary check. The report is kept
-    // even when it refuses, so a caller can see where the holes are.
+    // even when the run is refused, so a caller can see which surfaces are empty
+    // and where the holes are.
     auto defects = BoundaryDefectReporter::audit(restrictedFaces, topology, context.getMeshData());
     boundaryDefects_ = reportBoundaryDefects(BoundaryDefectReporter::toReport(defects, context.getMeshData(), flooredNodes),
                                              RestrictedFaceAudit::findUnmeshedSurfaces(restrictedFaces, topology),
                                              std::move(boundary.narrowSurfaces),
                                              std::move(boundary.automaticComposites));
+    requireNonEmptyBoundary(restrictedFaces);
     requireClosedBoundary(*boundaryDefects_);
 
     buildSurfaceMesh(context, topology, restrictedFaces, true);
@@ -606,6 +610,17 @@ void requireClosedCadShell(const Geometry3D::GeometryCollection3D& geometry, con
                         "RCDTMesher::meshVolume: the CAD model has no closed shell, so it encloses no volume; " +
                             std::to_string(openEdgeIds.size()) +
                             " edges bound only one face: " + joinWithCommas(openEdgeIds));
+}
+
+// Losing every surface leaves no edge to be defective, so the checks below
+// would let an empty mesh through.
+void requireNonEmptyBoundary(const RestrictedFaceMap& restrictedFaces)
+{
+    if (!restrictedFaces.empty()) return;
+
+    OPENLOOM_THROW_MESH(GENERATION_FAILED,
+                        "RCDTMesher: no surface received any triangles, so the mesh would be empty; a smaller "
+                        "minimumFeatureWidth may help");
 }
 
 // Only a hole is refused: it lets AmbientTetrahedronRemover's flood fill walk
