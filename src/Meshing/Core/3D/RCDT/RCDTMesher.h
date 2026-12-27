@@ -36,8 +36,8 @@ struct DiscretizationResult3D;
  * ambient tetrahedralization seeded with protecting balls
  * (ProtectingBallPlacer), facet refinement (SurfaceDelaunayRefiner) and, for a
  * volume, tetrahedron refinement below it (TetrahedronDelaunayRefiner).
- * meshSurface() and meshVolume() differ only in that level, in the
- * closed-boundary check a volume needs, and in their final extraction step.
+ * meshSurface() and meshVolume() differ only in that level, in the checks that
+ * refuse a mesh, and in their final extraction step.
  *
  * Each call builds its mesh from scratch and keeps the result, readable
  * through getSurfaceMesh() / getVolumeMesh() until the next call.
@@ -90,8 +90,9 @@ private:
 
     /// Removes the ambient tetrahedra, then extracts and smooths the surface
     /// mesh into surfaceMesh_, writing a "smoothed" snapshot when smoothing ran.
-    /// meshingVolume keeps smoothing from inverting tetrahedra. Returns the
-    /// surface mesh's node renumbering (see UnreferencedNodeRemover).
+    /// meshingVolume keeps smoothing from inverting tetrahedra, and throws before
+    /// surfaceMesh_ is set if no tetrahedron is left. Returns the surface mesh's
+    /// node renumbering (see UnreferencedNodeRemover).
     std::vector<NodeId> buildSurfaceMesh(MeshingContext3D& context,
                                          const Topology3D::Topology3D& topology,
                                          const RestrictedFaceMap& restrictedFaces,

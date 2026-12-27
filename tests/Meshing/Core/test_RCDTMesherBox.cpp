@@ -427,13 +427,18 @@ TEST(RCDTMesherSurfaceWithHoleInBoundaryTest, ReportsMissingFaces)
 namespace
 {
 
+TopoDS_Shape buildTinySphere()
+{
+    return BRepPrimAPI_MakeSphere(gp_Pnt(20.0, 5.0, 5.0), 0.01).Shape();
+}
+
 TopoDS_Shape buildBoxWithTinySphereBeside()
 {
     TopoDS_Compound compound;
     BRep_Builder builder;
     builder.MakeCompound(compound);
     builder.Add(compound, BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape());
-    builder.Add(compound, BRepPrimAPI_MakeSphere(gp_Pnt(20.0, 5.0, 5.0), 0.01).Shape());
+    builder.Add(compound, buildTinySphere());
     return compound;
 }
 
@@ -533,7 +538,7 @@ TEST(RCDTMesherUnmeshedSurfaceTest, VolumeMeshWithoutTetrahedraIsRefused)
     TopoDS_Compound tinySphereBesideLooseFace;
     BRep_Builder builder;
     builder.MakeCompound(tinySphereBesideLooseFace);
-    builder.Add(tinySphereBesideLooseFace, BRepPrimAPI_MakeSphere(gp_Pnt(20.0, 5.0, 5.0), 0.01).Shape());
+    builder.Add(tinySphereBesideLooseFace, buildTinySphere());
     builder.Add(tinySphereBesideLooseFace, BRepBuilderAPI_MakeFace(gp_Pln(), 0.0, 10.0, 0.0, 10.0).Shape());
     Readers::TopoDS_ShapeConverter converter(tinySphereBesideLooseFace);
     RCDTMesher mesher(converter.getGeometryCollection(), converter.getTopology(),

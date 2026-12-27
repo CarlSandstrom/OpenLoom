@@ -189,7 +189,7 @@ void RCDTMesher::meshVolume()
                                                   boundary.ballBounds);
     auto restrictedFaces = refineVolume(context, topology, qualitySettings_, boundary.minimumEdgeLength);
 
-    // Meshing step 7, first part: the closed-boundary check. The report is kept
+    // Meshing step 7, first part: the boundary checks. The report is kept
     // even when the run is refused, so a caller can see which surfaces are empty
     // and where the holes are.
     auto defects = BoundaryDefectReporter::audit(restrictedFaces, topology, context.getMeshData());
