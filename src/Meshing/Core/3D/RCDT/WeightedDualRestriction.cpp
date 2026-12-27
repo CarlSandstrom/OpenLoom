@@ -40,6 +40,12 @@ bool isWithinTrimmedPatch(const Point3D& point, const Geometry3D::ISurface3D& su
 
 } // namespace
 
+double squaredSurfaceBallRadius(const FaceKey& face, const RestrictedFacet& facet, const MeshData3D& meshData)
+{
+    auto vertex = meshData.getNode(face.nodeIds[0]);
+    return (facet.surfaceCenter - vertex->getCoordinates()).squaredNorm() - vertex->getWeight();
+}
+
 WeightedDualRestriction::WeightedDualRestriction(const Geometry3D::GeometryCollection3D& geometry,
                                                  const Topology3D::Topology3D& topology,
                                                  double minimumEdgeLength) :
