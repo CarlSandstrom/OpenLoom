@@ -55,6 +55,7 @@ set(TEST_SOURCES
     Meshing/Core/test_RCDTMesherZFold.cpp
     Meshing/Core/test_RCDTMesher.cpp
     Meshing/Core/test_RCDTMesherBox.cpp
+    Meshing/Core/test_RCDTMesherMaximumElementSize.cpp
     Meshing/Core/test_VolumeMesher3DBoxWithHole.cpp
     Meshing/Core/test_SliverExuder.cpp
     Meshing/Core/test_SliverPerturber.cpp
@@ -73,6 +74,9 @@ set(TEST_SOURCES
     Meshing/Core/test_RestrictedFaceAudit.cpp
     Meshing/Core/test_BoundaryDefectReporter.cpp
     Meshing/Core/test_TwinManager2D.cpp
+
+    # Example support tests
+    Examples/test_MeshingOptions.cpp
 
     # Topology tests
     Topology/test_Edge.cpp
@@ -108,6 +112,9 @@ target_link_libraries(runTests PRIVATE
 
     # Shapes shared with the examples
     ExampleShapes
+
+    # The examples' command-line options
+    ExampleSupport3D
 )
 
 target_compile_definitions(runTests PRIVATE OPENLOOM_SOURCE_DIR="${CMAKE_SOURCE_DIR}")

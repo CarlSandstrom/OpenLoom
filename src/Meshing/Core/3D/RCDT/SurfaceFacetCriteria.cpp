@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
 
 namespace Meshing
@@ -15,10 +16,6 @@ namespace Meshing
 
 namespace
 {
-
-constexpr int SHAPE_CRITERION = 0;
-constexpr int DISTANCE_CRITERION = 1;
-constexpr int SAME_PATCH_CRITERION = 2;
 
 std::optional<double> aspectRatio(const FaceKey& face, const MeshData3D& meshData);
 
@@ -28,6 +25,8 @@ SurfaceFacetCriteria::SurfaceFacetCriteria(const SurfaceMesh3DQualitySettings& s
                                            std::unordered_set<std::string> surfaceIds,
                                            Topology3D::CompositeSurfaceCollection composites) :
     minimumAngleDegrees_(settings.minAngleDegrees),
+    // An edge between unweighted nodes is at most twice the ball's radius.
+    radiusBound_(settings.maximumElementSize.value_or(std::numeric_limits<double>::infinity()) / 2.0),
     distanceBound_(settings.chordDeviationTolerance),
     surfaceIds_(std::move(surfaceIds)),
     composites_(std::move(composites))
@@ -48,6 +47,12 @@ std::optional<SurfaceFacetCriteria::Badness> SurfaceFacetCriteria::findBadness(c
         {
             return Badness{SHAPE_CRITERION, *ratio};
         }
+    }
+
+    if (isTooLarge(face, facet, meshData))
+    {
+        double squaredBound = radiusBound_ * radiusBound_;
+        return Badness{SIZE_CRITERION, squaredBound / weightedSquaredSurfaceBallRadius(face, facet, meshData)};
     }
 
     if (!exemption.chord && distanceBound_ > 0.0)
@@ -72,6 +77,13 @@ std::optional<SurfaceFacetCriteria::Badness> SurfaceFacetCriteria::findBadness(c
         patch = &nodePatch;
     }
     return std::nullopt;
+}
+
+bool SurfaceFacetCriteria::isTooLarge(const FaceKey& face,
+                                      const RestrictedFacet& facet,
+                                      const MeshData3D& meshData) const
+{
+    return weightedSquaredSurfaceBallRadius(face, facet, meshData) > radiusBound_ * radiusBound_;
 }
 
 namespace

@@ -46,6 +46,11 @@ double MinimumEdgeLengthEstimator::fromPointSpacing(const std::vector<Point3D>& 
     return median / MINIMUM_EDGE_LENGTH_DIVISOR;
 }
 
+double MinimumEdgeLengthEstimator::fromMaximumElementSize(double maximumElementSize)
+{
+    return maximumElementSize / MINIMUM_EDGE_LENGTH_DIVISOR;
+}
+
 double MinimumEdgeLengthEstimator::fromSizingField(const SizingField3D& sizingField)
 {
     auto& sources = sizingField.getSources();

@@ -1,5 +1,6 @@
 #include "Meshing/Core/3D/RCDT/SurfaceDelaunayRefiner.h"
 
+#include "Meshing/Core/3D/General/ElementGeometry3D.h"
 #include "Meshing/Core/3D/General/MeshSnapshotWriter.h"
 #include "Meshing/Core/3D/General/MeshingContext3D.h"
 #include "Meshing/Core/3D/RCDT/SurfaceFacetCriteria.h"
@@ -7,6 +8,7 @@
 #include "Meshing/Core/3D/Volume/Delaunay3D.h"
 #include "Meshing/Data/3D/MeshData3D.h"
 #include "Meshing/Data/3D/MeshMutator3D.h"
+#include "Meshing/Data/Base/TriangleElement.h"
 #include "Readers/OpenCascade/TopoDS_ShapeConverter.h"
 #include "Topology/Topology3D.h"
 
@@ -151,6 +153,35 @@ TEST_F(SurfaceDelaunayRefinerTest, EveryFacetMeetsTheAngleBoundAndEveryVertexIsO
     }
 }
 
+// No node here is weighted, so the bounded ball is the circumscribed one.
+TEST_F(SurfaceDelaunayRefinerTest, MaximumElementSizeBoundsEveryFacet)
+{
+    constexpr double MAXIMUM_ELEMENT_SIZE = 1.5;
+    auto& topology = converter_->getTopology();
+    std::vector<Point3D> points;
+    std::vector<std::vector<std::string>> geometryIds;
+    sampleSphere(topology.getAllSurfaceIds().front(), points, geometryIds);
+    MeshingContext3D context(converter_->getGeometryCollection(), topology);
+    Delaunay3D::triangulate(context.getOperations(), points, geometryIds);
+
+    SurfaceMesh3DQualitySettings settings;
+    settings.chordDeviationTolerance = 0.0;
+    settings.maximumElementSize = MAXIMUM_ELEMENT_SIZE;
+    SurfaceDelaunayRefiner refiner(context, topology, settings, MINIMUM_EDGE_LENGTH);
+    refiner.refine();
+
+    EXPECT_FALSE(refiner.hasReachedInsertionCap());
+    EXPECT_EQ(refiner.getDroppedCount(), 0u);
+    ElementGeometry3D elementGeometry(context.getMeshData());
+    for (auto& [face, surfaceId] : refiner.getRestrictedFaces())
+    {
+        auto center = elementGeometry.computeOrthocenter(TriangleElement(face.nodeIds));
+        ASSERT_TRUE(center.has_value());
+        auto radius = (context.getMeshData().getNode(face.nodeIds[0])->getCoordinates() - *center).norm();
+        EXPECT_LE(radius, MAXIMUM_ELEMENT_SIZE / 2.0);
+    }
+}
+
 // CGAL's same-patch rule compares surface-interior vertices with each other
 // only: a vertex on two surfaces' shared curve does not count against either.
 TEST(SurfaceFacetCriteriaTest, SamePatchRuleFlagsOnlySurfaceInteriorVerticesOnDifferentSurfaces)
@@ -170,7 +201,7 @@ TEST(SurfaceFacetCriteriaTest, SamePatchRuleFlagsOnlySurfaceInteriorVerticesOnDi
 
     const auto straddling = criteria.findBadness(FaceKey(onTop, onSide, onCurve), facet, meshData);
     ASSERT_TRUE(straddling.has_value());
-    EXPECT_EQ(straddling->first, 2);
+    EXPECT_EQ(straddling->first, SurfaceFacetCriteria::SAME_PATCH_CRITERION);
 
     EXPECT_FALSE(criteria.findBadness(FaceKey(onTop, alsoOnTop, onCurve), facet, meshData).has_value());
 }
@@ -198,7 +229,7 @@ TEST(SurfaceFacetCriteriaTest, SamePatchRuleTreatsCompositeMembersAsOneSurface)
 
     const auto straddling = criteria.findBadness(FaceKey(onFirstMember, onSecondMember, onOther), facet, meshData);
     ASSERT_TRUE(straddling.has_value());
-    EXPECT_EQ(straddling->first, 2);
+    EXPECT_EQ(straddling->first, SurfaceFacetCriteria::SAME_PATCH_CRITERION);
 }
 
 namespace

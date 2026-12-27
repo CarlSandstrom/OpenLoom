@@ -48,6 +48,21 @@
 namespace Meshing
 {
 
+struct RCDTMesher::PreparedBoundary
+{
+    /// The caller's topology with narrow surfaces merged into composites;
+    /// null when nothing merged.
+    std::unique_ptr<Topology3D::Topology3D> compositeTopology;
+    /// The topology the run meshes: compositeTopology if set, otherwise
+    /// the caller's.
+    const Topology3D::Topology3D* topology;
+    std::unique_ptr<DiscretizationResult3D> discretization;
+    double minimumEdgeLength;
+    ProtectingBallBounds ballBounds;
+    std::vector<NarrowSurface3D> narrowSurfaces;
+    std::vector<AutomaticComposite3D> automaticComposites;
+};
+
 namespace
 {
 double resolveMinimumEdgeLength(const SurfaceMesh3DQualitySettings& qualitySettings,
@@ -72,14 +87,16 @@ std::vector<NarrowSurface3D> findNarrowSurfaces(const Geometry3D::GeometryCollec
 void warnNarrowSurfaces(const std::vector<NarrowSurface3D>& narrowSurfaces, double minimumFeatureWidth);
 std::vector<AutomaticComposite3D> reportAutomaticComposites(const NarrowSurfaceGrouping& grouping);
 void requirePositiveIfSet(const std::optional<double>& value, const std::string& name);
+void requireValidChordTolerance(double tolerance);
+void requireSizeReached(bool tooLargeElementLeft, const SurfaceMesh3DQualitySettings& qualitySettings);
+ProtectingBallBounds resolveBallBounds(const SurfaceMesh3DQualitySettings& qualitySettings, double minimumBallSize);
 std::unordered_set<NodeId> toNodeIds(const std::unordered_set<std::size_t>& pointIndices,
                                      const std::map<size_t, NodeId>& pointIndexToNodeIdMap);
 std::unordered_set<NodeId> buildInitialTriangulation(MeshingContext3D& context,
                                                      DiscretizationResult3D& discretization,
                                                      const Geometry3D::GeometryCollection3D& geometry,
                                                      const Topology3D::Topology3D& topology,
-                                                     double minimumBallSize,
-                                                     double chordDeviationTolerance);
+                                                     const ProtectingBallBounds& ballBounds);
 void improveNodePositions(MeshingContext3D& context,
                           const Geometry3D::GeometryCollection3D& geometry,
                           const Topology3D::CompositeSurfaceCollection& composites,
@@ -114,6 +131,8 @@ RCDTMesher::RCDTMesher(const Geometry3D::GeometryCollection3D& geometry,
     qualitySettings_(std::move(qualitySettings)),
     sizingFieldSettings_(std::move(sizingFieldSettings))
 {
+    requirePositiveIfSet(qualitySettings_.maximumElementSize, "maximumElementSize");
+    requireValidChordTolerance(qualitySettings_.chordDeviationTolerance);
     // A non-positive floor is not "no floor": SurfaceTessellation builds no cells
     // for a target size <= 0, leaving the crossing test nothing to test against,
     // and protecting balls of no size never settle.
@@ -132,9 +151,8 @@ void RCDTMesher::meshSurface()
     auto& topology = *boundary.topology;
     MeshingContext3D context(*geometry_, topology);
     auto flooredNodes = buildInitialTriangulation(context, *boundary.discretization, *geometry_, topology,
-                                                  boundary.sizes.minimumBallSize,
-                                                  qualitySettings_.chordDeviationTolerance);
-    auto restrictedFaces = refineSurface(context, topology, qualitySettings_, boundary.sizes.minimumEdgeLength);
+                                                  boundary.ballBounds);
+    auto restrictedFaces = refineSurface(context, topology, qualitySettings_, boundary.minimumEdgeLength);
 
     // The report is kept even when it refuses, so a caller can see where the
     // folds are.
@@ -160,9 +178,8 @@ void RCDTMesher::meshVolume()
     auto& topology = *boundary.topology;
     MeshingContext3D context(*geometry_, topology);
     auto flooredNodes = buildInitialTriangulation(context, *boundary.discretization, *geometry_, topology,
-                                                  boundary.sizes.minimumBallSize,
-                                                  qualitySettings_.chordDeviationTolerance);
-    auto restrictedFaces = refineVolume(context, topology, qualitySettings_, boundary.sizes.minimumEdgeLength);
+                                                  boundary.ballBounds);
+    auto restrictedFaces = refineVolume(context, topology, qualitySettings_, boundary.minimumEdgeLength);
 
     // Meshing step 7, first part: the closed-boundary check. The report is kept
     // even when it refuses, so a caller can see where the holes are.
@@ -229,6 +246,10 @@ std::vector<NodeId> RCDTMesher::buildSurfaceMesh(MeshingContext3D& context,
 
 RCDTMesher::PreparedBoundary RCDTMesher::prepareBoundary() const
 {
+    // First, so contradicting sizes are refused before any work is done.
+    auto minimumSizes = resolveMinimumSizes(qualitySettings_, geometry_->getBoundingBox());
+    auto ballBounds = resolveBallBounds(qualitySettings_, minimumSizes.ballSize);
+
     spdlog::info("RCDTMesher::prepareBoundary: discretizing boundary");
 
     // Kept, so the size floor reads the same h(x) the discretization did.
@@ -242,11 +263,11 @@ RCDTMesher::PreparedBoundary RCDTMesher::prepareBoundary() const
     double minimumEdgeLength = resolveMinimumEdgeLength(qualitySettings_, sizingField, discretization->points);
     spdlog::info("RCDTMesher::prepareBoundary: minimum edge length = {}", minimumEdgeLength);
 
-    auto minimumSizes = resolveMinimumSizes(qualitySettings_, geometry_->getBoundingBox());
     PreparedBoundary boundary{nullptr,
                               topology_,
                               std::move(discretization),
-                              {minimumEdgeLength, minimumSizes.ballSize},
+                              minimumEdgeLength,
+                              ballBounds,
                               findNarrowSurfaces(*geometry_, *topology_, minimumSizes.featureWidth),
                               {}};
 
@@ -281,8 +302,13 @@ double resolveMinimumEdgeLength(const SurfaceMesh3DQualitySettings& qualitySetti
                                 const std::vector<Point3D>& points)
 {
     if (qualitySettings.minimumEdgeLength) return *qualitySettings.minimumEdgeLength;
-    if (sizingField) return MinimumEdgeLengthEstimator::fromSizingField(*sizingField);
-    return MinimumEdgeLengthEstimator::fromPointSpacing(points);
+    auto derived = sizingField ? MinimumEdgeLengthEstimator::fromSizingField(*sizingField)
+                               : MinimumEdgeLengthEstimator::fromPointSpacing(points);
+    // The boundary points do not know the element size: without this the
+    // tessellation could be coarser than the facets it classifies.
+    if (qualitySettings.maximumElementSize)
+        derived = std::min(derived, MinimumEdgeLengthEstimator::fromMaximumElementSize(*qualitySettings.maximumElementSize));
+    return derived;
 }
 
 // No protecting ball is smaller than the floor, and two balls shrink to their
@@ -299,6 +325,28 @@ MinimumSizes resolveMinimumSizes(const SurfaceMesh3DQualitySettings& qualitySett
     }
     auto minimumBallSize = ProtectingBallPlacer::defaultMinimumSize(boundingBox);
     return {ProtectingBallPlacer::DISTANCE_DIVISOR * minimumBallSize, minimumBallSize};
+}
+
+// Neighbouring balls overlap, so balls of half the element size keep the curve
+// segments within it. A chord tolerance of 0 turns the check off, which the
+// placer spells as infinity.
+ProtectingBallBounds resolveBallBounds(const SurfaceMesh3DQualitySettings& qualitySettings, double minimumBallSize)
+{
+    ProtectingBallBounds bounds{minimumBallSize};
+    if (qualitySettings.chordDeviationTolerance > 0.0)
+        bounds.chordDeviationTolerance = qualitySettings.chordDeviationTolerance;
+    if (!qualitySettings.maximumElementSize) return bounds;
+
+    auto maximumElementSize = *qualitySettings.maximumElementSize;
+    bounds.maximumRadius = maximumElementSize / 2.0;
+    if (bounds.maximumRadius < minimumBallSize)
+    {
+        OPENLOOM_THROW_MESH(INVALID_OPERATION,
+                            "RCDTMesher: maximumElementSize " + std::to_string(maximumElementSize) +
+                                " is less than twice the smallest protecting ball radius, " + std::to_string(minimumBallSize) +
+                                "; raise it, or lower minimumFeatureWidth");
+    }
+    return bounds;
 }
 
 std::vector<NarrowSurface3D> findNarrowSurfaces(const Geometry3D::GeometryCollection3D& geometry,
@@ -359,6 +407,25 @@ void requirePositiveIfSet(const std::optional<double>& value, const std::string&
                                                "leave it unset to derive it from the geometry");
 }
 
+void requireValidChordTolerance(double tolerance)
+{
+    if (tolerance >= 0.0 && std::isfinite(tolerance)) return;
+    OPENLOOM_THROW_MESH(INVALID_OPERATION, "RCDTMesher: chordDeviationTolerance must be finite and not negative; "
+                                           "0 turns the chord check off");
+}
+
+// Reaching the insertion cap only costs quality, and refinement has warned of
+// it, unless it leaves elements larger than the caller asked for.
+void requireSizeReached(bool tooLargeElementLeft, const SurfaceMesh3DQualitySettings& qualitySettings)
+{
+    if (!tooLargeElementLeft) return;
+    OPENLOOM_THROW_MESH(GENERATION_FAILED,
+                        "RCDTMesher: refinement stopped at maxRefinementIterations (" +
+                            std::to_string(qualitySettings.maxRefinementIterations) +
+                            ") with elements still larger than maximumElementSize " +
+                            std::to_string(*qualitySettings.maximumElementSize) + "; raise either");
+}
+
 // Boissonnat-Oudot protecting balls: corner and curve points enter the initial
 // triangulation as weighted points, so every crease appears as an edge chain.
 // Returns the nodes of the balls the surface cap floored, for the defect report.
@@ -366,12 +433,10 @@ std::unordered_set<NodeId> buildInitialTriangulation(MeshingContext3D& context,
                                                      DiscretizationResult3D& discretization,
                                                      const Geometry3D::GeometryCollection3D& geometry,
                                                      const Topology3D::Topology3D& topology,
-                                                     double minimumBallSize,
-                                                     double chordDeviationTolerance)
+                                                     const ProtectingBallBounds& ballBounds)
 {
     // Meshing step 2: place the protecting balls
-    auto balls =
-        ProtectingBallPlacer::place(discretization, topology, geometry, minimumBallSize, chordDeviationTolerance);
+    auto balls = ProtectingBallPlacer::place(discretization, topology, geometry, ballBounds);
 
     // Meshing step 3: build the weighted Delaunay tetrahedralization, then record the curve segments
     auto& meshData = context.getMeshData();
@@ -442,6 +507,7 @@ RestrictedFaceMap refineSurface(MeshingContext3D& context,
     SurfaceDelaunayRefiner refiner(context, topology, qualitySettings, minimumEdgeLength);
     refiner.refine();
     refiner.writeSnapshot("refined");
+    requireSizeReached(refiner.hasReachedInsertionCap() && refiner.hasTooLargeFacet(), qualitySettings);
     return refiner.getRestrictedFaces();
 }
 
@@ -454,6 +520,7 @@ RestrictedFaceMap refineVolume(MeshingContext3D& context,
     // surface facets (step 5) and bad interior tetrahedra (step 6)
     TetrahedronDelaunayRefiner refiner(context, topology, qualitySettings, minimumEdgeLength);
     refiner.refine();
+    requireSizeReached(refiner.hasReachedInsertionCap() && refiner.hasTooLargeElement(), qualitySettings);
     auto restrictedFaces = refiner.getRestrictedFaces();
     SliverExuder(context, refiner.getRestriction(), restrictedFaces, qualitySettings.sliverDihedralAngleDegrees).exude();
     return restrictedFaces;

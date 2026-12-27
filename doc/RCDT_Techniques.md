@@ -206,6 +206,10 @@ Placement:
   Beyond CGAL, a neighbour hidden inside a larger ball shrinks the larger one
   to their distance — possible next to a large corner ball once the size
   function varies fast.
+- **Maximum size**: with `maximumElementSize` set, no ball is wider than half of
+  it, so overlapping neighbours leave no longer segment. The enlarged ball of a
+  G1-tangent corner is exempt (OPE-289). Capping the discretization's spacing
+  instead would leave segments 1.8 times too long.
 - **Approximation** (CGAL's `approx_is_too_large`): two
   neighbours along a curve whose chord midpoint lies further than the
   surface's `chordDeviationTolerance` from the curve at their mid-arc are
@@ -365,9 +369,14 @@ tetrahedra around the inserted vertex are reclassified. A restricted facet is
 **bad** by CGAL's criteria, in CGAL's order:
 
 0. **shape** — sin² of its smallest angle below sin²(`minAngleDegrees`);
-1. **distance** — its orthocentre further than `chordDeviationTolerance` from
+1. **size** — only with `maximumElementSize` set: the weighted radius of its
+   surface Delaunay ball above half of it. CGAL bounds the unweighted radius and
+   waives it beside balls. Here balls are as wide as the bound, so that would
+   flag nearly every facet on a curve; the weighted radius needs no waiver, and
+   every point it inserts is further than the bound from all unweighted nodes;
+2. **distance** — its orthocentre further than `chordDeviationTolerance` from
    its surface Delaunay ball centre;
-2. **same patch** — two surface-interior vertices on different surfaces. This
+3. **same patch** — two surface-interior vertices on different surfaces. This
    is how CGAL handles a facet straddling a crease: it refines it rather than
    refusing to restrict it.
 

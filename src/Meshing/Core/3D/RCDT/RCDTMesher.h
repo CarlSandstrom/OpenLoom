@@ -77,28 +77,8 @@ private:
     std::unique_ptr<VolumeMesh3D> volumeMesh_;
     std::unique_ptr<BoundaryDefectReport3D> boundaryDefects_;
 
-    /// The sizes prepareBoundary() resolves from the settings and the boundary
-    /// discretization.
-    struct ResolvedSizes
-    {
-        double minimumEdgeLength;
-        double minimumBallSize;
-    };
-
     /// The boundary a run meshes, as prepareBoundary() leaves it.
-    struct PreparedBoundary
-    {
-        /// The caller's topology with narrow surfaces merged into composites;
-        /// null when nothing merged.
-        std::unique_ptr<Topology3D::Topology3D> compositeTopology;
-        /// The topology the run meshes: compositeTopology if set, otherwise
-        /// the caller's.
-        const Topology3D::Topology3D* topology;
-        std::unique_ptr<DiscretizationResult3D> discretization;
-        ResolvedSizes sizes;
-        std::vector<NarrowSurface3D> narrowSurfaces;
-        std::vector<AutomaticComposite3D> automaticComposites;
-    };
+    struct PreparedBoundary;
 
     /// Discretizes the boundary, resolves the size floor (qualitySettings_'s
     /// if set, otherwise MinimumEdgeLengthEstimator's), the minimum feature

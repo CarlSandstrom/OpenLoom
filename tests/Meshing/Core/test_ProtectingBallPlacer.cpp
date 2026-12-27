@@ -73,15 +73,16 @@ constexpr double NO_CHORD_BOUND = std::numeric_limits<double>::infinity();
 
 Protection protect(const TopoDS_Shape& shape,
                    const Geometry3D::DiscretizationSettings3D& settings,
-                   double chordDeviationTolerance)
+                   double chordDeviationTolerance,
+                   double maximumRadius = std::numeric_limits<double>::infinity())
 {
     const Readers::TopoDS_ShapeConverter converter(shape);
     auto discretization =
         BoundaryDiscretizer3D::discretize(converter.getGeometryCollection(), converter.getTopology(), settings);
     auto balls = ProtectingBallPlacer::place(*discretization, converter.getTopology(),
                                              converter.getGeometryCollection(),
-                                             ProtectingBallPlacer::defaultMinimumSize(converter.getGeometryCollection().getBoundingBox()),
-                                             chordDeviationTolerance);
+                                             {ProtectingBallPlacer::defaultMinimumSize(converter.getGeometryCollection().getBoundingBox()),
+                                              chordDeviationTolerance, maximumRadius});
     return {std::move(*discretization), std::move(balls.weights), std::move(balls.flooredBySurfaceCap)};
 }
 
@@ -168,6 +169,31 @@ Protection protectLargeCylinder(double chordDeviationTolerance)
                    Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0), chordDeviationTolerance);
 }
 
+/// buildTangentCornerPrism()'s square side and height.
+constexpr double TANGENT_PRISM_SIDE = 10.0;
+constexpr double TANGENT_PRISM_HEIGHT = 5.0;
+
+/// A 10 x 10 square less a quarter disc of radius 10, extruded: at two of its
+/// corners the straight edge and the arc leave in the same direction.
+TopoDS_Shape buildTangentCornerPrism()
+{
+    gp_Pnt cusp(0.0, 0.0, 0.0);
+    gp_Pnt square(TANGENT_PRISM_SIDE, 0.0, 0.0);
+    gp_Pnt arcEnd(TANGENT_PRISM_SIDE, TANGENT_PRISM_SIDE, 0.0);
+    gp_Pnt arcMiddle(TANGENT_PRISM_SIDE * std::numbers::sqrt2 / 2.0, TANGENT_PRISM_SIDE * (1.0 - std::numbers::sqrt2 / 2.0), 0.0);
+    auto wire = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(cusp, square), BRepBuilderAPI_MakeEdge(square, arcEnd),
+                                        BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(arcEnd, arcMiddle, cusp).Value()))
+                    .Wire();
+    return BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(wire).Face(), gp_Vec(0.0, 0.0, TANGENT_PRISM_HEIGHT)).Shape();
+}
+
+/// Whether point is one of the prism's four corners where line meets arc smoothly.
+bool isTangentCorner(const Point3D& point)
+{
+    Point2D arcEnd(TANGENT_PRISM_SIDE, TANGENT_PRISM_SIDE);
+    return point.head<2>().norm() < 1e-9 || (point.head<2>() - arcEnd).norm() < 1e-9;
+}
+
 } // namespace
 
 TEST(ProtectingBallPlacerTest, SaddleProtectionMeetsCgalConditions)
@@ -198,7 +224,7 @@ TEST(ProtectingBallPlacerTest, SeamTwinReusesItsOriginalsPointsReversed)
         converter.getGeometryCollection(), converter.getTopology(),
         Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi * 2.0 / 20.0 + 0.01));
     ProtectingBallPlacer::place(*discretization, converter.getTopology(), converter.getGeometryCollection(),
-                                ProtectingBallPlacer::defaultMinimumSize(converter.getGeometryCollection().getBoundingBox()), NO_CHORD_BOUND);
+                                {ProtectingBallPlacer::defaultMinimumSize(converter.getGeometryCollection().getBoundingBox()), NO_CHORD_BOUND});
 
     const auto& seams = converter.getTopology().getSeamCollection();
     const auto twins = seams.getSeamTwinEdgeIds();
@@ -227,7 +253,7 @@ TEST(ProtectingBallPlacerTest, DenseSaddleBallsFollowTheSizeFunction)
     constexpr double MAXIMUM_RADIUS_TO_SPACING = 1.5;
     auto weights =
         ProtectingBallPlacer::place(protection, converter.getTopology(), converter.getGeometryCollection(),
-                                    ProtectingBallPlacer::defaultMinimumSize(converter.getGeometryCollection().getBoundingBox()), NO_CHORD_BOUND)
+                                    {ProtectingBallPlacer::defaultMinimumSize(converter.getGeometryCollection().getBoundingBox()), NO_CHORD_BOUND})
             .weights;
 
     for (const auto& [edgeId, chain] : protection.edgeIdToPointIndicesMap)
@@ -352,24 +378,13 @@ TEST(ProtectingBallPlacerTest, ChordCheckIgnoresCornerOffset)
     expectCgalProtectionConditions(checked);
 }
 
-// A 10 x 10 square less a quarter disc of radius 10, extruded: at two of its
-// corners the straight edge and the arc leave in the same direction. The
-// corner ball's chord along the arc sags about 0.035; shrinking the corner to
+// The corner ball's chord along the arc sags about 0.035; shrinking the corner to
 // meet a tighter tolerance let the line's and arc's balls shrink each other
 // to the minimum size in the narrow gap between them.
 TEST(ProtectingBallPlacerTest, ChordCheckKeepsTangentCornersWide)
 {
-    constexpr double SIDE = 10.0;
-    constexpr double HEIGHT = 5.0;
     constexpr double TOLERANCE_BELOW_CORNER_SAG = 0.01;
-    gp_Pnt cusp(0.0, 0.0, 0.0);
-    gp_Pnt square(SIDE, 0.0, 0.0);
-    gp_Pnt arcEnd(SIDE, SIDE, 0.0);
-    gp_Pnt arcMiddle(SIDE * std::numbers::sqrt2 / 2.0, SIDE * (1.0 - std::numbers::sqrt2 / 2.0), 0.0);
-    auto wire = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(cusp, square), BRepBuilderAPI_MakeEdge(square, arcEnd),
-                                        BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(arcEnd, arcMiddle, cusp).Value()))
-                    .Wire();
-    auto prism = BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(wire).Face(), gp_Vec(0.0, 0.0, HEIGHT)).Shape();
+    auto prism = buildTangentCornerPrism();
     Geometry3D::DiscretizationSettings3D settings(std::nullopt, std::numbers::pi / 8.0);
 
     auto checked = protect(prism, settings, TOLERANCE_BELOW_CORNER_SAG);
@@ -378,13 +393,54 @@ TEST(ProtectingBallPlacerTest, ChordCheckKeepsTangentCornersWide)
     auto tangentCorners = 0;
     for (auto& [cornerId, index] : checked.discretization.cornerIdToPointIndexMap)
     {
-        Point3D point = points[index];
-        if (point.head<2>().norm() > 1e-9 && (point.head<2>() - Point2D(SIDE, SIDE)).norm() > 1e-9) continue;
+        if (!isTangentCorner(points[index])) continue;
         ++tangentCorners;
         EXPECT_EQ(checked.weights.at(index), unchecked.weights.at(index)) << "tangent corner " << cornerId;
     }
     EXPECT_EQ(tangentCorners, 4);
     expectCgalProtectionConditions(checked);
+}
+
+// Neighbours overlap, so balls of radius r leave no segment longer than 2r.
+TEST(ProtectingBallPlacerTest, MaximumRadiusBoundsSegments)
+{
+    constexpr double MAXIMUM_RADIUS = 0.5;
+    auto protection = protect(BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape(),
+                              Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0), NO_CHORD_BOUND,
+                              MAXIMUM_RADIUS);
+
+    for (auto& [index, weight] : protection.weights)
+        EXPECT_LE(std::sqrt(weight), MAXIMUM_RADIUS * (1.0 + 1e-9));
+    auto& points = protection.discretization.points;
+    for (auto& [index0, index1] : neighbours(protection.discretization))
+        EXPECT_LE((points[index0] - points[index1]).norm(), 2.0 * MAXIMUM_RADIUS);
+    expectCgalProtectionConditions(protection);
+}
+
+// Capping the tangent corners as well would let the line's and arc's balls
+// shrink each other to the minimum size in the gap between them (OPE-218).
+TEST(ProtectingBallPlacerTest, MaximumRadiusKeepsTangentCornersWide)
+{
+    constexpr double MAXIMUM_RADIUS = 0.5;
+    auto minimumSize = ProtectingBallPlacer::defaultMinimumSize(
+        Eigen::AlignedBox3d(Point3D(0.0, 0.0, 0.0), Point3D(TANGENT_PRISM_SIDE, TANGENT_PRISM_SIDE, TANGENT_PRISM_HEIGHT)));
+    auto protection = protect(buildTangentCornerPrism(),
+                              Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0), NO_CHORD_BOUND,
+                              MAXIMUM_RADIUS);
+
+    auto& points = protection.discretization.points;
+    for (auto& [index, weight] : protection.weights)
+        EXPECT_GT(std::sqrt(weight), 2.0 * minimumSize) << "ball at " << points[index].transpose();
+
+    auto tangentCorners = 0;
+    for (auto& [cornerId, index] : protection.discretization.cornerIdToPointIndexMap)
+    {
+        if (!isTangentCorner(points[index])) continue;
+        ++tangentCorners;
+        EXPECT_GT(std::sqrt(protection.weights.at(index)), MAXIMUM_RADIUS) << "tangent corner " << cornerId;
+    }
+    EXPECT_EQ(tangentCorners, 4);
+    expectCgalProtectionConditions(protection);
 }
 
 // On Flanged_Housing.step, edge_14 runs within 2.8e-5 of edge_113 with no
@@ -402,7 +458,7 @@ TEST(ProtectingBallPlacerTouchingCurvesTest, SettlesAtMinimumSize)
     auto minimumSize = ProtectingBallPlacer::defaultMinimumSize(converter.getGeometryCollection().getBoundingBox());
 
     auto balls = ProtectingBallPlacer::place(*discretization, converter.getTopology(),
-                                             converter.getGeometryCollection(), minimumSize, NO_CHORD_BOUND);
+                                             converter.getGeometryCollection(), {minimumSize, NO_CHORD_BOUND});
     Protection protection{std::move(*discretization), std::move(balls.weights), {}};
     expectCgalProtectionConditions(protection, minimumSize);
 }

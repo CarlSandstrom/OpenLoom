@@ -89,6 +89,9 @@ Both programs take these options after the file name:
 | Option | Effect |
 |--------|--------|
 | `--minimum-feature-width <width>` | The narrowest feature the mesh resolves, in model units. Surfaces narrower than this are reported |
+| `--maximum-element-size <size>` | The longest edge the mesh should have, in model units. Edges beside a CAD curve may reach about 1.4 times it. Only makes the mesh finer |
+| `--chord-tolerance <distance>` | How far the mesh may stray from the CAD surfaces and curves, in model units (default 0.1; 0 turns the check off) |
+| `--maximum-insertions <count>` | Refinement stops after this many inserted points (default 50000). Stopping while elements are still larger than the maximum element size is an error |
 | `--composite <id>=<face>,<face>,...` | Mesh the listed CAD faces as one surface. Can be repeated |
 
 Set `SPDLOG_LEVEL` to `debug`, `info` or `warn` to control the logging.

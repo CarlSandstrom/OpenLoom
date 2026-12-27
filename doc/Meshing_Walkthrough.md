@@ -54,11 +54,12 @@ The crossing point is the centre of the face's **surface Delaunay ball**. It is 
 
 ## 5. Refine bad surface facets
 
-Facets are queued worst-first and fail on any of three criteria, checked in this order:
+Facets are queued worst-first and fail on any of four criteria, checked in this order:
 
 1. **Shape:** the smallest angle is too small.
-2. **Distance:** the facet is too far from the surface (chord deviation).
-3. **Same patch:** the facet's vertices lie on different CAD surfaces, so it straddles a crease.
+2. **Size:** the facet is larger than the maximum element size, when one is set.
+3. **Distance:** the facet is too far from the surface (chord deviation).
+4. **Same patch:** the facet's vertices lie on different CAD surfaces, so it straddles a crease.
 
 The fix is to insert the facet's surface-ball centre, snapped onto the true surface. The insertion is refused if the point lies in a protecting ball, coincides with an existing vertex, or would not change the facet. A refused facet stays as it is. Facets next to a ball are exempt from shape and distance when small relative to that ball, since a refinement point there would be refused anyway.
 
@@ -68,7 +69,7 @@ Each insertion re-runs step 4 locally. The loop ends when no bad facet remains o
 
 ## 6. Refine bad tetrahedra (volume only)
 
-Once no bad facet remains, an interior tetrahedron whose circumradius-to-shortest-edge ratio is too large (default 2.5) is refined by inserting its orthocentre. If that point's conflict region would destroy a restricted facet it encroaches on, that **facet is refined instead** (back to step 5). The surface therefore cannot be broken from below. "Interior" comes from a flood fill that is recomputed each round.
+Once no bad facet remains, an interior tetrahedron whose circumradius-to-shortest-edge ratio is too large (default 2.5), or which is larger than the maximum element size, is refined by inserting its orthocentre. If that point's conflict region would destroy a restricted facet it encroaches on, that **facet is refined instead** (back to step 5). The surface therefore cannot be broken from below. "Interior" comes from a flood fill that is recomputed each round.
 
 Steps 5 and 6 alternate until neither finds anything bad.
 

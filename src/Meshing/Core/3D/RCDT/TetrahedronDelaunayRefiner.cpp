@@ -11,8 +11,10 @@
 #include <algorithm>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <utility>
 #include <vector>
 
@@ -22,7 +24,14 @@ namespace Meshing
 namespace
 {
 
-std::optional<double> squaredRadiusEdgeRatio(const TetrahedronElement& tetrahedron, const MeshData3D& meshData);
+/// What a tetrahedron's criteria are measured from.
+struct TetrahedronMeasures
+{
+    double squaredRadius; // of the weighted circumscribed sphere
+    double squaredShortestEdge;
+};
+
+std::optional<TetrahedronMeasures> measure(const TetrahedronElement& tetrahedron, const MeshData3D& meshData);
 
 } // namespace
 
@@ -32,7 +41,8 @@ TetrahedronDelaunayRefiner::TetrahedronDelaunayRefiner(MeshingContext3D& context
                                                        double minimumEdgeLength) :
     context_(&context),
     surfaceRefiner_(context, topology, settings, minimumEdgeLength),
-    ratioBound_(settings.tetrahedronCircumradiusToShortestEdgeRatio)
+    ratioBound_(settings.tetrahedronCircumradiusToShortestEdgeRatio),
+    radiusBound_(settings.maximumElementSize.value_or(std::numeric_limits<double>::infinity()) / 2.0)
 {
 }
 
@@ -50,28 +60,57 @@ void TetrahedronDelaunayRefiner::refine()
                  insertionCount_, encroachmentCount_, unrefinable_.size());
 }
 
-/// One pass over the bad tetrahedra inside the domain, worst first, as
-/// labelled at its start. Tetrahedra an earlier insertion in the pass
-/// destroyed are skipped; their replacements are judged next pass.
+bool TetrahedronDelaunayRefiner::hasTooLargeElement() const
+{
+    if (surfaceRefiner_.hasTooLargeFacet()) return true;
+
+    auto& meshData = context_->getMeshData();
+    auto ambient = AmbientTetrahedronClassifier::classify(meshData, context_->getConnectivity(), surfaceRefiner_.getRestrictedFaces());
+    for (auto& [elementId, element] : meshData.getElements())
+    {
+        auto tetrahedron = dynamic_cast<const TetrahedronElement*>(element.get());
+        if (!tetrahedron || ambient.contains(elementId) || unrefinable_.contains(elementId)) continue;
+        auto measures = measure(*tetrahedron, meshData);
+        if (measures && measures->squaredRadius > radiusBound_ * radiusBound_) return true;
+    }
+    return false;
+}
+
+/// One pass over the bad tetrahedra inside the domain, as labelled at its
+/// start: those failing the ratio, worst first, then those only too large,
+/// largest first. Tetrahedra an earlier insertion in the pass destroyed are
+/// skipped; their replacements are judged next pass.
 bool TetrahedronDelaunayRefiner::refineRound()
 {
     auto& meshData = context_->getMeshData();
     auto ambient = AmbientTetrahedronClassifier::classify(meshData, context_->getConnectivity(), surfaceRefiner_.getRestrictedFaces());
 
-    double squaredBound = ratioBound_ * ratioBound_;
-    std::vector<std::pair<double, ElementId>> badTetrahedra;
+    double squaredRatioBound = ratioBound_ * ratioBound_;
+    double squaredRadiusBound = radiusBound_ * radiusBound_;
+    std::vector<std::pair<double, ElementId>> failingRatio;
+    std::vector<std::pair<double, ElementId>> tooLarge;
     for (auto& [elementId, element] : meshData.getElements())
     {
         auto tetrahedron = dynamic_cast<const TetrahedronElement*>(element.get());
         if (!tetrahedron || ambient.contains(elementId) || unrefinable_.contains(elementId))
             continue;
-        if (auto ratio = squaredRadiusEdgeRatio(*tetrahedron, meshData); ratio && *ratio > squaredBound)
-            badTetrahedra.emplace_back(*ratio, elementId);
+        auto measures = measure(*tetrahedron, meshData);
+        if (!measures) continue;
+        // CGAL's Cell_radius_edge_criterion.
+        if (auto squaredRatio = measures->squaredRadius / measures->squaredShortestEdge; squaredRatio > squaredRatioBound)
+            failingRatio.emplace_back(squaredRatio, elementId);
+        else if (measures->squaredRadius > squaredRadiusBound)
+            tooLarge.emplace_back(measures->squaredRadius, elementId);
     }
-    std::sort(badTetrahedra.begin(), badTetrahedra.end(), std::greater<>());
+    std::sort(failingRatio.begin(), failingRatio.end(), std::greater<>());
+    std::sort(tooLarge.begin(), tooLarge.end(), std::greater<>());
+
+    std::vector<ElementId> refinementOrder;
+    std::ranges::copy(failingRatio | std::views::values, std::back_inserter(refinementOrder));
+    std::ranges::copy(tooLarge | std::views::values, std::back_inserter(refinementOrder));
 
     bool inserted = false;
-    for (auto [ratio, elementId] : badTetrahedra)
+    for (auto elementId : refinementOrder)
     {
         if (surfaceRefiner_.hasReachedInsertionCap())
             break;
@@ -127,11 +166,9 @@ bool TetrahedronDelaunayRefiner::refineTetrahedron(ElementId elementId, const Te
 namespace
 {
 
-/// Squared weighted circumradius over squared shortest edge, CGAL's
-/// Cell_radius_edge_criterion. nullopt for a tetrahedron without an
-/// orthocentre or with a non-positive weighted radius, which no insertion
-/// inside it can improve.
-std::optional<double> squaredRadiusEdgeRatio(const TetrahedronElement& tetrahedron, const MeshData3D& meshData)
+/// nullopt for a tetrahedron without an orthocentre or with a non-positive
+/// weighted radius, which no insertion inside it can improve.
+std::optional<TetrahedronMeasures> measure(const TetrahedronElement& tetrahedron, const MeshData3D& meshData)
 {
     auto orthocenter = ElementGeometry3D(meshData).computeOrthocenter(tetrahedron);
     if (!orthocenter)
@@ -148,7 +185,7 @@ std::optional<double> squaredRadiusEdgeRatio(const TetrahedronElement& tetrahedr
                              .squaredNorm());
     if (squaredRadius <= 0.0 || squaredShortestEdge <= 0.0)
         return std::nullopt;
-    return squaredRadius / squaredShortestEdge;
+    return TetrahedronMeasures{squaredRadius, squaredShortestEdge};
 }
 
 } // namespace

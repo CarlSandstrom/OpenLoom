@@ -36,6 +36,11 @@ struct RestrictedFacet
     Point3D surfaceCenter;
 };
 
+/// The squared radius of facet's surface Delaunay ball less the vertices'
+/// weights, so negative when its centre lies in their balls. The centre is
+/// on the dual line, so at equal power to all three of face's vertices.
+double weightedSquaredSurfaceBallRadius(const FaceKey& face, const RestrictedFacet& facet, const MeshData3D& meshData);
+
 /**
  * @brief Restricted Delaunay test as CGAL Mesh_3 and JIGSAW define it: a face
  * is restricted exactly when its dual edge in the power diagram crosses a

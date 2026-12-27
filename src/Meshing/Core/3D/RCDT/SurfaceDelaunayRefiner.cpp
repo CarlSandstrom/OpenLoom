@@ -12,6 +12,7 @@
 #include "Topology/Topology3D.h"
 #include "spdlog/spdlog.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -79,6 +80,12 @@ void SurfaceDelaunayRefiner::refineQueued()
 bool SurfaceDelaunayRefiner::hasReachedInsertionCap() const
 {
     return insertionCount_ >= settings_.maxRefinementIterations;
+}
+
+bool SurfaceDelaunayRefiner::hasTooLargeFacet() const
+{
+    return std::ranges::any_of(queue_, [this](const auto& entry)
+                               { return criteria_.isTooLarge(entry.second, facets_.at(entry.second), context_->getMeshData()); });
 }
 
 RestrictedFaceMap SurfaceDelaunayRefiner::getRestrictedFaces() const
@@ -211,12 +218,8 @@ std::optional<FaceKey> SurfaceDelaunayRefiner::findEncroachedFacet(const Point3D
             auto facet = facets_.find(face);
             if (facet == facets_.end()) continue;
 
-            // The surface Delaunay ball: centred on the dual line, so at equal
-            // power to all three weighted vertices.
-            auto vertex = meshData.getNode(face.nodeIds[0]);
-            auto& center = facet->second.surfaceCenter;
-            double squaredRadius = (center - vertex->getCoordinates()).squaredNorm() - vertex->getWeight();
-            if ((point - center).squaredNorm() < squaredRadius) return face;
+            auto squaredDistance = (point - facet->second.surfaceCenter).squaredNorm();
+            if (squaredDistance < weightedSquaredSurfaceBallRadius(face, facet->second, meshData)) return face;
         }
     }
     return std::nullopt;

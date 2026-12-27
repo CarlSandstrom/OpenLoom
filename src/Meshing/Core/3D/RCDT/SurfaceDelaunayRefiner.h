@@ -39,7 +39,7 @@ namespace Meshing
  * ported one at a time into the earlier refiner:
  *
  *  - Restriction by the weighted dual edge alone (WeightedDualRestriction).
- *  - Three facet criteria (SurfaceFacetCriteria).
+ *  - The facet criteria (SurfaceFacetCriteria).
  *  - Worst facet first: ordered by the first criterion that fails, then by
  *    how badly.
  *  - The refinement point is the facet's surface Delaunay ball centre.
@@ -90,6 +90,10 @@ public:
                                                const std::vector<ElementId>& conflictRegion) const;
 
     bool hasReachedInsertionCap() const;
+
+    /// Whether a facet still waiting to be refined exceeds maximumElementSize.
+    /// Facets refinement could not split are not waiting.
+    bool hasTooLargeFacet() const;
 
     /// The restricted facets, each against the surface it was restricted to.
     RestrictedFaceMap getRestrictedFaces() const;
