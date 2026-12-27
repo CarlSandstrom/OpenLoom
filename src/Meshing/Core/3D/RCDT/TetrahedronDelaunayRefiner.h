@@ -28,7 +28,8 @@ namespace Meshing
  *
  *  - A tetrahedron is refined when it lies inside the domain and its weighted
  *    circumradius-to-shortest-edge ratio exceeds
- *    tetrahedronCircumradiusToShortestEdgeRatio. Inside is decided by
+ *    tetrahedronCircumradiusToShortestEdgeRatio, or its weighted circumradius
+ *    exceeds half of maximumElementSize, when that is set. Inside is decided by
  *    AmbientTetrahedronClassifier's flood fill from the restricted facets,
  *    recomputed once per round; CGAL asks the domain oracle at the weighted
  *    circumcentre instead.
@@ -54,6 +55,9 @@ public:
     /// Refines the surface, then the volume.
     void refine();
 
+    /// Whether refinement stopped at the insertion cap, which counts both levels.
+    bool hasReachedInsertionCap() const { return surfaceRefiner_.hasReachedInsertionCap(); }
+
     /// The restricted facets of the level below; valid once refine() has run.
     RestrictedFaceMap getRestrictedFaces() const { return surfaceRefiner_.getRestrictedFaces(); }
 
@@ -64,6 +68,7 @@ private:
     MeshingContext3D* context_;
     SurfaceDelaunayRefiner surfaceRefiner_;
     double ratioBound_;
+    double radiusBound_; // infinity when no element size is set
     std::unordered_set<ElementId> unrefinable_;
     std::size_t insertionCount_ = 0;
     std::size_t encroachmentCount_ = 0;

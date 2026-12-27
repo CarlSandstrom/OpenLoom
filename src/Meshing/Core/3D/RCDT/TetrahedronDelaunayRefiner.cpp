@@ -39,7 +39,8 @@ TetrahedronDelaunayRefiner::TetrahedronDelaunayRefiner(MeshingContext3D& context
                                                        double minimumEdgeLength) :
     context_(&context),
     surfaceRefiner_(context, topology, settings, minimumEdgeLength),
-    ratioBound_(settings.tetrahedronCircumradiusToShortestEdgeRatio)
+    ratioBound_(settings.tetrahedronCircumradiusToShortestEdgeRatio),
+    radiusBound_(settings.maximumElementSize.value_or(std::numeric_limits<double>::infinity()) / 2.0)
 {
 }
 
@@ -57,16 +58,19 @@ void TetrahedronDelaunayRefiner::refine()
                  insertionCount_, encroachmentCount_, unrefinable_.size());
 }
 
-/// One pass over the bad tetrahedra inside the domain, worst first, as
-/// labelled at its start. Tetrahedra an earlier insertion in the pass
+/// One pass over the bad tetrahedra inside the domain, as labelled at its
+/// start: those failing the ratio, worst first, then those only too large,
+/// largest first. Tetrahedra an earlier insertion in the pass
 /// destroyed are skipped; their replacements are judged next pass.
 bool TetrahedronDelaunayRefiner::refineRound()
 {
     auto& meshData = context_->getMeshData();
     auto ambient = AmbientTetrahedronClassifier::classify(meshData, context_->getConnectivity(), surfaceRefiner_.getRestrictedFaces());
 
-    double squaredBound = ratioBound_ * ratioBound_;
+    double squaredRatioBound = ratioBound_ * ratioBound_;
+    double squaredRadiusBound = radiusBound_ * radiusBound_;
     std::vector<std::pair<double, ElementId>> badTetrahedra;
+    std::vector<std::pair<double, ElementId>> largeTetrahedra;
     for (auto& [elementId, element] : meshData.getElements())
     {
         auto tetrahedron = dynamic_cast<const TetrahedronElement*>(element.get());
@@ -75,13 +79,17 @@ bool TetrahedronDelaunayRefiner::refineRound()
         auto squaredExtent = squaredExtentOf(*tetrahedron, meshData);
         if (!squaredExtent) continue;
         // CGAL's Cell_radius_edge_criterion.
-        if (auto ratio = squaredExtent->radius / squaredExtent->shortestEdge; ratio > squaredBound)
+        if (auto ratio = squaredExtent->radius / squaredExtent->shortestEdge; ratio > squaredRatioBound)
             badTetrahedra.emplace_back(ratio, elementId);
+        else if (squaredExtent->radius > squaredRadiusBound)
+            largeTetrahedra.emplace_back(squaredExtent->radius, elementId);
     }
     std::sort(badTetrahedra.begin(), badTetrahedra.end(), std::greater<>());
+    std::sort(largeTetrahedra.begin(), largeTetrahedra.end(), std::greater<>());
+    badTetrahedra.insert(badTetrahedra.end(), largeTetrahedra.begin(), largeTetrahedra.end());
 
     bool inserted = false;
-    for (auto [ratio, elementId] : badTetrahedra)
+    for (auto [badness, elementId] : badTetrahedra)
     {
         if (surfaceRefiner_.hasReachedInsertionCap())
             break;

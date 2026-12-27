@@ -505,6 +505,7 @@ RestrictedFaceMap refineVolume(MeshingContext3D& context,
     // surface facets (step 5) and bad interior tetrahedra (step 6)
     TetrahedronDelaunayRefiner refiner(context, topology, qualitySettings, minimumEdgeLength);
     refiner.refine();
+    requireSizeReached(refiner.hasReachedInsertionCap(), qualitySettings);
     auto restrictedFaces = refiner.getRestrictedFaces();
     SliverExuder(context, refiner.getRestriction(), restrictedFaces, qualitySettings.sliverDihedralAngleDegrees).exude();
     return restrictedFaces;

@@ -4,6 +4,7 @@
 #include "Meshing/Data/3D/BoundaryDefectReport3D.h"
 #include "Meshing/Data/3D/SurfaceMesh3D.h"
 #include "Meshing/Data/3D/SurfaceMesh3DQualitySettings.h"
+#include "Meshing/Data/3D/VolumeMesh3D.h"
 #include "Readers/OpenCascade/TopoDS_ShapeConverter.h"
 
 #include <BRepPrimAPI_MakeBox.hxx>
@@ -95,6 +96,18 @@ TEST_F(RCDTMesherMaximumElementSizeTest, SurfaceEdgesStayWithinSize)
     EXPECT_LE(longestEdge(mesh.triangles, mesh.nodes), LONGEST_EDGE_FACTOR * MAXIMUM_ELEMENT_SIZE);
 }
 
+TEST_F(RCDTMesherMaximumElementSizeTest, VolumeEdgesStayWithinSize)
+{
+    SurfaceMesh3DQualitySettings qualitySettings;
+    qualitySettings.maximumElementSize = MAXIMUM_ELEMENT_SIZE;
+    auto mesher = makeMesher(qualitySettings);
+    mesher.meshVolume();
+
+    EXPECT_TRUE(mesher.getBoundaryDefects()->defects.empty());
+    auto& mesh = *mesher.getVolumeMesh();
+    EXPECT_LE(longestEdge(mesh.tetrahedra, mesh.nodes), LONGEST_EDGE_FACTOR * MAXIMUM_ELEMENT_SIZE);
+}
+
 // The cap alone is no error, but a mesh coarser than the size asked for is.
 TEST_F(RCDTMesherMaximumElementSizeTest, InsertionCapBeforeSizeIsReached_Throws)
 {
@@ -104,4 +117,5 @@ TEST_F(RCDTMesherMaximumElementSizeTest, InsertionCapBeforeSizeIsReached_Throws)
 
     qualitySettings.maximumElementSize = MAXIMUM_ELEMENT_SIZE;
     EXPECT_THROW(makeMesher(qualitySettings).meshSurface(), OpenLoom::MeshException);
+    EXPECT_THROW(makeMesher(qualitySettings).meshVolume(), OpenLoom::MeshException);
 }
