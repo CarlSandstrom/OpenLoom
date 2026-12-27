@@ -105,6 +105,7 @@ struct Curve
     std::string edgeId;
     const Geometry3D::IEdge3D* edge;
     SurfaceCap cap;
+    double maximumRadius;
     std::vector<std::string> cornerIds;
     double length;
     std::vector<double> sizeBreaks; // arc positions of the discretization's points
@@ -122,14 +123,15 @@ Point3D pointAt(const Curve& curve, double arc)
     return curve.edge->getPoint(parameterAt(curve, arc));
 }
 
-/// The discretization's spacing at an arc position, capped by the surfaces near
-/// it, and never below the minimum size.
+/// The discretization's spacing at an arc position, capped by the maximum
+/// radius and the surfaces near it, and never below the minimum size.
 double sizeAt(const Curve& curve, double arc)
 {
     auto& breaks = curve.sizeBreaks;
     auto upper = std::upper_bound(breaks.begin(), breaks.end(), arc);
     auto segment = std::clamp<std::size_t>(upper - breaks.begin(), 1, breaks.size() - 1);
-    auto size = std::min(breaks[segment] - breaks[segment - 1], capAt(curve.cap, pointAt(curve, arc), curve.cornerIds));
+    auto size = std::min({breaks[segment] - breaks[segment - 1], curve.maximumRadius,
+                          capAt(curve.cap, pointAt(curve, arc), curve.cornerIds)});
     return std::max(size, curve.cap.floor);
 }
 
@@ -191,7 +193,7 @@ std::vector<Ball> spacedBalls(const Curve& curve,
         auto arc = forward ? startBall.arc + distance : endBall.arc - distance;
         auto point = pointAt(curve, arc);
         auto radius = std::max(std::min({normalizedStep, smallRadius + distance / span * (largeRadius - smallRadius),
-                                         capAt(curve.cap, point, curve.cornerIds)}),
+                                         curve.maximumRadius, capAt(curve.cap, point, curve.cornerIds)}),
                                curve.cap.floor);
         balls.push_back({arc, point, radius, {}});
         if (radiusIncrement > 0.0)
@@ -569,13 +571,14 @@ double tangentCornerFloor(const std::string& cornerId,
 }
 
 /// Corner radius: the size at the corner (the smallest adjacent discretization
-/// segment of its curves), raised to tangentCornerFloor when a tangent curve
+/// segment of its curves, at most maximumRadius), raised to tangentCornerFloor when a tangent curve
 /// pair demands more room (OPE-218), then capped at a third of the nearest
 /// other corner and by the surfaces not containing it.
 std::map<std::string, Ball> placeCorners(const std::vector<Curve>& curves,
                                          const std::vector<CurveEnds>& ends,
                                          const DiscretizationResult3D& discretization,
-                                         const SurfaceCap& cap)
+                                         const SurfaceCap& cap,
+                                         double maximumRadius)
 {
     std::map<std::string, double> size;
     for (std::size_t curveIndex = 0; curveIndex < curves.size(); ++curveIndex)
@@ -587,7 +590,7 @@ std::map<std::string, Ball> placeCorners(const std::vector<Curve>& curves,
                                         std::make_pair(ends[curveIndex].endCorner, last)})
         {
             auto found = size.find(cornerId);
-            size[cornerId] = found == size.end() ? value : std::min(found->second, value);
+            size[cornerId] = std::min(found == size.end() ? maximumRadius : found->second, value);
         }
     }
 
@@ -636,6 +639,22 @@ std::size_t countBallsAtMinimumSize(const std::vector<Curve>& curves, const std:
     for (auto& curve : curves)
         count += std::ranges::count_if(curve.balls, [](const Ball& ball)
                                        { return ball.atMinimumSize; });
+    return count;
+}
+
+/// How many segments between neighbouring balls are longer than maximumLength.
+std::size_t countSegmentsLongerThan(double maximumLength,
+                                    const std::vector<Curve>& curves,
+                                    const std::vector<CurveEnds>& ends,
+                                    const std::map<std::string, Ball>& corners)
+{
+    std::size_t count = 0;
+    for (std::size_t curveIndex = 0; curveIndex < curves.size(); ++curveIndex)
+    {
+        auto balls = withCorners(curves[curveIndex], ends[curveIndex].startCorner, ends[curveIndex].endCorner, corners);
+        for (std::size_t i = 0; i + 1 < balls.size(); ++i)
+            count += (balls[i + 1].point - balls[i].point).norm() > maximumLength ? 1 : 0;
+    }
     return count;
 }
 
@@ -756,11 +775,11 @@ ProtectingBalls ProtectingBallPlacer::place(DiscretizationResult3D& discretizati
             continue;
         auto& topologyEdge = topology.getEdge(edgeId);
         auto length = edge->getLength();
-        curves.push_back({edgeId, edge, cap, {topologyEdge.getStartCornerId(), topologyEdge.getEndCornerId()}, length, sizeBreaksOf(chain, discretization.points, length), {}});
+        curves.push_back({edgeId, edge, cap, bounds.maximumRadius, {topologyEdge.getStartCornerId(), topologyEdge.getEndCornerId()}, length, sizeBreaksOf(chain, discretization.points, length), {}});
         ends.push_back({topologyEdge.getStartCornerId(), topologyEdge.getEndCornerId()});
     }
 
-    auto corners = placeCorners(curves, ends, discretization, cap);
+    auto corners = placeCorners(curves, ends, discretization, cap, bounds.maximumRadius);
     for (std::size_t curveIndex = 0; curveIndex < curves.size(); ++curveIndex)
     {
         auto& curve = curves[curveIndex];
@@ -778,6 +797,10 @@ ProtectingBalls ProtectingBallPlacer::place(DiscretizationResult3D& discretizati
                  "{} balls at their surface cap, {} at their minimum size",
                  corners.size(), curvePoints, curves.size(), rounds, ballsAtSurfaceCap,
                  countBallsAtMinimumSize(curves, corners));
+    auto maximumLength = 2.0 * bounds.maximumRadius;
+    if (auto longSegments = countSegmentsLongerThan(maximumLength, curves, ends, corners); longSegments > 0)
+        spdlog::info("ProtectingBallPlacer: {} curve segments are longer than the maximum element size {}", longSegments,
+                     maximumLength);
     return rebuild(discretization, curves, ends, corners, topology);
 }
 

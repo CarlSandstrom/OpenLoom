@@ -47,6 +47,11 @@ struct ProtectingBallBounds
     /// How far the chord between two neighbouring balls may stray from their
     /// curve; infinity for no bound.
     double chordDeviationTolerance = std::numeric_limits<double>::infinity();
+
+    /// No ball is wider than this, so no curve segment is longer than twice
+    /// it, except at a corner where two curves are G1-tangent; infinity for no
+    /// bound. Must not be below minimumSize.
+    double maximumRadius = std::numeric_limits<double>::infinity();
 };
 
 /**
@@ -85,7 +90,9 @@ struct ProtectingBallBounds
  *    non-neighbours.
  *
  * The size function is the spacing of the existing boundary discretization
- * along each curve. No ball is wider than half the distance from its centre
+ * along each curve, at most maximumRadius. Only the enlarged ball of a
+ * G1-tangent corner may be wider: small balls there shrink each other in the
+ * narrow gap between the curves (OPE-218). No ball is wider than half the distance from its centre
  * to the nearest surface sharing no corner with it (NonIncidentSurfaceDistance),
  * so a curve lying close to a surface it has nothing to do with is protected
  * by balls that stay clear of that surface.

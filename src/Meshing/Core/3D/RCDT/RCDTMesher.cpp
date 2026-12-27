@@ -306,16 +306,21 @@ MinimumSizes resolveMinimumSizes(const SurfaceMesh3DQualitySettings& qualitySett
     return {ProtectingBallPlacer::DISTANCE_DIVISOR * minimumBallSize, minimumBallSize};
 }
 
-// A chord tolerance of 0 turns the check off, which the placer spells as infinity.
+// Neighbouring balls overlap, so balls of half the element size keep the curve
+// segments within it. A chord tolerance of 0 turns the check off, which the placer spells as infinity.
 ProtectingBallBounds resolveBallBounds(const SurfaceMesh3DQualitySettings& qualitySettings, double minimumBallSize)
 {
     ProtectingBallBounds bounds{minimumBallSize};
     if (qualitySettings.chordDeviationTolerance > 0.0)
         bounds.chordDeviationTolerance = qualitySettings.chordDeviationTolerance;
-    if (qualitySettings.maximumElementSize && *qualitySettings.maximumElementSize / 2.0 < minimumBallSize)
+    if (!qualitySettings.maximumElementSize) return bounds;
+
+    auto maximumElementSize = *qualitySettings.maximumElementSize;
+    bounds.maximumRadius = maximumElementSize / 2.0;
+    if (bounds.maximumRadius < minimumBallSize)
     {
         OPENLOOM_THROW_MESH(INVALID_OPERATION,
-                            "RCDTMesher: maximumElementSize " + std::to_string(*qualitySettings.maximumElementSize) +
+                            "RCDTMesher: maximumElementSize " + std::to_string(maximumElementSize) +
                                 " is less than twice the smallest protecting ball, " + std::to_string(minimumBallSize) +
                                 "; raise it, or lower minimumFeatureWidth");
     }
