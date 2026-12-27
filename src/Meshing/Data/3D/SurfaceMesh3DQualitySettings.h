@@ -16,7 +16,8 @@ struct SurfaceMesh3DQualitySettings
     double minAngleDegrees = 30.0;
 
     /// Maximum allowed chord height between a flat triangle and the CAD surface,
-    /// in model units. Set to 0 to disable chord-deviation checking.
+    /// and between a curve segment and its CAD curve, in model units. Set to 0
+    /// to disable chord-deviation checking; must be finite and not negative.
     double chordDeviationTolerance = 0.1;
 
     /// Laplacian smoothing sweeps applied to the output surface mesh after

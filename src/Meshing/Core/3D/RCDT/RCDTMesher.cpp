@@ -72,6 +72,8 @@ std::vector<NarrowSurface3D> findNarrowSurfaces(const Geometry3D::GeometryCollec
 void warnNarrowSurfaces(const std::vector<NarrowSurface3D>& narrowSurfaces, double minimumFeatureWidth);
 std::vector<AutomaticComposite3D> reportAutomaticComposites(const NarrowSurfaceGrouping& grouping);
 void requirePositiveIfSet(const std::optional<double>& value, const std::string& name);
+void requireValidChordTolerance(double tolerance);
+ProtectingBallBounds resolveBallBounds(const SurfaceMesh3DQualitySettings& qualitySettings, double minimumBallSize);
 std::unordered_set<NodeId> toNodeIds(const std::unordered_set<std::size_t>& pointIndices,
                                      const std::map<size_t, NodeId>& pointIndexToNodeIdMap);
 std::unordered_set<NodeId> buildInitialTriangulation(MeshingContext3D& context,
@@ -118,6 +120,7 @@ RCDTMesher::RCDTMesher(const Geometry3D::GeometryCollection3D& geometry,
     // and protecting balls of no size never settle.
     requirePositiveIfSet(qualitySettings_.minimumEdgeLength, "minimumEdgeLength");
     requirePositiveIfSet(qualitySettings_.minimumFeatureWidth, "minimumFeatureWidth");
+    requireValidChordTolerance(qualitySettings_.chordDeviationTolerance);
 }
 
 void RCDTMesher::meshSurface()
@@ -244,7 +247,7 @@ RCDTMesher::PreparedBoundary RCDTMesher::prepareBoundary() const
                               topology_,
                               std::move(discretization),
                               minimumEdgeLength,
-                              {minimumSizes.ballSize, qualitySettings_.chordDeviationTolerance},
+                              resolveBallBounds(qualitySettings_, minimumSizes.ballSize),
                               findNarrowSurfaces(*geometry_, *topology_, minimumSizes.featureWidth),
                               {}};
 
@@ -297,6 +300,15 @@ MinimumSizes resolveMinimumSizes(const SurfaceMesh3DQualitySettings& qualitySett
     }
     auto minimumBallSize = ProtectingBallPlacer::defaultMinimumSize(boundingBox);
     return {ProtectingBallPlacer::DISTANCE_DIVISOR * minimumBallSize, minimumBallSize};
+}
+
+// A chord tolerance of 0 turns the check off, which the placer spells as infinity.
+ProtectingBallBounds resolveBallBounds(const SurfaceMesh3DQualitySettings& qualitySettings, double minimumBallSize)
+{
+    ProtectingBallBounds bounds{minimumBallSize};
+    if (qualitySettings.chordDeviationTolerance > 0.0)
+        bounds.chordDeviationTolerance = qualitySettings.chordDeviationTolerance;
+    return bounds;
 }
 
 std::vector<NarrowSurface3D> findNarrowSurfaces(const Geometry3D::GeometryCollection3D& geometry,
@@ -355,6 +367,13 @@ void requirePositiveIfSet(const std::optional<double>& value, const std::string&
     OPENLOOM_THROW_MESH(INVALID_OPERATION, "RCDTMesher: " + name +
                                                " must be finite and strictly positive when set; "
                                                "leave it unset to derive it from the geometry");
+}
+
+void requireValidChordTolerance(double tolerance)
+{
+    if (tolerance >= 0.0 && std::isfinite(tolerance)) return;
+    OPENLOOM_THROW_MESH(INVALID_OPERATION, "RCDTMesher: chordDeviationTolerance must be finite and not negative; "
+                                           "0 turns the chord check off");
 }
 
 // Boissonnat-Oudot protecting balls: corner and curve points enter the initial

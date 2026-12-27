@@ -9,6 +9,7 @@
 #include "SurfaceMeshTopology.h"
 
 #include <BRepPrimAPI_MakeBox.hxx>
+#include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepPrimAPI_MakeSphere.hxx>
 #include <TopoDS_Shape.hxx>
 #include <gp_Pnt.hxx>
@@ -16,6 +17,7 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <numbers>
 #include <map>
 #include <set>
 #include <string>
@@ -456,4 +458,42 @@ TEST(RCDTMesherSettingsTest, NonPositiveOrNonFiniteMinimumEdgeLength_Throws)
                      OpenLoom::MeshException)
             << "minimumEdgeLength = " << minimumEdgeLength;
     }
+}
+
+TEST(RCDTMesherSettingsTest, NegativeOrNonFiniteChordTolerance_Throws)
+{
+    Readers::TopoDS_ShapeConverter converter(BRepPrimAPI_MakeBox(1.0, 1.0, 1.0).Shape());
+
+    for (auto tolerance : {-1.0, std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+    {
+        SurfaceMesh3DQualitySettings qualitySettings;
+        qualitySettings.chordDeviationTolerance = tolerance;
+
+        EXPECT_THROW(RCDTMesher(converter.getGeometryCollection(), converter.getTopology(), {}, qualitySettings),
+                     OpenLoom::MeshException)
+            << "chordDeviationTolerance = " << tolerance;
+    }
+}
+
+// A tolerance of 0 turns the check off. Read as a bound, it flagged every pair
+// of balls on a curved edge and shrank them to the minimum size.
+TEST(RCDTMesherSettingsTest, ZeroChordToleranceDisablesTheCheck)
+{
+    constexpr double TOLERANCE_NOTHING_EXCEEDS = 1e6;
+    Readers::TopoDS_ShapeConverter converter(BRepPrimAPI_MakeCylinder(3.0, 8.0).Shape());
+
+    auto countCurveNodes = [&](double tolerance)
+    {
+        SurfaceMesh3DQualitySettings qualitySettings;
+        qualitySettings.chordDeviationTolerance = tolerance;
+        RCDTMesher mesher(converter.getGeometryCollection(), converter.getTopology(),
+                          Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0), qualitySettings);
+        mesher.meshSurface();
+        std::size_t count = 0;
+        for (auto& [edgeId, nodeIds] : mesher.getSurfaceMesh()->edgeNodeIds)
+            count += nodeIds.size();
+        return count;
+    };
+
+    EXPECT_EQ(countCurveNodes(0.0), countCurveNodes(TOLERANCE_NOTHING_EXCEEDS));
 }
