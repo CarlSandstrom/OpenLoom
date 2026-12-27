@@ -83,6 +83,9 @@ set(TEST_SOURCES
     Topology/test_Surface.cpp
     Topology/test_CompositeTopologyBuilder.cpp
     
+    # Reader tests
+    Readers/test_StepReader3D.cpp
+
     # Integration tests
     Integration/test_MeshWorkflow.cpp
     Integration/test_GeometryToMesh.cpp
