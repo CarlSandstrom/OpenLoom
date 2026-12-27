@@ -85,6 +85,7 @@ set(TEST_SOURCES
     Topology/test_CompositeTopologyBuilder.cpp
     
     # Reader tests
+    Readers/test_StepReader2D.cpp
     Readers/test_StepReader3D.cpp
 
     # Integration tests
@@ -125,6 +126,7 @@ target_link_libraries(runTests PRIVATE
 # keep ccache from sharing the other test files between worktrees.
 set_source_files_properties(
     Meshing/Core/test_ProtectingBallPlacer.cpp
+    Readers/test_StepReader2D.cpp
     Readers/test_StepReader3D.cpp
     PROPERTIES
     COMPILE_DEFINITIONS OPENLOOM_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
