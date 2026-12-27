@@ -121,7 +121,13 @@ target_link_libraries(runTests PRIVATE
     ExampleSupport3D
 )
 
-target_compile_definitions(runTests PRIVATE OPENLOOM_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+# Only on the files that read a STEP file: the absolute path would otherwise
+# keep ccache from sharing the other test files between worktrees.
+set_source_files_properties(
+    Meshing/Core/test_ProtectingBallPlacer.cpp
+    Readers/test_StepReader3D.cpp
+    PROPERTIES
+    COMPILE_DEFINITIONS OPENLOOM_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
 # Include directories for accessing headers
 target_include_directories(runTests PRIVATE 

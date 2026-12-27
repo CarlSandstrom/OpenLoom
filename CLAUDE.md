@@ -4,15 +4,15 @@ Constrained Delaunay triangulation library for 2D and 3D mesh generation with Op
 
 ## Version control
 
-Do not commit unless I ask you to. The one exception is during a multi-step refactor: at each green step, *offer* a commit — still do not make one unsolicited. See Refactoring below.
+Tickets go through `/spec` (I approve the spec) and `/build` (unattended). See `doc/Ticket_Workflow.md` for the states, the rules and the commands.
 
-If you think creating a branch is a good idea, ask first.
+In an interactive session, do not commit unless I ask you to. During a multi-step refactor, *offer* a commit at each green step — still do not make one unsolicited. See Refactoring below. If you think creating a branch is a good idea, ask first. `/build` is the exception to both: it commits on its own ticket branch without asking.
 
-The rule for branches are: One ticket -> one branch -> review -> merge/create PR
+One ticket -> one branch (`ope-<number>`) -> review -> PR. Never push, open a PR or merge without my approval; I merge on GitHub. Never mark a ticket Done; I do that.
 
 The review step is `/review-code` (coding standards, separation of concerns and economy, readability, run by a reviewer that sees only the code) together with the built-in `/code-review` for correctness bugs.
 
-Tickets live in Plane (project OpenLoom, identifier OPE). When we start work on a ticket, move it to "In Progress" in Plane. If the Plane tools are not available, say so instead of skipping the step.
+Tickets live in Plane (project OpenLoom, identifier OPE). If work on a ticket starts outside `/build`, move it to "Building". If the Plane tools are not available, say so instead of skipping the step.
 
 Do not be too verbose when communicating. Keep it brief but do not leave out important information.
 
@@ -42,6 +42,11 @@ ctest --test-dir build/tests -R "TestClass.TestName" --output-on-failure
 ./scripts/refactor-check.sh              # fast tier, ~9s
 TIER=full ./scripts/refactor-check.sh    # adds the slow models, ~90s
 ./scripts/refactor-check.sh --accept     # re-bless after an intended change
+
+# In a ticket worktree: build with a shared ccache and 5 jobs, and run the
+# tests the change can affect. Several worktrees can do this at once.
+./scripts/worktree-build.sh
+./scripts/test-affected.sh
 
 # Assert the Key Modules table in this file still matches the code.
 # Runs automatically as the first step of refactor-check.sh.
@@ -204,6 +209,7 @@ Exception hierarchy: `Exception` → `GeometryException`, `MeshException`, `Topo
 
 ## Documentation
 
+- `doc/Ticket_Workflow.md` - How a ticket goes from spec to merge, and the commands for it
 - `doc/Terminology.md` - CAD and mesh terminology glossary
 - `doc/Error_Handling.md` - Error handling guide
 - `doc/Meshing_Core_Overview.md` - Architecture overview

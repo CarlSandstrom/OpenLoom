@@ -111,3 +111,4 @@ Write one file per stage in the plan, `doc/specs/$ARGUMENTS/$ARGUMENTS-stage-NN.
 4. A refactor stage must not include a bug fix or a tolerance change. Give those their own stage.
 5. Do not commit any of the files.
 6. When the files are saved, print `Assumptions`, `Open Questions`, `Stage Plan` and `Handoff Notes` in chat.
+7. Each stage becomes a Plane ticket, linked with "blocked by". `/spec` writes its spec onto the ticket from the stage file, and `/build` implements it.

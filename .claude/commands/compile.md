@@ -1,8 +1,8 @@
 ---
-description: Build the OpenLoom project
+description: Compile the OpenLoom project
 ---
 
-Build the OpenLoom project using CMake.
+Compile the OpenLoom project using CMake. (`/build <ticket>` is something else: it implements a ticket.)
 
 If build directory doesn't exist, configure first:
 ```bash
