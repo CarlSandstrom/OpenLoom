@@ -120,6 +120,7 @@ RCDTMesher::RCDTMesher(const Geometry3D::GeometryCollection3D& geometry,
     // and protecting balls of no size never settle.
     requirePositiveIfSet(qualitySettings_.minimumEdgeLength, "minimumEdgeLength");
     requirePositiveIfSet(qualitySettings_.minimumFeatureWidth, "minimumFeatureWidth");
+    requirePositiveIfSet(qualitySettings_.maximumElementSize, "maximumElementSize");
     requireValidChordTolerance(qualitySettings_.chordDeviationTolerance);
 }
 
@@ -229,6 +230,10 @@ std::vector<NodeId> RCDTMesher::buildSurfaceMesh(MeshingContext3D& context,
 
 RCDTMesher::PreparedBoundary RCDTMesher::prepareBoundary() const
 {
+    // First, so contradicting sizes are refused before any work is done.
+    auto minimumSizes = resolveMinimumSizes(qualitySettings_, geometry_->getBoundingBox());
+    auto ballBounds = resolveBallBounds(qualitySettings_, minimumSizes.ballSize);
+
     spdlog::info("RCDTMesher::prepareBoundary: discretizing boundary");
 
     // Kept, so the size floor reads the same h(x) the discretization did.
@@ -242,12 +247,11 @@ RCDTMesher::PreparedBoundary RCDTMesher::prepareBoundary() const
     double minimumEdgeLength = resolveMinimumEdgeLength(qualitySettings_, sizingField, discretization->points);
     spdlog::info("RCDTMesher::prepareBoundary: minimum edge length = {}", minimumEdgeLength);
 
-    auto minimumSizes = resolveMinimumSizes(qualitySettings_, geometry_->getBoundingBox());
     PreparedBoundary boundary{nullptr,
                               topology_,
                               std::move(discretization),
                               minimumEdgeLength,
-                              resolveBallBounds(qualitySettings_, minimumSizes.ballSize),
+                              ballBounds,
                               findNarrowSurfaces(*geometry_, *topology_, minimumSizes.featureWidth),
                               {}};
 
@@ -308,6 +312,13 @@ ProtectingBallBounds resolveBallBounds(const SurfaceMesh3DQualitySettings& quali
     ProtectingBallBounds bounds{minimumBallSize};
     if (qualitySettings.chordDeviationTolerance > 0.0)
         bounds.chordDeviationTolerance = qualitySettings.chordDeviationTolerance;
+    if (qualitySettings.maximumElementSize && *qualitySettings.maximumElementSize / 2.0 < minimumBallSize)
+    {
+        OPENLOOM_THROW_MESH(INVALID_OPERATION,
+                            "RCDTMesher: maximumElementSize " + std::to_string(*qualitySettings.maximumElementSize) +
+                                " is less than twice the smallest protecting ball, " + std::to_string(minimumBallSize) +
+                                "; raise it, or lower minimumFeatureWidth");
+    }
     return bounds;
 }
 

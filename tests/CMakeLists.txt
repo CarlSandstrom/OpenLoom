@@ -55,6 +55,7 @@ set(TEST_SOURCES
     Meshing/Core/test_RCDTMesherZFold.cpp
     Meshing/Core/test_RCDTMesher.cpp
     Meshing/Core/test_RCDTMesherBox.cpp
+    Meshing/Core/test_RCDTMesherMaximumElementSize.cpp
     Meshing/Core/test_VolumeMesher3DBoxWithHole.cpp
     Meshing/Core/test_SliverExuder.cpp
     Meshing/Core/test_SliverPerturber.cpp

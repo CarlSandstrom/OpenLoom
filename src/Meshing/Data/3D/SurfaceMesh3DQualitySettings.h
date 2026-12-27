@@ -20,6 +20,18 @@ struct SurfaceMesh3DQualitySettings
     /// to disable chord-deviation checking; must be finite and not negative.
     double chordDeviationTolerance = 0.1;
 
+    /// The longest edge the mesh is meant to have, in model units: it bounds
+    /// curve segments, surface triangles and tetrahedra. Refinement bounds an
+    /// element's weighted circumscribed ball to half of it, so an edge that
+    /// touches a protecting ball may reach about 1.4 times it, and the passes
+    /// after refinement do not check it. Curve segments at a corner where two
+    /// curves are G1-tangent may also exceed it. It only ever makes the mesh
+    /// finer. Meshing fails if maxRefinementIterations is reached with it set,
+    /// or if half of it is below the protecting balls' minimum size (see
+    /// minimumFeatureWidth). If set, it must be finite and strictly positive;
+    /// if unset, size is not bounded.
+    std::optional<double> maximumElementSize;
+
     /// Laplacian smoothing sweeps applied to the output surface mesh after
     /// refinement (see SurfaceMeshSmoother). Delaunay refinement alone does
     /// not reliably converge to finite element quality on curved surfaces. Set
