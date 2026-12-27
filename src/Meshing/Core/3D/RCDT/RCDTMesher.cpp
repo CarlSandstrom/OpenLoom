@@ -116,6 +116,7 @@ std::unique_ptr<BoundaryDefectReport3D> reportBoundaryDefects(const std::vector<
                                                               const std::unordered_set<NodeId>& flooredNodes,
                                                               std::vector<NarrowSurface3D> narrowSurfaces,
                                                               std::vector<AutomaticComposite3D> automaticComposites);
+void requireClosedCadShell(const Geometry3D::GeometryCollection3D& geometry, const Topology3D::Topology3D& topology);
 void requireClosedBoundary(const BoundaryDefectReport3D& report);
 void requireNoFoldedFaces(const BoundaryDefectReport3D& report);
 } // namespace
@@ -172,6 +173,8 @@ void RCDTMesher::meshVolume()
     surfaceMesh_.reset();
     volumeMesh_.reset();
     boundaryDefects_.reset();
+
+    requireClosedCadShell(*geometry_, *topology_);
 
     MeshSnapshotWriter::restartSequence();
     auto boundary = prepareBoundary();
@@ -373,6 +376,14 @@ void warnNarrowSurfaces(const std::vector<NarrowSurface3D>& narrowSurfaces, doub
     }
 }
 
+std::string joinWithCommas(const std::vector<std::string>& values)
+{
+    std::string joined;
+    for (auto& value : values)
+        joined += (joined.empty() ? "" : ", ") + value;
+    return joined;
+}
+
 // Logs each automatic composite and copies it for the report.
 std::vector<AutomaticComposite3D> reportAutomaticComposites(const NarrowSurfaceGrouping& grouping)
 {
@@ -380,12 +391,8 @@ std::vector<AutomaticComposite3D> reportAutomaticComposites(const NarrowSurfaceG
     for (auto& compositeId : grouping.automaticCompositeIds)
     {
         auto& composite = *std::ranges::find(grouping.composites, compositeId, &Topology3D::CompositeSurface::id);
-        std::string members;
-        for (auto& surfaceId : composite.surfaceIds)
-        {
-            members += (members.empty() ? "" : ", ") + surfaceId;
-        }
-        spdlog::info("RCDTMesher: narrow surfaces merged as composite {}: {}", composite.id, members);
+        spdlog::info("RCDTMesher: narrow surfaces merged as composite {}: {}", composite.id,
+                     joinWithCommas(composite.surfaceIds));
         report.push_back({composite.id, composite.surfaceIds});
     }
     return report;
@@ -540,6 +547,65 @@ std::unique_ptr<BoundaryDefectReport3D> reportBoundaryDefects(const std::vector<
     report->automaticComposites = std::move(automaticComposites);
     BoundaryDefectReporter::logSummary(*report);
     return report;
+}
+
+/// The edges bounding exactly one face, in sorted order, as if the faces of
+/// ignoredCompositeIds were not there. A seam or an edge inside a face lists
+/// that face once per side, so it is not open; a degenerate edge has no length
+/// and so leaves no opening.
+std::vector<std::string> findOpenEdges(const Geometry3D::GeometryCollection3D& geometry,
+                                       const Topology3D::Topology3D& topology,
+                                       const std::unordered_set<std::string>& ignoredCompositeIds)
+{
+    auto& composites = topology.getCompositeSurfaceCollection();
+    auto& seams = topology.getSeamCollection();
+    std::vector<std::string> openEdgeIds;
+    for (auto& edgeId : topology.getAllEdgeIds())
+    {
+        // A twin repeats its original and has no geometry of its own
+        if (seams.isSeamTwin(edgeId)) continue;
+
+        auto sides = std::ranges::count_if(topology.getEdge(edgeId).getAdjacentSurfaceIds(),
+                                           [&](const std::string& surfaceId)
+                                           { return !ignoredCompositeIds.contains(composites.getCompositeId(surfaceId)); });
+        if (sides == 1 && !geometry.getEdge(edgeId)->isDegenerate())
+            openEdgeIds.push_back(edgeId);
+    }
+    std::ranges::sort(openEdgeIds);
+    return openEdgeIds;
+}
+
+/// A face with an open edge separates nothing, so such faces are set aside
+/// until none is left. What remains is closed: a solid survives a loose face
+/// beside it, while an open shell disappears. A composite goes as one face,
+/// since the edges joining its members are not in the topology.
+bool hasClosedShell(const Geometry3D::GeometryCollection3D& geometry, const Topology3D::Topology3D& topology)
+{
+    auto& composites = topology.getCompositeSurfaceCollection();
+    std::unordered_set<std::string> ignoredCompositeIds;
+    for (auto openEdgeIds = findOpenEdges(geometry, topology, ignoredCompositeIds); !openEdgeIds.empty();
+         openEdgeIds = findOpenEdges(geometry, topology, ignoredCompositeIds))
+    {
+        for (auto& edgeId : openEdgeIds)
+        {
+            for (auto& surfaceId : topology.getEdge(edgeId).getAdjacentSurfaceIds())
+                ignoredCompositeIds.insert(composites.getCompositeId(surfaceId));
+        }
+    }
+    return std::ranges::any_of(topology.getAllSurfaceIds(),
+                               [&](const std::string& surfaceId)
+                               { return !ignoredCompositeIds.contains(composites.getCompositeId(surfaceId)); });
+}
+
+void requireClosedCadShell(const Geometry3D::GeometryCollection3D& geometry, const Topology3D::Topology3D& topology)
+{
+    if (hasClosedShell(geometry, topology)) return;
+
+    auto openEdgeIds = findOpenEdges(geometry, topology, {});
+    OPENLOOM_THROW_MESH(INVALID_TOPOLOGY,
+                        "RCDTMesher::meshVolume: the CAD model has no closed shell, so it encloses no volume; " +
+                            std::to_string(openEdgeIds.size()) +
+                            " edges bound only one face: " + joinWithCommas(openEdgeIds));
 }
 
 // Only a hole is refused: it lets AmbientTetrahedronRemover's flood fill walk

@@ -22,7 +22,8 @@ private:
     std::string id_;
     std::string startCornerId_;
     std::string endCornerId_;
-    std::vector<std::string> adjacentSurfaceIds_; // Usually 2, can be 1 (boundary) or >2 (non-manifold)
+    std::vector<std::string> adjacentSurfaceIds_; // One entry per side: usually 2, 1 on an open edge, >2 if
+                                                  // non-manifold; a seam or an edge inside a face repeats it
 };
 
 } // namespace Topology3D
