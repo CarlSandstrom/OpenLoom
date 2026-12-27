@@ -65,7 +65,7 @@ public:
 
     /// Runs the volume meshing pipeline. May only be called once per instance.
     /// Throws if the CAD model has no closed shell, or the meshed boundary has
-    /// holes or no triangles at all.
+    /// holes, has no triangles at all or encloses no tetrahedra.
     void mesh();
 
     /// The mesh built by mesh(); nullptr until it has run.

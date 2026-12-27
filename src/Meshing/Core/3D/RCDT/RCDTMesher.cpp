@@ -121,6 +121,7 @@ void requireClosedCadShell(const Geometry3D::GeometryCollection3D& geometry, con
 void requireNonEmptyBoundary(const RestrictedFaceMap& restrictedFaces);
 void requireClosedBoundary(const BoundaryDefectReport3D& report);
 void requireNoFoldedFaces(const BoundaryDefectReport3D& report);
+void requireEnclosedTetrahedra(const MeshData3D& meshData);
 } // namespace
 
 RCDTMesher::RCDTMesher(const Geometry3D::GeometryCollection3D& geometry,
@@ -236,6 +237,7 @@ std::vector<NodeId> RCDTMesher::buildSurfaceMesh(MeshingContext3D& context,
     // Meshing step 7: remove the ambient tetrahedra (for a volume, meshVolume() has
     // already checked that the boundary is closed).
     AmbientTetrahedronRemover::remove(context, restrictedFaces);
+    if (meshingVolume) requireEnclosedTetrahedra(context.getMeshData());
 
     // Meshing step 8: extract the surface mesh
     surfaceMesh_ = std::make_unique<SurfaceMesh3D>(
@@ -651,6 +653,17 @@ void requireNoFoldedFaces(const BoundaryDefectReport3D& report)
     OPENLOOM_THROW_MESH(GENERATION_FAILED,
                         "RCDTMesher::meshSurface: " + std::to_string(foldedEdges) +
                             " edges carry two triangles folded onto each other; see getBoundaryDefects()");
+}
+
+// A loose face beside a solid that lost all its surfaces passes the boundary
+// checks: it has triangles and no hole, but encloses nothing.
+void requireEnclosedTetrahedra(const MeshData3D& meshData)
+{
+    if (!RCDTMeshExtractor::extractTetrahedra(meshData).empty()) return;
+
+    OPENLOOM_THROW_MESH(GENERATION_FAILED,
+                        "RCDTMesher::meshVolume: the meshed surfaces enclose no tetrahedra, so the volume mesh would be "
+                        "empty; a smaller minimumFeatureWidth may help; see getBoundaryDefects()");
 }
 
 } // namespace

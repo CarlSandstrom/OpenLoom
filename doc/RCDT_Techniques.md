@@ -469,8 +469,10 @@ instead, a composite counting as meshed when any member has a face, and the
 missing ones are listed in `BoundaryDefectReport3D::unmeshedSurfaceIds`. A run
 that lost all of its surfaces is refused. Losing only some is not refused in
 itself, so a volume mesh without a whole body or cavity is still returned; a lost
-surface beside a meshed one leaves a hole, which `meshVolume()` refuses as above
-(OPE-284).
+surface beside a meshed one leaves a hole, which `meshVolume()` refuses as above.
+It also refuses a mesh with no tetrahedra left after the ambient ones are
+removed: a loose face can be meshed, and so pass both checks, beside a solid that
+lost all its surfaces (OPE-284).
 
 ### Ambient classification and removal
 `Core/3D/RCDT/AmbientTetrahedronClassifier`, `Core/3D/RCDT/AmbientTetrahedronRemover`

@@ -8,12 +8,14 @@
 #include "Readers/OpenCascade/TopoDS_ShapeConverter.h"
 #include "SurfaceMeshTopology.h"
 
+#include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepPrimAPI_MakeSphere.hxx>
 #include <BRep_Builder.hxx>
 #include <TopoDS_Compound.hxx>
 #include <TopoDS_Shape.hxx>
+#include <gp_Pln.hxx>
 #include <gp_Pnt.hxx>
 
 #include <algorithm>
@@ -522,6 +524,27 @@ TEST(RCDTMesherUnmeshedSurfaceTest, EmptyVolumeMeshIsRefused)
     EXPECT_EQ(mesher.getVolumeMesh(), nullptr);
     ASSERT_NE(mesher.getBoundaryDefects(), nullptr);
     EXPECT_EQ(mesher.getBoundaryDefects()->unmeshedSurfaceIds, converter.getTopology().getAllSurfaceIds());
+}
+
+// The loose face is meshed, so the boundary is not empty and has no hole, but
+// with the sphere lost it encloses nothing.
+TEST(RCDTMesherUnmeshedSurfaceTest, VolumeMeshWithoutTetrahedraIsRefused)
+{
+    TopoDS_Compound tinySphereBesideLooseFace;
+    BRep_Builder builder;
+    builder.MakeCompound(tinySphereBesideLooseFace);
+    builder.Add(tinySphereBesideLooseFace, BRepPrimAPI_MakeSphere(gp_Pnt(20.0, 5.0, 5.0), 0.01).Shape());
+    builder.Add(tinySphereBesideLooseFace, BRepBuilderAPI_MakeFace(gp_Pln(), 0.0, 10.0, 0.0, 10.0).Shape());
+    Readers::TopoDS_ShapeConverter converter(tinySphereBesideLooseFace);
+    RCDTMesher mesher(converter.getGeometryCollection(), converter.getTopology(),
+                      Geometry3D::DiscretizationSettings3D(2, std::nullopt));
+
+    EXPECT_EQ(thrownErrorCode([&] { mesher.meshVolume(); }), OpenLoom::MeshException::ErrorCode::GENERATION_FAILED);
+
+    EXPECT_EQ(mesher.getVolumeMesh(), nullptr);
+    EXPECT_EQ(mesher.getSurfaceMesh(), nullptr);
+    ASSERT_NE(mesher.getBoundaryDefects(), nullptr);
+    EXPECT_EQ(mesher.getBoundaryDefects()->unmeshedSurfaceIds.size(), 1u);
 }
 
 // ============================================================================
