@@ -82,7 +82,7 @@ void BoundaryDefectReporter::logSummary(const BoundaryDefectReport3D& report)
     }
     if (!report.unmeshedSurfaceIds.empty())
     {
-        spdlog::warn("RCDTMesher: {} surfaces have no triangles in the mesh: {}", report.unmeshedSurfaceIds.size(),
+        spdlog::warn("RCDTMesher: surfaces without triangles in the mesh ({}): {}", report.unmeshedSurfaceIds.size(),
                      fmt::join(report.unmeshedSurfaceIds, ", "));
     }
 }

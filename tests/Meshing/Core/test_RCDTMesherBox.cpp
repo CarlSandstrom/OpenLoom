@@ -19,9 +19,11 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <functional>
 #include <limits>
 #include <map>
 #include <numbers>
+#include <optional>
 #include <set>
 #include <string>
 #include <unordered_set>
@@ -415,10 +417,9 @@ TEST(RCDTMesherSurfaceWithHoleInBoundaryTest, ReportsMissingFaces)
 // ============================================================================
 // RCDTMesherUnmeshedSurfaceTest
 //
-// A surface that gets no triangle has no edge in the mesh either, so no edge
-// defect shows it is gone (OPE-284). The sphere is far below the minimum
-// feature width that follows from the box beside it. If a later change lets
-// it be meshed (OPE-298), this needs another surface that is not.
+// A surface that gets no triangle and shares no curve with a meshed one leaves
+// no edge defect behind. The sphere is lost because it is far below the
+// default minimum feature width, which follows from the whole model's size.
 // ============================================================================
 
 namespace
@@ -471,35 +472,56 @@ TEST(RCDTMesherUnmeshedSurfaceTest, VolumeMeshReportsTheSurfaceItLost)
     expectOnlySphereUnmeshed(mesher.getVolumeMesh()->boundaryFaceTriangleIds, *mesher.getBoundaryDefects());
 }
 
-// Protecting balls larger than the sphere leave nothing to mesh. An empty mesh
-// is refused, and the report still names what was lost.
-TEST(RCDTMesherUnmeshedSurfaceTest, EmptyMeshIsRefused)
+namespace
 {
-    Readers::TopoDS_ShapeConverter converter(BRepPrimAPI_MakeSphere(1.0).Shape());
+
+// The error code run throws a MeshException with; nothing when it returns.
+std::optional<OpenLoom::MeshException::ErrorCode> thrownErrorCode(const std::function<void()>& run)
+{
+    try
+    {
+        run();
+    }
+    catch (const OpenLoom::MeshException& exception)
+    {
+        return exception.code();
+    }
+    return std::nullopt;
+}
+
+// Protecting balls larger than the sphere leave nothing of it to mesh.
+RCDTMesher buildMesherLosingTheSphere(const Readers::TopoDS_ShapeConverter& sphere)
+{
     SurfaceMesh3DQualitySettings qualitySettings;
     qualitySettings.minimumFeatureWidth = 5.0;
-    RCDTMesher mesher(converter.getGeometryCollection(), converter.getTopology(),
+    return RCDTMesher(sphere.getGeometryCollection(), sphere.getTopology(),
                       Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0), qualitySettings);
+}
 
-    auto expectRefused = [&](void (RCDTMesher::*meshEntryPoint)())
-    {
-        try
-        {
-            (mesher.*meshEntryPoint)();
-            ADD_FAILURE() << "an empty mesh was returned";
-        }
-        catch (const OpenLoom::MeshException& exception)
-        {
-            EXPECT_EQ(exception.code(), OpenLoom::MeshException::ErrorCode::GENERATION_FAILED);
-        }
-        ASSERT_NE(mesher.getBoundaryDefects(), nullptr);
-        EXPECT_EQ(mesher.getBoundaryDefects()->unmeshedSurfaceIds, converter.getTopology().getAllSurfaceIds());
-    };
+} // namespace
 
-    expectRefused(&RCDTMesher::meshSurface);
+TEST(RCDTMesherUnmeshedSurfaceTest, EmptySurfaceMeshIsRefused)
+{
+    Readers::TopoDS_ShapeConverter converter(BRepPrimAPI_MakeSphere(1.0).Shape());
+    auto mesher = buildMesherLosingTheSphere(converter);
+
+    EXPECT_EQ(thrownErrorCode([&] { mesher.meshSurface(); }), OpenLoom::MeshException::ErrorCode::GENERATION_FAILED);
+
     EXPECT_EQ(mesher.getSurfaceMesh(), nullptr);
-    expectRefused(&RCDTMesher::meshVolume);
+    ASSERT_NE(mesher.getBoundaryDefects(), nullptr);
+    EXPECT_EQ(mesher.getBoundaryDefects()->unmeshedSurfaceIds, converter.getTopology().getAllSurfaceIds());
+}
+
+TEST(RCDTMesherUnmeshedSurfaceTest, EmptyVolumeMeshIsRefused)
+{
+    Readers::TopoDS_ShapeConverter converter(BRepPrimAPI_MakeSphere(1.0).Shape());
+    auto mesher = buildMesherLosingTheSphere(converter);
+
+    EXPECT_EQ(thrownErrorCode([&] { mesher.meshVolume(); }), OpenLoom::MeshException::ErrorCode::GENERATION_FAILED);
+
     EXPECT_EQ(mesher.getVolumeMesh(), nullptr);
+    ASSERT_NE(mesher.getBoundaryDefects(), nullptr);
+    EXPECT_EQ(mesher.getBoundaryDefects()->unmeshedSurfaceIds, converter.getTopology().getAllSurfaceIds());
 }
 
 // ============================================================================

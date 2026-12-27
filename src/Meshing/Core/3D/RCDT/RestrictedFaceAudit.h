@@ -25,7 +25,7 @@ namespace Meshing
  * edges carrying two faces folded onto each other (findFoldedEdges()), and
  * surfaces without any face (findUnmeshedSurfaces()).
  * RCDTMesher::meshVolume() refuses a boundary with a face missing,
- * RCDTMesher::meshSurface() one with a fold.
+ * RCDTMesher::meshSurface() one with a fold, and both one without any face.
  *
  * Free functions rather than a class: everything here is a pure function of
  * the restricted-face set plus the topology lookup and the node coordinates,
@@ -105,8 +105,9 @@ std::vector<DefectiveRestrictedEdge> findFoldedEdges(const RestrictedFaceMap& re
                                                      const MeshData3D& meshData);
 
 /// Every surface of the topology that no restricted face lies on, by composite
-/// id, sorted. The edge checks above only see edges that carry a face, so they
-/// miss a surface that lost all of its faces. A composite counts as meshed as
+/// id, sorted. The edge checks above see a lost surface only through a
+/// neighbour's face on a shared curve, so they miss one that has no neighbour
+/// or whose neighbours are lost too. A composite counts as meshed as
 /// soon as one member has a face: a narrow member may well get none.
 std::vector<std::string> findUnmeshedSurfaces(const RestrictedFaceMap& restrictedFaces,
                                               const Topology3D::Topology3D& topology);

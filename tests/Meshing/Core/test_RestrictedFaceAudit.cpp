@@ -256,8 +256,8 @@ TEST(RestrictedFaceAuditTest, FindFoldedEdges_FoldWithinOneOfTheCurvesSurfaces_I
 // ============================================================================
 // RestrictedFaceAuditTest -- findUnmeshedSurfaces
 //
-// A surface without a single restricted face has no edge for the checks above
-// to look at, so it has to be found from the topology (OPE-284).
+// The checks above see a surface without a single restricted face only through
+// a neighbour, so it has to be found from the topology.
 // ============================================================================
 
 namespace

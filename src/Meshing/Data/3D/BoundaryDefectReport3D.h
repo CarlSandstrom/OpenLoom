@@ -92,7 +92,8 @@ struct BoundaryDefectReport3D
     std::vector<BoundaryDefect3D> defects;
 
     /// The surfaces the mesh has no triangle on, by composite id, sorted. Such
-    /// a surface has no edge in the mesh, so it may leave no entry in defects.
+    /// a surface leaves entries in defects only where a meshed neighbour
+    /// shares a curve with it.
     std::vector<std::string> unmeshedSurfaceIds;
 
     /// The surfaces narrower than the mesh can resolve and left unmerged. They
