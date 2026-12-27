@@ -27,8 +27,7 @@ public:
     std::unique_ptr<Geometry2D::GeometryCollection2D> takeGeometry();
 
 private:
-    void loadStep(const std::string& filePath);
-    void extractFace();
+    void extractFace(const std::string& filePath);
     void buildTopologyAndGeometry();
     void processWire(const TopoDS_Wire& wire,
                      const TopoDS_Face& face,
