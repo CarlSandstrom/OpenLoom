@@ -1,4 +1,5 @@
 build/
+!.claude/skills/build/
 .vscode/
 src/Delauney
 .cache/

@@ -9,7 +9,7 @@ The user has invoked you with: $ARGUMENTS
 Plane layout:
 - **Modules** group issues by area: "2D Mesher", "3D Surface Mesher", "3D Volume Mesher", "Ambient-Space RCDT Surface Mesher", "General". Resolve names to ids with `module list`; read a module's issues with `module list_workitems`; assign an issue with `module manage_workitems` (add_ids).
 - **Labels**: "Bug", "Feature", "Improvement". "Linear Imported" marks migrated issues; never apply it to new ones.
-- **States**: Backlog, Todo, In Progress, Done, Cancelled (`state list`). There are no milestones.
+- **States**: Backlog, Needs spec, Ready to build, Building, Needs me, Ready to merge, Done, Cancelled (`state list`). `doc/Ticket_Workflow.md` says what each means. There are no milestones.
 
 Based on what the user asked, do one of the following:
 
@@ -17,13 +17,7 @@ Based on what the user asked, do one of the following:
 
 ## "What's next?" / no arguments
 
-1. List open issues (`workitem list`, pql `stateGroup IN ("unstarted","started")`)
-2. Pick the highest priority (urgent > high > medium > low > none); break ties by the lowest issue number
-3. Report concisely:
-   - Issue ID and title (e.g. **OPE-14** — title)
-   - Module (from `module list_workitems`)
-   - Status
-   - Priority
+Run `/spec` with no argument.
 
 ---
 
@@ -41,7 +35,7 @@ Where X is an issue ID (e.g. OPE-14) or a title fragment:
 ## "Update X to <status>" / "X is in progress" / "X is partial"
 
 1. Find the issue
-2. Update its state to "In Progress" or "Todo" as appropriate using `workitem update`
+2. Update its state using `workitem update`
 3. Confirm the change
 
 ---
@@ -50,7 +44,7 @@ Where X is an issue ID (e.g. OPE-14) or a title fragment:
 
 1. Create a new issue with `workitem create`:
    - project: OpenLoom
-   - state: Todo
+   - state: Needs spec
    - label: "Bug" for bugs, "Feature" for new features, "Improvement" for enhancements, refactors and tech debt
 2. Add it to the relevant module with `module manage_workitems`
 3. Confirm the new issue ID and title
@@ -59,7 +53,7 @@ Where X is an issue ID (e.g. OPE-14) or a title fragment:
 
 ## "Add a future improvement"
 
-1. Create a new issue in state Todo with label "Improvement" and add it to the "General" module
+1. Create a new issue in state Needs spec with label "Improvement" and add it to the "General" module
 2. Confirm the new issue ID
 
 ---
@@ -69,8 +63,8 @@ Where X is an issue ID (e.g. OPE-14) or a title fragment:
 1. For each module that has open issues, list them with `module list_workitems`
 2. Report:
    - Open issue count per module
-   - The next 3 recommended items (same ordering as "What's next?")
-   - Any issues currently In Progress
+   - The next 3 recommended items (by priority, then lowest number)
+   - Any issues in Building, Needs me or Ready to merge
 
 ---
 

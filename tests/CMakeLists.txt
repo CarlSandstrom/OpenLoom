@@ -121,7 +121,13 @@ target_link_libraries(runTests PRIVATE
     ExampleSupport3D
 )
 
-target_compile_definitions(runTests PRIVATE OPENLOOM_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+# Only on the files that read a STEP file: the absolute path would otherwise
+# keep ccache from sharing the other test files between worktrees.
+set_source_files_properties(
+    Meshing/Core/test_ProtectingBallPlacer.cpp
+    Readers/test_StepReader3D.cpp
+    PROPERTIES
+    COMPILE_DEFINITIONS OPENLOOM_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
 # Include directories for accessing headers
 target_include_directories(runTests PRIVATE 
@@ -142,9 +148,15 @@ set(SLOW_TEST_FILTER
     ":ShewchukRefiner2D.SquareWithInternalCirclesTerminates")
 string(JOIN "" SLOW_TEST_FILTER ${SLOW_TEST_FILTER})
 
+# Some tests write to fixed names in the temporary directory. One per build
+# directory keeps worktrees that test at the same time out of each other's way.
+set(TEST_TEMPORARY_DIRECTORY "${CMAKE_BINARY_DIR}/test-tmp")
+file(MAKE_DIRECTORY "${TEST_TEMPORARY_DIRECTORY}")
+set(TEST_ENVIRONMENT ENVIRONMENT "TMPDIR=${TEST_TEMPORARY_DIRECTORY}")
+
 gtest_discover_tests(runTests
     TEST_FILTER "${SLOW_TEST_FILTER}"
-    PROPERTIES LABELS slow
+    PROPERTIES LABELS slow ${TEST_ENVIRONMENT}
     DISCOVERY_TIMEOUT 60)
 
 # Places protecting balls on a real STEP part: ~150 s in Debug. The timeout
@@ -153,9 +165,10 @@ set(TOUCHING_CURVES_TEST_FILTER "ProtectingBallPlacerTouchingCurvesTest.*")
 
 gtest_discover_tests(runTests
     TEST_FILTER "${TOUCHING_CURVES_TEST_FILTER}"
-    PROPERTIES LABELS slow TIMEOUT 450
+    PROPERTIES LABELS slow TIMEOUT 450 ${TEST_ENVIRONMENT}
     DISCOVERY_TIMEOUT 60)
 
 gtest_discover_tests(runTests
     TEST_FILTER "-${SLOW_TEST_FILTER}:${TOUCHING_CURVES_TEST_FILTER}"
+    PROPERTIES ${TEST_ENVIRONMENT}
     DISCOVERY_TIMEOUT 60)

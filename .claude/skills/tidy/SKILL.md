@@ -5,7 +5,7 @@ description: Bring a given piece of code (a file, directory, class or function) 
 
 # Tidy a piece of code
 
-Usage: `/tidy <target>`, where target is a file, a directory, a class name or a function name. With no target, use the `.h` and `.cpp` files changed against `main` (`git diff main --name-only`, plus untracked files).
+Usage: `/tidy <target>`, where target is a file, a directory, a class name or a function name. With no target, use the `.h` and `.cpp` files changed on this branch (`git diff $(git merge-base origin/main HEAD) --name-only`, plus untracked files).
 
 - **File:** that file and its header or source twin.
 - **Directory:** every `.h` and `.cpp` in it.
