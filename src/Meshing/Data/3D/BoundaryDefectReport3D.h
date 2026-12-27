@@ -84,12 +84,16 @@ struct AutomaticComposite3D
 /**
  * @brief The boundary defects a 3D mesher found in the mesh it built.
  *
- * Empty for a clean boundary. See ISurfaceMesher3D::getBoundaryDefects() and
+ * See ISurfaceMesher3D::getBoundaryDefects() and
  * IVolumeMesher3D::getBoundaryDefects().
  */
 struct BoundaryDefectReport3D
 {
     std::vector<BoundaryDefect3D> defects;
+
+    /// The surfaces the mesh has no triangle on, by composite id, sorted. Such
+    /// a surface has no edge in the mesh, so it may leave no entry in defects.
+    std::vector<std::string> unmeshedSurfaceIds;
 
     /// The surfaces narrower than the mesh can resolve and left unmerged. They
     /// are reported, not refused: the defects they cause are among the
@@ -98,6 +102,10 @@ struct BoundaryDefectReport3D
 
     /// The composites built or extended to absorb narrow surfaces.
     std::vector<AutomaticComposite3D> automaticComposites;
+
+    /// Whether every surface is meshed without a defect. Narrow surfaces and
+    /// automatic composites do not count against it.
+    bool isClean() const { return defects.empty() && unmeshedSurfaceIds.empty(); }
 };
 
 } // namespace Meshing

@@ -121,3 +121,21 @@ TEST(BoundaryDefectReporterTest, ThrowsWhenADefectNodeIsNotInTheOutputMesh)
     EXPECT_THROW(BoundaryDefectReporter::toReport(square.defects, square.meshData, {}, renumbering),
                  OpenLoom::MeshException);
 }
+
+// Narrow surfaces and automatic composites describe the CAD model, not a
+// defect of the mesh.
+TEST(BoundaryDefectReport3DTest, IsCleanOnlyWithoutDefectsAndUnmeshedSurfaces)
+{
+    BoundaryDefectReport3D report;
+    report.narrowSurfaces.resize(1);
+    report.automaticComposites.resize(1);
+    EXPECT_TRUE(report.isClean());
+
+    auto withDefect = report;
+    withDefect.defects.resize(1);
+    EXPECT_FALSE(withDefect.isClean());
+
+    auto withUnmeshedSurface = report;
+    withUnmeshedSurface.unmeshedSurfaceIds = {SURFACE_ID};
+    EXPECT_FALSE(withUnmeshedSurface.isClean());
+}

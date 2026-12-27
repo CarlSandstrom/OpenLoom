@@ -2,6 +2,7 @@
 
 #include "Meshing/Core/3D/RCDT/RestrictedFaceTypes.h"
 
+#include <string>
 #include <vector>
 
 namespace Topology3D
@@ -20,8 +21,9 @@ namespace Meshing
 
 /**
  * @brief Checks the restricted-face set for defects: edges whose face count
- * departs from what the CAD topology calls for (findNonManifoldEdges()), and
- * edges carrying two faces folded onto each other (findFoldedEdges()).
+ * departs from what the CAD topology calls for (findNonManifoldEdges()),
+ * edges carrying two faces folded onto each other (findFoldedEdges()), and
+ * surfaces without any face (findUnmeshedSurfaces()).
  * RCDTMesher::meshVolume() refuses a boundary with a face missing,
  * RCDTMesher::meshSurface() one with a fold.
  *
@@ -101,6 +103,13 @@ std::vector<DefectiveRestrictedEdge> findFoldedEdges(const RestrictedFaceMap& re
                                                      const EdgeToAdjacentSurfacesMap& edgeToAdjacentSurfaces,
                                                      const Topology3D::CompositeSurfaceCollection& composites,
                                                      const MeshData3D& meshData);
+
+/// Every surface of the topology that no restricted face lies on, by composite
+/// id, sorted. The edge checks above only see edges that carry a face, so they
+/// miss a surface that lost all of its faces. A composite counts as meshed as
+/// soon as one member has a face: a narrow member may well get none.
+std::vector<std::string> findUnmeshedSurfaces(const RestrictedFaceMap& restrictedFaces,
+                                              const Topology3D::Topology3D& topology);
 
 } // namespace RestrictedFaceAudit
 

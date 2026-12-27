@@ -9,6 +9,8 @@
 
 #include <array>
 #include <optional>
+#include <set>
+#include <string>
 #include <utility>
 
 namespace Meshing
@@ -159,6 +161,18 @@ std::vector<DefectiveRestrictedEdge> findFoldedEdges(const RestrictedFaceMap& re
             foldedEdges.push_back({edge, *surfaceId, RestrictedEdgeDefect::FoldedFaces});
     }
     return foldedEdges;
+}
+
+std::vector<std::string> findUnmeshedSurfaces(const RestrictedFaceMap& restrictedFaces,
+                                              const Topology3D::Topology3D& topology)
+{
+    auto& composites = topology.getCompositeSurfaceCollection();
+    std::set<std::string> unmeshedSurfaceIds;
+    for (auto& surfaceId : topology.getAllSurfaceIds())
+        unmeshedSurfaceIds.insert(composites.getCompositeId(surfaceId));
+    for (auto& [face, surfaceId] : restrictedFaces)
+        unmeshedSurfaceIds.erase(composites.getCompositeId(surfaceId));
+    return {unmeshedSurfaceIds.begin(), unmeshedSurfaceIds.end()};
 }
 
 } // namespace RestrictedFaceAudit
