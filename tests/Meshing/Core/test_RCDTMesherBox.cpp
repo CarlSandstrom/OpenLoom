@@ -11,17 +11,21 @@
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepPrimAPI_MakeSphere.hxx>
+#include <BRep_Builder.hxx>
+#include <TopoDS_Compound.hxx>
 #include <TopoDS_Shape.hxx>
 #include <gp_Pnt.hxx>
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <limits>
 #include <map>
 #include <numbers>
 #include <set>
 #include <string>
 #include <unordered_set>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -406,6 +410,65 @@ TEST(RCDTMesherSurfaceWithHoleInBoundaryTest, ReportsMissingFaces)
             EXPECT_EQ(defect.endpoints[end], mesh.nodes[nodeId.value()]);
         }
     }
+}
+
+// ============================================================================
+// RCDTMesherUnmeshedSurfaceTest
+//
+// A surface that gets no triangle has no edge in the mesh either, so no edge
+// defect shows it is gone (OPE-284). The sphere is far below the minimum
+// feature width that follows from the box beside it. If a later change lets
+// it be meshed (OPE-298), this needs another surface that is not.
+// ============================================================================
+
+namespace
+{
+
+TopoDS_Shape buildBoxWithTinySphereBeside()
+{
+    TopoDS_Compound compound;
+    BRep_Builder builder;
+    builder.MakeCompound(compound);
+    builder.Add(compound, BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape());
+    builder.Add(compound, BRepPrimAPI_MakeSphere(gp_Pnt(20.0, 5.0, 5.0), 0.01).Shape());
+    return compound;
+}
+
+// The mesh covers the box's six faces, and the report names the sphere's.
+void expectOnlySphereUnmeshed(const std::map<std::string, std::vector<std::size_t>>& faceTriangleIds,
+                              const BoundaryDefectReport3D& report)
+{
+    EXPECT_EQ(faceTriangleIds.size(), 6u);
+    ASSERT_EQ(report.unmeshedSurfaceIds.size(), 1u);
+    EXPECT_FALSE(faceTriangleIds.contains(report.unmeshedSurfaceIds[0]));
+    EXPECT_FALSE(report.isClean());
+}
+
+} // namespace
+
+TEST(RCDTMesherUnmeshedSurfaceTest, SurfaceMeshReportsTheSurfaceItLost)
+{
+    Readers::TopoDS_ShapeConverter converter(buildBoxWithTinySphereBeside());
+    RCDTMesher mesher(converter.getGeometryCollection(), converter.getTopology(),
+                      Geometry3D::DiscretizationSettings3D(2, std::nullopt));
+
+    mesher.meshSurface();
+
+    ASSERT_NE(mesher.getSurfaceMesh(), nullptr);
+    expectOnlySphereUnmeshed(mesher.getSurfaceMesh()->faceTriangleIds, *mesher.getBoundaryDefects());
+}
+
+TEST(RCDTMesherUnmeshedSurfaceTest, VolumeMeshReportsTheSurfaceItLost)
+{
+    Readers::TopoDS_ShapeConverter converter(buildBoxWithTinySphereBeside());
+    RCDTMesher mesher(converter.getGeometryCollection(), converter.getTopology(),
+                      Geometry3D::DiscretizationSettings3D(2, std::nullopt));
+
+    mesher.meshVolume();
+
+    ASSERT_NE(mesher.getVolumeMesh(), nullptr);
+    EXPECT_FALSE(mesher.getVolumeMesh()->tetrahedra.empty());
+    expectOnlySphereUnmeshed(mesher.getVolumeMesh()->boundaryFaceTriangleIds, *mesher.getBoundaryDefects());
 }
 
 // ============================================================================

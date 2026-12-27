@@ -20,6 +20,7 @@
 #include "Meshing/Core/3D/RCDT/MinimumEdgeLengthEstimator.h"
 #include "Meshing/Core/3D/RCDT/ProtectingBallPlacer.h"
 #include "Meshing/Core/3D/RCDT/RCDTMeshExtractor.h"
+#include "Meshing/Core/3D/RCDT/RestrictedFaceAudit.h"
 #include "Meshing/Core/3D/RCDT/SliverExuder.h"
 #include "Meshing/Core/3D/RCDT/SnapshotGridBuilder.h"
 #include "Meshing/Core/3D/RCDT/SurfaceDelaunayRefiner.h"
@@ -111,9 +112,8 @@ RestrictedFaceMap refineVolume(MeshingContext3D& context,
                                const Topology3D::Topology3D& topology,
                                const SurfaceMesh3DQualitySettings& qualitySettings,
                                double minimumEdgeLength);
-std::unique_ptr<BoundaryDefectReport3D> reportBoundaryDefects(const std::vector<DefectiveRestrictedEdge>& defects,
-                                                              const MeshData3D& meshData,
-                                                              const std::unordered_set<NodeId>& flooredNodes,
+std::unique_ptr<BoundaryDefectReport3D> reportBoundaryDefects(BoundaryDefectReport3D report,
+                                                              std::vector<std::string> unmeshedSurfaceIds,
                                                               std::vector<NarrowSurface3D> narrowSurfaces,
                                                               std::vector<AutomaticComposite3D> automaticComposites);
 void requireClosedCadShell(const Geometry3D::GeometryCollection3D& geometry, const Topology3D::Topology3D& topology);
@@ -158,7 +158,8 @@ void RCDTMesher::meshSurface()
     // The report is kept even when it refuses, so a caller can see where the
     // folds are.
     auto defects = BoundaryDefectReporter::audit(restrictedFaces, topology, context.getMeshData());
-    boundaryDefects_ = reportBoundaryDefects(defects, context.getMeshData(), flooredNodes,
+    boundaryDefects_ = reportBoundaryDefects(BoundaryDefectReporter::toReport(defects, context.getMeshData(), flooredNodes),
+                                             RestrictedFaceAudit::findUnmeshedSurfaces(restrictedFaces, topology),
                                              std::move(boundary.narrowSurfaces),
                                              std::move(boundary.automaticComposites));
     requireNoFoldedFaces(*boundaryDefects_);
@@ -187,7 +188,8 @@ void RCDTMesher::meshVolume()
     // Meshing step 7, first part: the closed-boundary check. The report is kept
     // even when it refuses, so a caller can see where the holes are.
     auto defects = BoundaryDefectReporter::audit(restrictedFaces, topology, context.getMeshData());
-    boundaryDefects_ = reportBoundaryDefects(defects, context.getMeshData(), flooredNodes,
+    boundaryDefects_ = reportBoundaryDefects(BoundaryDefectReporter::toReport(defects, context.getMeshData(), flooredNodes),
+                                             RestrictedFaceAudit::findUnmeshedSurfaces(restrictedFaces, topology),
                                              std::move(boundary.narrowSurfaces),
                                              std::move(boundary.automaticComposites));
     requireClosedBoundary(*boundaryDefects_);
@@ -533,20 +535,18 @@ RestrictedFaceMap refineVolume(MeshingContext3D& context,
     return restrictedFaces;
 }
 
-// The report of the defects the audit found, without node IDs (no mesh has
-// been built yet), logged.
-std::unique_ptr<BoundaryDefectReport3D> reportBoundaryDefects(const std::vector<DefectiveRestrictedEdge>& defects,
-                                                              const MeshData3D& meshData,
-                                                              const std::unordered_set<NodeId>& flooredNodes,
+// The defects the audit found, completed with the findings about whole
+// surfaces, logged.
+std::unique_ptr<BoundaryDefectReport3D> reportBoundaryDefects(BoundaryDefectReport3D report,
+                                                              std::vector<std::string> unmeshedSurfaceIds,
                                                               std::vector<NarrowSurface3D> narrowSurfaces,
                                                               std::vector<AutomaticComposite3D> automaticComposites)
 {
-    auto report = std::make_unique<BoundaryDefectReport3D>(
-        BoundaryDefectReporter::toReport(defects, meshData, flooredNodes));
-    report->narrowSurfaces = std::move(narrowSurfaces);
-    report->automaticComposites = std::move(automaticComposites);
-    BoundaryDefectReporter::logSummary(*report);
-    return report;
+    report.unmeshedSurfaceIds = std::move(unmeshedSurfaceIds);
+    report.narrowSurfaces = std::move(narrowSurfaces);
+    report.automaticComposites = std::move(automaticComposites);
+    BoundaryDefectReporter::logSummary(report);
+    return std::make_unique<BoundaryDefectReport3D>(std::move(report));
 }
 
 /// The edges bounding exactly one face, in sorted order, as if the faces of
