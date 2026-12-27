@@ -78,8 +78,7 @@ std::unordered_set<NodeId> buildInitialTriangulation(MeshingContext3D& context,
                                                      DiscretizationResult3D& discretization,
                                                      const Geometry3D::GeometryCollection3D& geometry,
                                                      const Topology3D::Topology3D& topology,
-                                                     double minimumBallSize,
-                                                     double chordDeviationTolerance);
+                                                     const ProtectingBallBounds& ballBounds);
 void improveNodePositions(MeshingContext3D& context,
                           const Geometry3D::GeometryCollection3D& geometry,
                           const Topology3D::CompositeSurfaceCollection& composites,
@@ -132,9 +131,8 @@ void RCDTMesher::meshSurface()
     auto& topology = *boundary.topology;
     MeshingContext3D context(*geometry_, topology);
     auto flooredNodes = buildInitialTriangulation(context, *boundary.discretization, *geometry_, topology,
-                                                  boundary.sizes.minimumBallSize,
-                                                  qualitySettings_.chordDeviationTolerance);
-    auto restrictedFaces = refineSurface(context, topology, qualitySettings_, boundary.sizes.minimumEdgeLength);
+                                                  boundary.ballBounds);
+    auto restrictedFaces = refineSurface(context, topology, qualitySettings_, boundary.minimumEdgeLength);
 
     // The report is kept even when it refuses, so a caller can see where the
     // folds are.
@@ -160,9 +158,8 @@ void RCDTMesher::meshVolume()
     auto& topology = *boundary.topology;
     MeshingContext3D context(*geometry_, topology);
     auto flooredNodes = buildInitialTriangulation(context, *boundary.discretization, *geometry_, topology,
-                                                  boundary.sizes.minimumBallSize,
-                                                  qualitySettings_.chordDeviationTolerance);
-    auto restrictedFaces = refineVolume(context, topology, qualitySettings_, boundary.sizes.minimumEdgeLength);
+                                                  boundary.ballBounds);
+    auto restrictedFaces = refineVolume(context, topology, qualitySettings_, boundary.minimumEdgeLength);
 
     // Meshing step 7, first part: the closed-boundary check. The report is kept
     // even when it refuses, so a caller can see where the holes are.
@@ -246,7 +243,8 @@ RCDTMesher::PreparedBoundary RCDTMesher::prepareBoundary() const
     PreparedBoundary boundary{nullptr,
                               topology_,
                               std::move(discretization),
-                              {minimumEdgeLength, minimumSizes.ballSize},
+                              minimumEdgeLength,
+                              {minimumSizes.ballSize, qualitySettings_.chordDeviationTolerance},
                               findNarrowSurfaces(*geometry_, *topology_, minimumSizes.featureWidth),
                               {}};
 
@@ -366,12 +364,10 @@ std::unordered_set<NodeId> buildInitialTriangulation(MeshingContext3D& context,
                                                      DiscretizationResult3D& discretization,
                                                      const Geometry3D::GeometryCollection3D& geometry,
                                                      const Topology3D::Topology3D& topology,
-                                                     double minimumBallSize,
-                                                     double chordDeviationTolerance)
+                                                     const ProtectingBallBounds& ballBounds)
 {
     // Meshing step 2: place the protecting balls
-    auto balls =
-        ProtectingBallPlacer::place(discretization, topology, geometry, minimumBallSize, chordDeviationTolerance);
+    auto balls = ProtectingBallPlacer::place(discretization, topology, geometry, ballBounds);
 
     // Meshing step 3: build the weighted Delaunay tetrahedralization, then record the curve segments
     auto& meshData = context.getMeshData();

@@ -740,11 +740,10 @@ double ProtectingBallPlacer::defaultMinimumSize(const Eigen::AlignedBox3d& bound
 ProtectingBalls ProtectingBallPlacer::place(DiscretizationResult3D& discretization,
                                             const Topology3D::Topology3D& topology,
                                             const Geometry3D::GeometryCollection3D& geometry,
-                                            double minimumSize,
-                                            double chordDeviationTolerance)
+                                            const ProtectingBallBounds& bounds)
 {
     NonIncidentSurfaceDistance surfaceDistance(geometry, topology);
-    SurfaceCap cap{&surfaceDistance, minimumSize};
+    SurfaceCap cap{&surfaceDistance, bounds.minimumSize};
 
     std::vector<Curve> curves;
     std::vector<CurveEnds> ends;
@@ -769,7 +768,7 @@ ProtectingBalls ProtectingBallPlacer::place(DiscretizationResult3D& discretizati
         curve.balls = insertBalls(curve, cornerBall(curve, ends[curveIndex].startCorner, 0.0, corners),
                                   cornerBall(curve, ends[curveIndex].endCorner, curve.length, corners), closedLoop);
     }
-    auto rounds = repairBalls(curves, ends, corners, minimumSize, chordDeviationTolerance);
+    auto rounds = repairBalls(curves, ends, corners, bounds.minimumSize, bounds.chordDeviationTolerance);
 
     std::size_t curvePoints = 0;
     for (auto& curve : curves)

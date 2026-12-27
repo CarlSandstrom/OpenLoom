@@ -2,6 +2,7 @@
 
 #include "Geometry/3D/Base/DiscretizationSettings3D.h"
 #include "Meshing/Core/3D/General/SizingFieldBuilder3D.h"
+#include "Meshing/Core/3D/RCDT/ProtectingBallPlacer.h"
 #include "Meshing/Core/3D/RCDT/RestrictedFaceTypes.h"
 #include "Meshing/Data/3D/BoundaryDefectReport3D.h"
 #include "Meshing/Data/3D/SurfaceMesh3D.h"
@@ -77,14 +78,6 @@ private:
     std::unique_ptr<VolumeMesh3D> volumeMesh_;
     std::unique_ptr<BoundaryDefectReport3D> boundaryDefects_;
 
-    /// The sizes prepareBoundary() resolves from the settings and the boundary
-    /// discretization.
-    struct ResolvedSizes
-    {
-        double minimumEdgeLength;
-        double minimumBallSize;
-    };
-
     /// The boundary a run meshes, as prepareBoundary() leaves it.
     struct PreparedBoundary
     {
@@ -95,7 +88,8 @@ private:
         /// the caller's.
         const Topology3D::Topology3D* topology;
         std::unique_ptr<DiscretizationResult3D> discretization;
-        ResolvedSizes sizes;
+        double minimumEdgeLength;
+        ProtectingBallBounds ballBounds;
         std::vector<NarrowSurface3D> narrowSurfaces;
         std::vector<AutomaticComposite3D> automaticComposites;
     };

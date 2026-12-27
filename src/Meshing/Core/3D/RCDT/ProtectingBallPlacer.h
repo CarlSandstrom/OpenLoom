@@ -3,6 +3,7 @@
 #include "Common/Types.h"
 
 #include <cstddef>
+#include <limits>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -35,6 +36,17 @@ struct ProtectingBalls
     /// surface sharing no corner with them -- is below the minimum size, so
     /// they are held at that size instead.
     std::unordered_set<std::size_t> flooredBySurfaceCap;
+};
+
+/// The bounds ProtectingBallPlacer::place() keeps the balls within.
+struct ProtectingBallBounds
+{
+    /// No ball is smaller than this (CGAL's minimal_size).
+    double minimumSize;
+
+    /// How far the chord between two neighbouring balls may stray from their
+    /// curve; infinity for no bound.
+    double chordDeviationTolerance = std::numeric_limits<double>::infinity();
 };
 
 /**
@@ -103,8 +115,7 @@ public:
     static ProtectingBalls place(DiscretizationResult3D& discretization,
                                  const Topology3D::Topology3D& topology,
                                  const Geometry3D::GeometryCollection3D& geometry,
-                                 double minimumSize,
-                                 double chordDeviationTolerance);
+                                 const ProtectingBallBounds& bounds);
 };
 
 } // namespace Meshing
