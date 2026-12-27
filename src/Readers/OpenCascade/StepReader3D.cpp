@@ -1,7 +1,7 @@
 #include "StepReader3D.h"
 
 #include "Common/Exceptions/GeometryException.h"
-#include <OSD.hxx>
+#include "ScopedOpenCascadeSignalHandlers.h"
 #include <STEPControl_Reader.hxx>
 #include <Standard_ErrorHandler.hxx>
 #include <Standard_Failure.hxx>
@@ -9,22 +9,26 @@
 
 using namespace Readers;
 
-namespace
-{
-TopoDS_Shape readShape(const std::string& filePath);
-}
-
 StepReader3D::StepReader3D(const std::string& filePath)
 {
     // A malformed entity can make OpenCASCADE dereference null while it reads
-    // the file. Its signal handler turns that into a Standard_Failure instead
-    // of killing the process; SetUnhandled keeps any handler already installed.
-    OSD::SetSignal(OSD_SignalMode_SetUnhandled, Standard_False);
+    // the file; with its handlers installed that becomes a Standard_Failure.
+    ScopedOpenCascadeSignalHandlers signalHandlers;
+    STEPControl_Reader reader;
+    int rootCount = 0;
+    int transferredCount = 0;
 
     try
     {
         OCC_CATCH_SIGNALS
-        shape_ = readShape(filePath);
+        if (reader.ReadFile(filePath.c_str()) != IFSelect_RetDone)
+        {
+            OPENLOOM_THROW_CODE(OpenLoom::GeometryException,
+                                OpenLoom::GeometryException::ErrorCode::INVALID_GEOMETRY,
+                                "Failed to read STEP file: " + filePath);
+        }
+        rootCount = reader.NbRootsForTransfer();
+        transferredCount = reader.TransferRoots();
     }
     catch (const Standard_Failure& failure)
     {
@@ -34,6 +38,15 @@ StepReader3D::StepReader3D(const std::string& filePath)
                                 failure.DynamicType()->Name() + ": " + failure.GetMessageString());
     }
 
+    if (transferredCount == 0 || transferredCount < rootCount)
+    {
+        OPENLOOM_THROW_CODE(OpenLoom::GeometryException,
+                            OpenLoom::GeometryException::ErrorCode::INVALID_GEOMETRY,
+                            std::to_string(transferredCount) + " of " + std::to_string(rootCount) +
+                                " roots in STEP file " + filePath + " could be transferred");
+    }
+    shape_ = reader.OneShape();
+
     spdlog::info("STEP file loaded: {}", filePath);
 }
 
@@ -41,22 +54,3 @@ const TopoDS_Shape& StepReader3D::getShape() const
 {
     return shape_;
 }
-
-namespace
-{
-TopoDS_Shape readShape(const std::string& filePath)
-{
-    STEPControl_Reader reader;
-    IFSelect_ReturnStatus status = reader.ReadFile(filePath.c_str());
-
-    if (status != IFSelect_RetDone)
-    {
-        OPENLOOM_THROW_CODE(OpenLoom::GeometryException,
-                            OpenLoom::GeometryException::ErrorCode::INVALID_GEOMETRY,
-                            "Failed to read STEP file: " + filePath);
-    }
-
-    reader.TransferRoots();
-    return reader.OneShape();
-}
-} // namespace
