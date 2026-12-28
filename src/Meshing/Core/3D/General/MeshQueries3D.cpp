@@ -28,7 +28,7 @@ bool conflicts(const TetrahedronElement& tetrahedron, const Point3D& point, doub
 bool containsPoint(const TetrahedronElement& tetrahedron, const Point3D& point, const MeshData3D& meshData);
 std::array<Point3D, 4> cornersOf(const TetrahedronElement& tetrahedron, const MeshData3D& meshData);
 int orientationOf(const std::array<Point3D, 4>& corners);
-std::optional<size_t> findFaceTowards(const Point3D& point, const std::array<Point3D, 4>& corners, int orientation);
+std::optional<size_t> findFaceWithPointBeyond(const Point3D& point, const std::array<Point3D, 4>& corners, int orientation);
 ElementId neighbourAcross(const std::array<NodeId, 3>& face, ElementId elementId, const MeshConnectivity& connectivity);
 
 } // namespace
@@ -44,6 +44,10 @@ std::vector<ElementId> MeshQueries3D::findConflictingTetrahedra(const Point3D& p
     auto containing = findContainingTetrahedron(point, searchStart, meshData_, connectivity_);
     if (!containing) return {};
 
+    // When the point lies on a shared face, edge or vertex, several tetrahedra
+    // contain it, and any of them will do as the start: the orthospheres of two
+    // that share a face have the same power everywhere in its plane, so either
+    // both conflict with a point on that face or neither does.
     std::vector<ElementId> region;
     std::unordered_set<ElementId> visited{*containing};
     std::deque<ElementId> pending{*containing};
@@ -135,10 +139,10 @@ std::optional<ElementId> findContainingTetrahedron(const Point3D& point,
     auto start = startElements.empty() ? elements.begin()->first : startElements.front();
     if (auto containing = walkToPoint(point, start, meshData, connectivity)) return containing;
 
+    // The mesh need not be convex, so a walk that left it does not prove that point is outside.
     for (auto& [elementId, element] : elements)
     {
-        auto tetrahedron = dynamic_cast<const TetrahedronElement*>(element.get());
-        if (tetrahedron && containsPoint(*tetrahedron, point, meshData)) return elementId;
+        if (containsPoint(dynamic_cast<const TetrahedronElement&>(*element), point, meshData)) return elementId;
     }
     return std::nullopt;
 }
@@ -146,8 +150,7 @@ std::optional<ElementId> findContainingTetrahedron(const Point3D& point,
 /// The tetrahedron that contains point, reached from start by crossing, at each
 /// step, the first face with point strictly beyond it. nullopt when the walk
 /// leaves the mesh, meets a flat tetrahedron or goes round in a circle (more
-/// steps than there are tetrahedra); point may still be in the mesh then,
-/// because the mesh need not be convex.
+/// steps than there are tetrahedra).
 std::optional<ElementId> walkToPoint(const Point3D& point,
                                      ElementId start,
                                      const MeshData3D& meshData,
@@ -156,17 +159,17 @@ std::optional<ElementId> walkToPoint(const Point3D& point,
     auto current = start;
     for (size_t step = 0; step < meshData.getElementCount(); ++step)
     {
-        auto tetrahedron = dynamic_cast<const TetrahedronElement*>(meshData.getElement(current));
-        if (!tetrahedron) return std::nullopt;
+        if (current == ElementId::INVALID) return std::nullopt;
 
-        auto corners = cornersOf(*tetrahedron, meshData);
+        auto& tetrahedron = dynamic_cast<const TetrahedronElement&>(*meshData.getElement(current));
+        auto corners = cornersOf(tetrahedron, meshData);
         auto orientation = orientationOf(corners);
         if (orientation == 0) return std::nullopt;
 
-        auto faceIndex = findFaceTowards(point, corners, orientation);
+        auto faceIndex = findFaceWithPointBeyond(point, corners, orientation);
         if (!faceIndex) return current;
 
-        current = neighbourAcross(tetrahedron->getFace(*faceIndex), current, connectivity);
+        current = neighbourAcross(tetrahedron.getFace(*faceIndex), current, connectivity);
     }
     return std::nullopt;
 }
@@ -195,7 +198,7 @@ bool containsPoint(const TetrahedronElement& tetrahedron, const Point3D& point, 
 {
     auto corners = cornersOf(tetrahedron, meshData);
     auto orientation = orientationOf(corners);
-    return orientation != 0 && !findFaceTowards(point, corners, orientation);
+    return orientation != 0 && !findFaceWithPointBeyond(point, corners, orientation);
 }
 
 std::array<Point3D, 4> cornersOf(const TetrahedronElement& tetrahedron, const MeshData3D& meshData)
@@ -213,8 +216,9 @@ int orientationOf(const std::array<Point3D, 4>& corners)
 }
 
 /// The first face of the tetrahedron, by index, with point strictly on its far
-/// side. Face i is the one opposite corner i, as in TetrahedronElement::getFace().
-std::optional<size_t> findFaceTowards(const Point3D& point, const std::array<Point3D, 4>& corners, int orientation)
+/// side; nullopt when point is inside the tetrahedron or on its boundary. Face
+/// i is the one opposite corner i, as in TetrahedronElement::getFace().
+std::optional<size_t> findFaceWithPointBeyond(const Point3D& point, const std::array<Point3D, 4>& corners, int orientation)
 {
     for (size_t i = 0; i < 4; ++i)
     {

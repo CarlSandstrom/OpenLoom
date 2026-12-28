@@ -38,18 +38,16 @@ public:
      * Exact ties count as conflicts, so a tie far from the point could
      * otherwise join the cavity as a separate piece (OPE-251).
      *
-     * Looks only at tetrahedra near the point: it walks to one that contains
-     * the point and grows the region from there. When the point lies on a
-     * shared face, edge or vertex, which of the tetrahedra there it starts from
-     * makes no difference, provided the mesh is a triangulation without gaps
-     * or flat tetrahedra: two that share a face the point lies on either both
-     * conflict or neither does. A mesh whose tetrahedra touch only in an edge
-     * or a vertex does not have that property.
+     * Assumes a triangulation without gaps or flat tetrahedra. In a mesh whose
+     * tetrahedra touch only in an edge or a vertex, a point lying there can get
+     * a part of its region. Searches near the point; only when that finds no
+     * tetrahedron containing it, as for a point outside the mesh, does it test
+     * them all.
      *
      * @param point The point to test
      * @param pointWeight The point's own weight (0 for an unweighted query)
-     * @param searchStart A node near the point, to start the walk from. Affects
-     * only the time taken
+     * @param searchStart A node near the point, to start looking from. Affects
+     * the time taken and the order of the result, not which tetrahedra it holds
      * @return IDs of conflicting tetrahedra
      */
     std::vector<ElementId> findConflictingTetrahedra(const Point3D& point,

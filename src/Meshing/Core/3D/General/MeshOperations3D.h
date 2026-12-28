@@ -54,7 +54,7 @@ public:
      * ordinary, unweighted vertex -- see Node3D::getWeight() and
      * RegularPredicates3D)
      * @param searchStart A node near the point, passed on to
-     * MeshQueries3D::findConflictingTetrahedra(). Affects only the time taken
+     * MeshQueries3D::findConflictingTetrahedra(). Affects only the time taken, not the mesh
      * @return Node ID of the inserted vertex; nullopt, with the mesh untouched,
      * when no tetrahedron conflicts with the point -- it is hidden by a heavier
      * vertex, or lies outside the triangulation
@@ -69,7 +69,7 @@ public:
      *
      * Overload for callers that have already computed the conflicting-tetrahedra set
      * (e.g. SurfaceDelaunayRefiner, which grows it locally and reads the cavity's faces
-     * before calling this). Avoids a redundant findConflictingTetrahedra() scan.
+     * before calling this). Avoids a redundant findConflictingTetrahedra() search.
      *
      * @param point The 3D point to insert
      * @param conflictingTetrahedra Pre-computed result of findConflictingTetrahedra(point, weight);

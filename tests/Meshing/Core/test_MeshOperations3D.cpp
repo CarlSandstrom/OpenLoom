@@ -185,8 +185,11 @@ TEST_F(MeshOperations3DTest, FindConflictingTetrahedraDoesNotDependOnTheStart)
     for (auto& [position, weight] : points)
         ASSERT_TRUE(operations.insertVertexBowyerWatson(position, {}, weight).has_value());
 
-    // A cell centre, a point on a cell face, one on a cell edge, and one near the bounding tetrahedron
-    for (auto& query : {Point3D(2.5, 0.5, 1.5), Point3D(1.5, 1.5, 2.0), Point3D(1.5, 2.0, 1.0), Point3D(-20.0, 1.0, 1.0)})
+    Point3D cellCentre(2.5, 0.5, 1.5);
+    Point3D cellFaceCentre(1.5, 1.5, 2.0);
+    Point3D cellEdgeMidpoint(1.5, 2.0, 1.0);
+    Point3D outsideTheGrid(-20.0, 1.0, 1.0);
+    for (auto& query : {cellCentre, cellFaceCentre, cellEdgeMidpoint, outsideTheGrid})
     {
         auto expected = conflictRegionByFullScan(meshData_, {query, 0.0});
         ASSERT_FALSE(expected.empty());
@@ -594,7 +597,7 @@ std::vector<WeightedPoint> pointsWithManyTies()
     for (double height : {-1.0, 4.0})
         for (int i = 0; i < CIRCLE_POINTS; ++i)
         {
-            const double angle = i * 2.0 * std::numbers::pi / CIRCLE_POINTS;
+            auto angle = i * 2.0 * std::numbers::pi / CIRCLE_POINTS;
             positions.emplace_back(1.5 + CIRCLE_RADIUS * std::cos(angle), 1.5 + CIRCLE_RADIUS * std::sin(angle), height);
         }
 

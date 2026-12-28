@@ -30,7 +30,8 @@ Delaunay3DResult Delaunay3D::triangulate(MeshOperations3D& operations,
     {
         auto weightEntry = pointWeights.find(i);
         auto weight = weightEntry != pointWeights.end() ? weightEntry->second : 0.0;
-        auto nodeId = operations.insertVertexBowyerWatson(points[i], i < geometryIds.size() ? geometryIds[i] : std::vector<std::string>{}, weight, previousNodeId);
+        auto pointGeometryIds = i < geometryIds.size() ? geometryIds[i] : std::vector<std::string>{};
+        auto nodeId = operations.insertVertexBowyerWatson(points[i], pointGeometryIds, weight, previousNodeId);
 
         // Every point lies inside the bounding tetrahedron, so it fails only when
         // a heavier vertex hides it -- and every seed point (a protecting ball or
