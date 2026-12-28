@@ -2,7 +2,7 @@
  * @file MeshStepFileReport.cc
  * @brief Mesh one STEP file and write its figures to a report file.
  *
- * The C++ half of scripts/stress-test.py (OPE-291), which runs it once per file
+ * The C++ half of scripts/stress-test.py, which runs it once per file
  * and turns the reports into a table. The report has one `key<TAB>value` line
  * per figure, flushed as soon as the figure is known, so a run that is killed
  * leaves what it had. No mesh is written.
@@ -36,12 +36,16 @@
 namespace
 {
 
-constexpr int WRONG_USAGE = 2;
-constexpr int REFUSED = 3;
-constexpr int OUT_OF_MEMORY = 4;
+/// scripts/stress-test.py turns these into outcomes, and the keys written below
+/// into columns.
+constexpr int EXIT_WRONG_USAGE = 2;
+constexpr int EXIT_REFUSED = 3;
+constexpr int EXIT_OUT_OF_MEMORY = 4;
 
 constexpr const char* SURFACE_MODE = "surface";
 constexpr const char* VOLUME_MODE = "volume";
+
+constexpr int FIRST_OPTION_INDEX = 4;
 
 constexpr double MAX_ANGLE_BETWEEN_SEGMENTS = std::numbers::pi / 8.0;
 
@@ -53,33 +57,35 @@ constexpr double ANY_ANGLE_DEGREES = 360.0;
 void meshAndReport(const std::string& mode,
                    const std::string& stepFile,
                    const MeshingOptions& options,
-                   std::ostream& report);
+                   std::ostream& figures);
 template <typename Mesher>
-void meshAndReportDefects(Mesher& mesher, std::ostream& report);
-void reportDefects(const Meshing::BoundaryDefectReport3D& defectReport, std::ostream& report);
-void reportWorstAngles(const Meshing::VolumeMesh3D& mesh, std::ostream& report);
+void meshAndReportDefects(Mesher& mesher, std::ostream& figures);
+void reportDefects(const Meshing::BoundaryDefectReport3D& defectReport, std::ostream& figures);
+void reportTetrahedronQuality(const Meshing::VolumeMesh3D& mesh, std::ostream& figures);
 template <typename Value>
-void writeFigure(std::ostream& report, const std::string& key, const Value& value);
+void writeFigure(std::ostream& figures, const std::string& key, const Value& value);
 std::string toOneCell(std::string text);
 
 } // namespace
 
 int main(int argc, char* argv[])
 {
-    auto options = MeshingOptions::parse({argv + std::min(argc, 4), argv + argc});
+    auto options = MeshingOptions::parse({argv + std::min(argc, FIRST_OPTION_INDEX), argv + argc});
     std::string mode = argc > 1 ? argv[1] : "";
-    if (argc < 4 || !options || (mode != SURFACE_MODE && mode != VOLUME_MODE))
+    if (argc < FIRST_OPTION_INDEX || !options || (mode != SURFACE_MODE && mode != VOLUME_MODE))
     {
         std::cerr << "Usage: " << argv[0] << " <" << SURFACE_MODE << "|" << VOLUME_MODE
                   << "> <step-file> <report-file> " << MeshingOptions::COMPOSITE_USAGE << " "
                   << MeshingOptions::QUALITY_USAGE << std::endl;
-        return WRONG_USAGE;
+        return EXIT_WRONG_USAGE;
     }
-    std::ofstream report(argv[3]);
+    std::string stepFile = argv[2];
+    std::string reportFile = argv[3];
+    std::ofstream report(reportFile);
     if (!report)
     {
-        std::cerr << "Cannot write the report file " << argv[3] << std::endl;
-        return WRONG_USAGE;
+        std::cerr << "Cannot write the report file " << reportFile << std::endl;
+        return EXIT_WRONG_USAGE;
     }
 
     Common::initializeLogging();
@@ -88,20 +94,20 @@ int main(int argc, char* argv[])
     // abort makes it a crash in the table.
     try
     {
-        meshAndReport(mode, argv[2], *options, report);
+        meshAndReport(mode, stepFile, *options, report);
     }
     catch (const OpenLoom::Exception& exception)
     {
         writeFigure(report, "message", toOneCell(exception.message()));
-        return REFUSED;
+        return EXIT_REFUSED;
     }
     catch (const std::bad_alloc&)
     {
-        return OUT_OF_MEMORY;
+        return EXIT_OUT_OF_MEMORY;
     }
     catch (const Standard_OutOfMemory&)
     {
-        return OUT_OF_MEMORY;
+        return EXIT_OUT_OF_MEMORY;
     }
     return 0;
 }
@@ -112,12 +118,12 @@ namespace
 void meshAndReport(const std::string& mode,
                    const std::string& stepFile,
                    const MeshingOptions& options,
-                   std::ostream& report)
+                   std::ostream& figures)
 {
     Readers::StepReader3D reader(stepFile);
     TopTools_IndexedMapOfShape solids;
     TopExp::MapShapes(reader.getShape(), TopAbs_SOLID, solids);
-    writeFigure(report, "solids", solids.Extent());
+    writeFigure(figures, "solids", solids.Extent());
 
     Readers::TopoDS_ShapeConverter converter(reader.getShape());
     auto topology = Topology3D::CompositeTopologyBuilder::build(converter.getTopology(), options.composites);
@@ -127,26 +133,26 @@ void meshAndReport(const std::string& mode,
     {
         Meshing::SurfaceMesher3D mesher(converter.getGeometryCollection(), topology, discretizationSettings,
                                         options.qualitySettings);
-        meshAndReportDefects(mesher, report);
-        writeFigure(report, "nodes", mesher.getMesh()->nodes.size());
-        writeFigure(report, "triangles", mesher.getMesh()->triangles.size());
+        meshAndReportDefects(mesher, figures);
+        writeFigure(figures, "nodes", mesher.getMesh()->nodes.size());
+        writeFigure(figures, "triangles", mesher.getMesh()->triangles.size());
         return;
     }
 
     Meshing::VolumeMesher3D mesher(converter.getGeometryCollection(), topology, discretizationSettings,
                                    options.qualitySettings);
-    meshAndReportDefects(mesher, report);
+    meshAndReportDefects(mesher, figures);
     auto& mesh = *mesher.getMesh();
-    writeFigure(report, "nodes", mesh.nodes.size());
-    writeFigure(report, "triangles", mesh.boundaryTriangles.size());
-    writeFigure(report, "tetrahedra", mesh.tetrahedra.size());
-    reportWorstAngles(mesh, report);
+    writeFigure(figures, "nodes", mesh.nodes.size());
+    writeFigure(figures, "triangles", mesh.boundaryTriangles.size());
+    writeFigure(figures, "tetrahedra", mesh.tetrahedra.size());
+    reportTetrahedronQuality(mesh, figures);
 }
 
 /// The mesher keeps its defect report when it refuses a mesh after the audit,
 /// so the defects are reported for such a refusal too.
 template <typename Mesher>
-void meshAndReportDefects(Mesher& mesher, std::ostream& report)
+void meshAndReportDefects(Mesher& mesher, std::ostream& figures)
 {
     try
     {
@@ -154,41 +160,43 @@ void meshAndReportDefects(Mesher& mesher, std::ostream& report)
     }
     catch (const OpenLoom::Exception&)
     {
-        if (mesher.getBoundaryDefects()) reportDefects(*mesher.getBoundaryDefects(), report);
+        if (mesher.getBoundaryDefects()) reportDefects(*mesher.getBoundaryDefects(), figures);
         throw;
     }
-    reportDefects(*mesher.getBoundaryDefects(), report);
+    reportDefects(*mesher.getBoundaryDefects(), figures);
 }
 
-void reportDefects(const Meshing::BoundaryDefectReport3D& defectReport, std::ostream& report)
+void reportDefects(const Meshing::BoundaryDefectReport3D& defectReport, std::ostream& figures)
 {
     auto& defects = defectReport.defects;
     auto countKind = [&](Meshing::BoundaryDefectKind3D kind)
     { return std::ranges::count(defects, kind, &Meshing::BoundaryDefect3D::kind); };
 
-    writeFigure(report, "missing_face", countKind(Meshing::BoundaryDefectKind3D::MissingFace));
-    writeFigure(report, "excess_face", countKind(Meshing::BoundaryDefectKind3D::ExcessFace));
-    writeFigure(report, "surface_mismatch", countKind(Meshing::BoundaryDefectKind3D::SurfaceMismatch));
-    writeFigure(report, "folded_faces", countKind(Meshing::BoundaryDefectKind3D::FoldedFaces));
-    writeFigure(report, "below_minimum_feature_width",
+    writeFigure(figures, "missing_face", countKind(Meshing::BoundaryDefectKind3D::MissingFace));
+    writeFigure(figures, "excess_face", countKind(Meshing::BoundaryDefectKind3D::ExcessFace));
+    writeFigure(figures, "surface_mismatch", countKind(Meshing::BoundaryDefectKind3D::SurfaceMismatch));
+    writeFigure(figures, "folded_faces", countKind(Meshing::BoundaryDefectKind3D::FoldedFaces));
+    writeFigure(figures, "below_minimum_feature_width",
                 std::ranges::count(defects, true, &Meshing::BoundaryDefect3D::belowMinimumFeatureWidth));
-    writeFigure(report, "unmeshed_surfaces", defectReport.unmeshedSurfaceIds.size());
-    writeFigure(report, "narrow_surfaces", defectReport.narrowSurfaces.size());
+    writeFigure(figures, "unmeshed_surfaces", defectReport.unmeshedSurfaceIds.size());
+    writeFigure(figures, "narrow_surfaces", defectReport.narrowSurfaces.size());
 }
 
-void reportWorstAngles(const Meshing::VolumeMesh3D& mesh, std::ostream& report)
+void reportTetrahedronQuality(const Meshing::VolumeMesh3D& mesh, std::ostream& figures)
 {
     // meshVolume() refuses a mesh without tetrahedra, so there is a worst one.
     auto worstFirst = Meshing::SliverFinder::find(mesh.tetrahedra, mesh.nodes, ANY_ANGLE_DEGREES);
-    writeFigure(report, "worst_dihedral_degrees", worstFirst.front().first);
-    writeFigure(report, "slivers_below_15",
-                Meshing::SliverFinder::find(mesh.tetrahedra, mesh.nodes, SLIVER_ANGLE_DEGREES).size());
+    writeFigure(figures, "worst_dihedral_degrees", worstFirst.front().first);
+    writeFigure(figures, "slivers_below_15",
+                std::ranges::count_if(worstFirst, [](const auto& tetrahedron)
+                                      { return tetrahedron.first < SLIVER_ANGLE_DEGREES; }));
 }
 
 template <typename Value>
-void writeFigure(std::ostream& report, const std::string& key, const Value& value)
+void writeFigure(std::ostream& figures, const std::string& key, const Value& value)
 {
-    report << key << '\t' << value << std::endl;
+    figures << key << '\t' << value << '\n'
+            << std::flush;
 }
 
 std::string toOneCell(std::string text)

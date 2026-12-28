@@ -28,6 +28,7 @@ case "$2" in
     *insertion_cap*) echo '[12:00:00] SurfaceDelaunayRefiner: reached the insertion cap (5)' ;;
     *options*) shift 3; echo "options: $*" ;;
 esac
+case "$*" in *--unknown*) echo 'Usage: fake-mesher' >&2; exit 2 ;; esac
 """
 
 
@@ -149,6 +150,13 @@ class FakeMesherTest(StressTestCase):
         log = (self.output / "logs/options.step.log").read_text(encoding="utf-8")
         self.assertIn("options: --maximum-element-size 2", log)
 
+    def test_unknown_mesher_option_stops_the_run(self):
+        self.add_files("plain.step")
+        result = self.run_script("--", "--unknown", "2", expected_exit_code=2)
+
+        self.assertIn("Usage: fake-mesher", result.stderr)
+        self.assertFalse(self.output.exists())
+
     def test_missing_executable_is_explained(self):
         self.add_files("plain.step")
         self.executable.unlink()
@@ -193,7 +201,22 @@ class FakeMesherTest(StressTestCase):
             self.assertIn(name, result.stderr)
         self.assertEqual(self.table.read_bytes(), before)
 
+    def test_resume_with_another_folder_is_refused(self):
+        self.add_files("plain.step")
+        self.run_script()
+        self.folder = self.directory / "other-parts"
+        self.add_files("plain.step")
+        result = self.run_script("--resume", expected_exit_code=2)
+
+        self.assertIn("folder", result.stderr)
+
     def test_interrupt_keeps_the_finished_rows(self):
+        self.check_signal_keeps_the_finished_rows(signal.SIGINT)
+
+    def test_termination_keeps_the_finished_rows(self):
+        self.check_signal_keeps_the_finished_rows(signal.SIGTERM)
+
+    def check_signal_keeps_the_finished_rows(self, signal_number):
         self.add_files("a.step", "endless.step", "z_endless.step")
         process = subprocess.Popen(self.command("--jobs", "2"), stdout=subprocess.DEVNULL)
         deadline = time.monotonic() + 20
@@ -201,7 +224,7 @@ class FakeMesherTest(StressTestCase):
             if self.table.exists() and self.read_rows() and len(self.files_run()) == 3:
                 break
             time.sleep(0.05)
-        process.send_signal(signal.SIGINT)
+        process.send_signal(signal_number)
 
         self.assertEqual(process.wait(timeout=20), 130)
         self.assertEqual([row["file"] for row in self.read_rows()], ["a.step"])

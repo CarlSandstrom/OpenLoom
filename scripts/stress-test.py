@@ -39,6 +39,7 @@ COLUMNS = ["file", "outcome", "seconds", *REPORT_COLUMNS, "insertion_cap_reached
 
 # The exit codes of MeshStepFileReport; any other one is a crash.
 OUTCOMES = {0: "meshed", 3: "refused", 4: "out_of_memory"}
+WRONG_USAGE = 2
 
 # Both refiners log this as a warning only, so such a part can still be meshed.
 INSERTION_CAP_MESSAGE = "reached the insertion cap"
@@ -151,6 +152,9 @@ def main():
               f"  cmake --build {shlex.quote(str(ROOT / 'build-release'))} -j5 --target MeshStepFileReport",
               file=sys.stderr)
         return 2
+    usage_error = find_usage_error(arguments, mesher_options)
+    if usage_error:
+        return fail(f"the mesher does not take the options after --\n{usage_error}")
     step_files = find_step_files(arguments.folder)
     if not step_files:
         return fail(f"no STEP files below {arguments.folder}")
@@ -223,9 +227,20 @@ def mode_of(arguments):
     return "surface" if arguments.surface else "volume"
 
 
+def find_usage_error(arguments, mesher_options):
+    """The mesher's complaint about its options; without this check every file would count as crashed."""
+    if not mesher_options:
+        return ""
+    result = subprocess.run(
+        [str(arguments.executable.resolve()), mode_of(arguments), os.devnull, os.devnull, *mesher_options],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+        encoding="utf-8", errors="replace")
+    return result.stderr if result.returncode == WRONG_USAGE else ""
+
+
 def settings_of(arguments, mesher_options):
     """What must be the same for two rows to be comparable."""
-    return {"mode": mode_of(arguments), "time_limit": arguments.time_limit,
+    return {"folder": str(arguments.folder.resolve()), "mode": mode_of(arguments), "time_limit": arguments.time_limit,
             "memory_limit": arguments.memory_limit, "mesher_options": mesher_options}
 
 
@@ -252,7 +267,9 @@ def find_step_files(folder):
 
 
 def mesh_files(step_files, runner, table, log_folder, jobs):
-    """Mesh the files, adding a row to the table for each. True if Ctrl-C ended it early."""
+    """Mesh the files, adding a row to the table for each. True if Ctrl-C or SIGTERM ended it early."""
+    # Otherwise the meshers would go on without a time limit.
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     executor = concurrent.futures.ThreadPoolExecutor(jobs)
     try:
         files = {executor.submit(runner.run, step_files[file], log_folder / (file + ".log")): file
