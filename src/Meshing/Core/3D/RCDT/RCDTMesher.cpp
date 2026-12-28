@@ -20,6 +20,7 @@
 #include "Meshing/Core/3D/RCDT/MinimumEdgeLengthEstimator.h"
 #include "Meshing/Core/3D/RCDT/ProtectingBallPlacer.h"
 #include "Meshing/Core/3D/RCDT/RCDTMeshExtractor.h"
+#include "Meshing/Core/3D/RCDT/RestrictedFaceAudit.h"
 #include "Meshing/Core/3D/RCDT/SliverExuder.h"
 #include "Meshing/Core/3D/RCDT/SnapshotGridBuilder.h"
 #include "Meshing/Core/3D/RCDT/SurfaceDelaunayRefiner.h"
@@ -31,6 +32,7 @@
 #include "Meshing/Data/CurveSegmentManager.h"
 #include "Topology/CompositeTopologyBuilder.h"
 #include "Topology/Topology3D.h"
+#include "spdlog/fmt/ranges.h"
 #include "spdlog/spdlog.h"
 
 #include <algorithm>
@@ -111,14 +113,15 @@ RestrictedFaceMap refineVolume(MeshingContext3D& context,
                                const Topology3D::Topology3D& topology,
                                const SurfaceMesh3DQualitySettings& qualitySettings,
                                double minimumEdgeLength);
-std::unique_ptr<BoundaryDefectReport3D> reportBoundaryDefects(const std::vector<DefectiveRestrictedEdge>& defects,
-                                                              const MeshData3D& meshData,
-                                                              const std::unordered_set<NodeId>& flooredNodes,
-                                                              std::vector<NarrowSurface3D> narrowSurfaces,
-                                                              std::vector<AutomaticComposite3D> automaticComposites);
+std::unique_ptr<BoundaryDefectReport3D> completeAndLogReport(BoundaryDefectReport3D report,
+                                                             std::vector<std::string> unmeshedSurfaceIds,
+                                                             std::vector<NarrowSurface3D> narrowSurfaces,
+                                                             std::vector<AutomaticComposite3D> automaticComposites);
 void requireClosedCadShell(const Geometry3D::GeometryCollection3D& geometry, const Topology3D::Topology3D& topology);
+void requireNonEmptyBoundary(const RestrictedFaceMap& restrictedFaces);
 void requireClosedBoundary(const BoundaryDefectReport3D& report);
 void requireNoFoldedFaces(const BoundaryDefectReport3D& report);
+void requireEnclosedTetrahedra(const MeshData3D& meshData);
 } // namespace
 
 RCDTMesher::RCDTMesher(const Geometry3D::GeometryCollection3D& geometry,
@@ -155,12 +158,14 @@ void RCDTMesher::meshSurface()
                                                   boundary.ballBounds);
     auto restrictedFaces = refineSurface(context, topology, qualitySettings_, boundary.minimumEdgeLength);
 
-    // The report is kept even when it refuses, so a caller can see where the
-    // folds are.
+    // The report is kept even when the run is refused, so a caller can see
+    // which surfaces are empty and where the folds are.
     auto defects = BoundaryDefectReporter::audit(restrictedFaces, topology, context.getMeshData());
-    boundaryDefects_ = reportBoundaryDefects(defects, context.getMeshData(), flooredNodes,
-                                             std::move(boundary.narrowSurfaces),
-                                             std::move(boundary.automaticComposites));
+    boundaryDefects_ = completeAndLogReport(BoundaryDefectReporter::toReport(defects, context.getMeshData(), flooredNodes),
+                                            RestrictedFaceAudit::findUnmeshedSurfaces(restrictedFaces, topology),
+                                            std::move(boundary.narrowSurfaces),
+                                            std::move(boundary.automaticComposites));
+    requireNonEmptyBoundary(restrictedFaces);
     requireNoFoldedFaces(*boundaryDefects_);
 
     auto renumbering = buildSurfaceMesh(context, topology, restrictedFaces, false);
@@ -184,12 +189,15 @@ void RCDTMesher::meshVolume()
                                                   boundary.ballBounds);
     auto restrictedFaces = refineVolume(context, topology, qualitySettings_, boundary.minimumEdgeLength);
 
-    // Meshing step 7, first part: the closed-boundary check. The report is kept
-    // even when it refuses, so a caller can see where the holes are.
+    // Meshing step 7, first part: the boundary checks. The report is kept
+    // even when the run is refused, so a caller can see which surfaces are empty
+    // and where the holes are.
     auto defects = BoundaryDefectReporter::audit(restrictedFaces, topology, context.getMeshData());
-    boundaryDefects_ = reportBoundaryDefects(defects, context.getMeshData(), flooredNodes,
-                                             std::move(boundary.narrowSurfaces),
-                                             std::move(boundary.automaticComposites));
+    boundaryDefects_ = completeAndLogReport(BoundaryDefectReporter::toReport(defects, context.getMeshData(), flooredNodes),
+                                            RestrictedFaceAudit::findUnmeshedSurfaces(restrictedFaces, topology),
+                                            std::move(boundary.narrowSurfaces),
+                                            std::move(boundary.automaticComposites));
+    requireNonEmptyBoundary(restrictedFaces);
     requireClosedBoundary(*boundaryDefects_);
 
     buildSurfaceMesh(context, topology, restrictedFaces, true);
@@ -229,6 +237,7 @@ std::vector<NodeId> RCDTMesher::buildSurfaceMesh(MeshingContext3D& context,
     // Meshing step 7: remove the ambient tetrahedra (for a volume, meshVolume() has
     // already checked that the boundary is closed).
     AmbientTetrahedronRemover::remove(context, restrictedFaces);
+    if (meshingVolume) requireEnclosedTetrahedra(context.getMeshData());
 
     // Meshing step 8: extract the surface mesh
     surfaceMesh_ = std::make_unique<SurfaceMesh3D>(
@@ -376,14 +385,6 @@ void warnNarrowSurfaces(const std::vector<NarrowSurface3D>& narrowSurfaces, doub
     }
 }
 
-std::string joinWithCommas(const std::vector<std::string>& values)
-{
-    std::string joined;
-    for (auto& value : values)
-        joined += (joined.empty() ? "" : ", ") + value;
-    return joined;
-}
-
 // Logs each automatic composite and copies it for the report.
 std::vector<AutomaticComposite3D> reportAutomaticComposites(const NarrowSurfaceGrouping& grouping)
 {
@@ -392,7 +393,7 @@ std::vector<AutomaticComposite3D> reportAutomaticComposites(const NarrowSurfaceG
     {
         auto& composite = *std::ranges::find(grouping.composites, compositeId, &Topology3D::CompositeSurface::id);
         spdlog::info("RCDTMesher: narrow surfaces merged as composite {}: {}", composite.id,
-                     joinWithCommas(composite.surfaceIds));
+                     fmt::join(composite.surfaceIds, ", "));
         report.push_back({composite.id, composite.surfaceIds});
     }
     return report;
@@ -533,20 +534,18 @@ RestrictedFaceMap refineVolume(MeshingContext3D& context,
     return restrictedFaces;
 }
 
-// The report of the defects the audit found, without node IDs (no mesh has
-// been built yet), logged.
-std::unique_ptr<BoundaryDefectReport3D> reportBoundaryDefects(const std::vector<DefectiveRestrictedEdge>& defects,
-                                                              const MeshData3D& meshData,
-                                                              const std::unordered_set<NodeId>& flooredNodes,
-                                                              std::vector<NarrowSurface3D> narrowSurfaces,
-                                                              std::vector<AutomaticComposite3D> automaticComposites)
+// The defects the audit found, completed with the findings about whole
+// surfaces, logged.
+std::unique_ptr<BoundaryDefectReport3D> completeAndLogReport(BoundaryDefectReport3D report,
+                                                             std::vector<std::string> unmeshedSurfaceIds,
+                                                             std::vector<NarrowSurface3D> narrowSurfaces,
+                                                             std::vector<AutomaticComposite3D> automaticComposites)
 {
-    auto report = std::make_unique<BoundaryDefectReport3D>(
-        BoundaryDefectReporter::toReport(defects, meshData, flooredNodes));
-    report->narrowSurfaces = std::move(narrowSurfaces);
-    report->automaticComposites = std::move(automaticComposites);
-    BoundaryDefectReporter::logSummary(*report);
-    return report;
+    report.unmeshedSurfaceIds = std::move(unmeshedSurfaceIds);
+    report.narrowSurfaces = std::move(narrowSurfaces);
+    report.automaticComposites = std::move(automaticComposites);
+    BoundaryDefectReporter::logSummary(report);
+    return std::make_unique<BoundaryDefectReport3D>(std::move(report));
 }
 
 /// The edges bounding exactly one face, in sorted order, as if the faces of
@@ -605,7 +604,19 @@ void requireClosedCadShell(const Geometry3D::GeometryCollection3D& geometry, con
     OPENLOOM_THROW_MESH(INVALID_TOPOLOGY,
                         "RCDTMesher::meshVolume: the CAD model has no closed shell, so it encloses no volume; " +
                             std::to_string(openEdgeIds.size()) +
-                            " edges bound only one face: " + joinWithCommas(openEdgeIds));
+                            " edges bound only one face: " +
+                            fmt::format("{}", fmt::join(openEdgeIds, ", ")));
+}
+
+// Losing every surface leaves no edge to be defective, so the checks below
+// would let an empty mesh through.
+void requireNonEmptyBoundary(const RestrictedFaceMap& restrictedFaces)
+{
+    if (!restrictedFaces.empty()) return;
+
+    OPENLOOM_THROW_MESH(GENERATION_FAILED,
+                        "RCDTMesher: no surface received any triangles, so the mesh would be empty; a smaller "
+                        "minimumFeatureWidth may help; see getBoundaryDefects()");
 }
 
 // Only a hole is refused: it lets AmbientTetrahedronRemover's flood fill walk
@@ -642,6 +653,17 @@ void requireNoFoldedFaces(const BoundaryDefectReport3D& report)
     OPENLOOM_THROW_MESH(GENERATION_FAILED,
                         "RCDTMesher::meshSurface: " + std::to_string(foldedEdges) +
                             " edges carry two triangles folded onto each other; see getBoundaryDefects()");
+}
+
+// A loose face beside a solid that lost all its surfaces passes the boundary
+// checks: it has triangles and no hole, but encloses nothing.
+void requireEnclosedTetrahedra(const MeshData3D& meshData)
+{
+    if (!RCDTMeshExtractor::extractTetrahedra(meshData).empty()) return;
+
+    OPENLOOM_THROW_MESH(GENERATION_FAILED,
+                        "RCDTMesher::meshVolume: the meshed surfaces enclose no tetrahedra, so the volume mesh would be "
+                        "empty; a smaller minimumFeatureWidth may help; see getBoundaryDefects()");
 }
 
 } // namespace

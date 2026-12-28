@@ -45,7 +45,8 @@ public:
     static size_t count(const BoundaryDefectReport3D& report, BoundaryDefectKind3D kind);
 
     /// One warning with the count of each kind, and of the flagged defects
-    /// when there are any; nothing for a clean report.
+    /// when there are any, and one naming the unmeshed surfaces; nothing for a
+    /// clean report.
     static void logSummary(const BoundaryDefectReport3D& report);
 };
 

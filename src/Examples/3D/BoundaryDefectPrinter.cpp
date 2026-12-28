@@ -42,6 +42,12 @@ void BoundaryDefectPrinter::printNarrowSurfaces(std::ostream& stream, const Mesh
                << formatPoint(narrowSurface.points[0]) << " and " << formatPoint(narrowSurface.points[1]) << "\n";
 }
 
+void BoundaryDefectPrinter::printUnmeshedSurfaces(std::ostream& stream, const Meshing::BoundaryDefectReport3D& report)
+{
+    for (auto& surfaceId : report.unmeshedSurfaceIds)
+        stream << "unmeshed surface " << surfaceId << "\n";
+}
+
 void BoundaryDefectPrinter::printAutomaticComposites(std::ostream& stream,
                                                      const Meshing::BoundaryDefectReport3D& report)
 {

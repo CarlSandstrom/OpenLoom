@@ -8,20 +8,28 @@
 #include "Readers/OpenCascade/TopoDS_ShapeConverter.h"
 #include "SurfaceMeshTopology.h"
 
+#include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepPrimAPI_MakeSphere.hxx>
+#include <BRep_Builder.hxx>
+#include <TopoDS_Compound.hxx>
 #include <TopoDS_Shape.hxx>
+#include <gp_Pln.hxx>
 #include <gp_Pnt.hxx>
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
+#include <functional>
 #include <limits>
 #include <map>
 #include <numbers>
+#include <optional>
 #include <set>
 #include <string>
 #include <unordered_set>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -221,7 +229,7 @@ TEST_F(RCDTMesherBoxTest, IsAClosedTwoManifold)
 
 TEST_F(RCDTMesherBoxTest, ReportsNoBoundaryDefects)
 {
-    EXPECT_TRUE(boundaryDefects_.defects.empty());
+    EXPECT_TRUE(boundaryDefects_.isClean());
 }
 
 // ============================================================================
@@ -285,7 +293,7 @@ TEST_F(RCDTMesherBoxVolumeTest, Completes)
 
 TEST_F(RCDTMesherBoxVolumeTest, ReportsNoBoundaryDefects)
 {
-    EXPECT_TRUE(boundaryDefects_.defects.empty());
+    EXPECT_TRUE(boundaryDefects_.isClean());
 }
 
 TEST_F(RCDTMesherBoxVolumeTest, TetrahedraHaveDistinctValidNodeIds)
@@ -409,6 +417,142 @@ TEST(RCDTMesherSurfaceWithHoleInBoundaryTest, ReportsMissingFaces)
 }
 
 // ============================================================================
+// RCDTMesherUnmeshedSurfaceTest
+//
+// A surface that gets no triangle and shares no curve with a meshed one leaves
+// no edge defect behind. The sphere is lost because it is far below the
+// default minimum feature width, which follows from the whole model's size.
+// ============================================================================
+
+namespace
+{
+
+TopoDS_Shape buildTinySphere()
+{
+    return BRepPrimAPI_MakeSphere(gp_Pnt(20.0, 5.0, 5.0), 0.01).Shape();
+}
+
+TopoDS_Shape buildBoxWithTinySphereBeside()
+{
+    TopoDS_Compound compound;
+    BRep_Builder builder;
+    builder.MakeCompound(compound);
+    builder.Add(compound, BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape());
+    builder.Add(compound, buildTinySphere());
+    return compound;
+}
+
+// The mesh covers the box's six faces, and the report names the sphere's.
+void expectOnlySphereUnmeshed(const std::map<std::string, std::vector<std::size_t>>& faceTriangleIds,
+                              const BoundaryDefectReport3D& report)
+{
+    EXPECT_EQ(faceTriangleIds.size(), 6u);
+    ASSERT_EQ(report.unmeshedSurfaceIds.size(), 1u);
+    EXPECT_FALSE(faceTriangleIds.contains(report.unmeshedSurfaceIds[0]));
+    EXPECT_FALSE(report.isClean());
+}
+
+} // namespace
+
+TEST(RCDTMesherUnmeshedSurfaceTest, SurfaceMeshReportsTheSurfaceItLost)
+{
+    Readers::TopoDS_ShapeConverter converter(buildBoxWithTinySphereBeside());
+    RCDTMesher mesher(converter.getGeometryCollection(), converter.getTopology(),
+                      Geometry3D::DiscretizationSettings3D(2, std::nullopt));
+
+    mesher.meshSurface();
+
+    ASSERT_NE(mesher.getSurfaceMesh(), nullptr);
+    expectOnlySphereUnmeshed(mesher.getSurfaceMesh()->faceTriangleIds, *mesher.getBoundaryDefects());
+}
+
+TEST(RCDTMesherUnmeshedSurfaceTest, VolumeMeshReportsTheSurfaceItLost)
+{
+    Readers::TopoDS_ShapeConverter converter(buildBoxWithTinySphereBeside());
+    RCDTMesher mesher(converter.getGeometryCollection(), converter.getTopology(),
+                      Geometry3D::DiscretizationSettings3D(2, std::nullopt));
+
+    mesher.meshVolume();
+
+    ASSERT_NE(mesher.getVolumeMesh(), nullptr);
+    EXPECT_FALSE(mesher.getVolumeMesh()->tetrahedra.empty());
+    expectOnlySphereUnmeshed(mesher.getVolumeMesh()->boundaryFaceTriangleIds, *mesher.getBoundaryDefects());
+}
+
+namespace
+{
+
+// The error code run throws a MeshException with; nothing when it returns.
+std::optional<OpenLoom::MeshException::ErrorCode> thrownErrorCode(const std::function<void()>& run)
+{
+    try
+    {
+        run();
+    }
+    catch (const OpenLoom::MeshException& exception)
+    {
+        return exception.code();
+    }
+    return std::nullopt;
+}
+
+// Protecting balls larger than the sphere leave nothing of it to mesh.
+RCDTMesher buildMesherLosingTheSphere(const Readers::TopoDS_ShapeConverter& sphere)
+{
+    SurfaceMesh3DQualitySettings qualitySettings;
+    qualitySettings.minimumFeatureWidth = 5.0;
+    return RCDTMesher(sphere.getGeometryCollection(), sphere.getTopology(),
+                      Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0), qualitySettings);
+}
+
+} // namespace
+
+TEST(RCDTMesherUnmeshedSurfaceTest, EmptySurfaceMeshIsRefused)
+{
+    Readers::TopoDS_ShapeConverter converter(BRepPrimAPI_MakeSphere(1.0).Shape());
+    auto mesher = buildMesherLosingTheSphere(converter);
+
+    EXPECT_EQ(thrownErrorCode([&] { mesher.meshSurface(); }), OpenLoom::MeshException::ErrorCode::GENERATION_FAILED);
+
+    EXPECT_EQ(mesher.getSurfaceMesh(), nullptr);
+    ASSERT_NE(mesher.getBoundaryDefects(), nullptr);
+    EXPECT_EQ(mesher.getBoundaryDefects()->unmeshedSurfaceIds, converter.getTopology().getAllSurfaceIds());
+}
+
+TEST(RCDTMesherUnmeshedSurfaceTest, EmptyVolumeMeshIsRefused)
+{
+    Readers::TopoDS_ShapeConverter converter(BRepPrimAPI_MakeSphere(1.0).Shape());
+    auto mesher = buildMesherLosingTheSphere(converter);
+
+    EXPECT_EQ(thrownErrorCode([&] { mesher.meshVolume(); }), OpenLoom::MeshException::ErrorCode::GENERATION_FAILED);
+
+    EXPECT_EQ(mesher.getVolumeMesh(), nullptr);
+    ASSERT_NE(mesher.getBoundaryDefects(), nullptr);
+    EXPECT_EQ(mesher.getBoundaryDefects()->unmeshedSurfaceIds, converter.getTopology().getAllSurfaceIds());
+}
+
+// The loose face is meshed, so the boundary is not empty and has no hole, but
+// with the sphere lost it encloses nothing.
+TEST(RCDTMesherUnmeshedSurfaceTest, VolumeMeshWithoutTetrahedraIsRefused)
+{
+    TopoDS_Compound tinySphereBesideLooseFace;
+    BRep_Builder builder;
+    builder.MakeCompound(tinySphereBesideLooseFace);
+    builder.Add(tinySphereBesideLooseFace, buildTinySphere());
+    builder.Add(tinySphereBesideLooseFace, BRepBuilderAPI_MakeFace(gp_Pln(), 0.0, 10.0, 0.0, 10.0).Shape());
+    Readers::TopoDS_ShapeConverter converter(tinySphereBesideLooseFace);
+    RCDTMesher mesher(converter.getGeometryCollection(), converter.getTopology(),
+                      Geometry3D::DiscretizationSettings3D(2, std::nullopt));
+
+    EXPECT_EQ(thrownErrorCode([&] { mesher.meshVolume(); }), OpenLoom::MeshException::ErrorCode::GENERATION_FAILED);
+
+    EXPECT_EQ(mesher.getVolumeMesh(), nullptr);
+    EXPECT_EQ(mesher.getSurfaceMesh(), nullptr);
+    ASSERT_NE(mesher.getBoundaryDefects(), nullptr);
+    EXPECT_EQ(mesher.getBoundaryDefects()->unmeshedSurfaceIds.size(), 1u);
+}
+
+// ============================================================================
 // SurfaceMesher3D / VolumeMesher3D forward the report
 // ============================================================================
 
@@ -421,7 +565,7 @@ TEST(SurfaceMesher3DBoundaryDefectsTest, NullBeforeMeshingAndReportedAfter)
     EXPECT_EQ(mesher.getBoundaryDefects(), nullptr);
     mesher.mesh();
     ASSERT_NE(mesher.getBoundaryDefects(), nullptr);
-    EXPECT_TRUE(mesher.getBoundaryDefects()->defects.empty());
+    EXPECT_TRUE(mesher.getBoundaryDefects()->isClean());
 }
 
 TEST(VolumeMesher3DBoundaryDefectsTest, NullBeforeMeshingAndReportedAfter)
@@ -433,7 +577,7 @@ TEST(VolumeMesher3DBoundaryDefectsTest, NullBeforeMeshingAndReportedAfter)
     EXPECT_EQ(mesher.getBoundaryDefects(), nullptr);
     mesher.mesh();
     ASSERT_NE(mesher.getBoundaryDefects(), nullptr);
-    EXPECT_TRUE(mesher.getBoundaryDefects()->defects.empty());
+    EXPECT_TRUE(mesher.getBoundaryDefects()->isClean());
 }
 
 // ============================================================================

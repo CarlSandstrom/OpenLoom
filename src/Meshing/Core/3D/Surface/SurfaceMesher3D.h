@@ -37,7 +37,7 @@ class ISurfaceMesher3D;
  *   SurfaceMesher3D mesher(geometry, topology, discretizationSettings, qualitySettings);
  *   mesher.mesh();
  *   const SurfaceMesh3D& result = *mesher.getMesh();
- *   bool clean = mesher.getBoundaryDefects()->defects.empty();
+ *   bool clean = mesher.getBoundaryDefects()->isClean();
  * @endcode
  */
 class SurfaceMesher3D
@@ -63,13 +63,16 @@ public:
     SurfaceMesher3D& operator=(SurfaceMesher3D&&) noexcept;
 
     /// Runs the surface meshing pipeline. May only be called once per instance.
+    /// Throws if two triangles are folded onto each other or no surface received
+    /// any triangles.
     void mesh();
 
     /// The mesh built by mesh(); nullptr until it has run.
     const SurfaceMesh3D* getMesh() const;
 
-    /// The boundary defects of the mesh built by mesh(), empty for a clean
-    /// one; nullptr until mesh() has audited its boundary.
+    /// The boundary defects and unmeshed surfaces of the mesh built by mesh()
+    /// (BoundaryDefectReport3D::isClean() when there are none); nullptr until
+    /// mesh() has audited its boundary.
     const BoundaryDefectReport3D* getBoundaryDefects() const;
 
 private:

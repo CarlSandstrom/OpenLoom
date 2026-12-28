@@ -134,7 +134,7 @@ void expectMeshesUnitVolumeWithoutDefects(const TopoDS_Shape& shape)
     mesher.meshVolume();
 
     EXPECT_NEAR(computeVolume(*mesher.getVolumeMesh()), 1.0, 1e-9);
-    EXPECT_TRUE(mesher.getBoundaryDefects()->defects.empty());
+    EXPECT_TRUE(mesher.getBoundaryDefects()->isClean());
 }
 
 } // namespace

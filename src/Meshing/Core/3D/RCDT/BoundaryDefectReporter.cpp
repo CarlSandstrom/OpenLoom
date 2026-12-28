@@ -6,6 +6,7 @@
 #include "Meshing/Data/3D/MeshData3D.h"
 #include "Topology/Topology3D.h"
 
+#include <spdlog/fmt/ranges.h>
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
@@ -70,14 +71,20 @@ size_t BoundaryDefectReporter::count(const BoundaryDefectReport3D& report, Bound
 
 void BoundaryDefectReporter::logSummary(const BoundaryDefectReport3D& report)
 {
-    if (report.defects.empty()) return;
-
-    spdlog::warn("RCDTMesher: boundary defects -- {} missing face, {} excess face, {} surface mismatch, {} folded{}",
-                 count(report, BoundaryDefectKind3D::MissingFace),
-                 count(report, BoundaryDefectKind3D::ExcessFace),
-                 count(report, BoundaryDefectKind3D::SurfaceMismatch),
-                 count(report, BoundaryDefectKind3D::FoldedFaces),
-                 belowMinimumFeatureWidthSuffix(report));
+    if (!report.defects.empty())
+    {
+        spdlog::warn("RCDTMesher: boundary defects -- {} missing face, {} excess face, {} surface mismatch, {} folded{}",
+                     count(report, BoundaryDefectKind3D::MissingFace),
+                     count(report, BoundaryDefectKind3D::ExcessFace),
+                     count(report, BoundaryDefectKind3D::SurfaceMismatch),
+                     count(report, BoundaryDefectKind3D::FoldedFaces),
+                     belowMinimumFeatureWidthSuffix(report));
+    }
+    if (!report.unmeshedSurfaceIds.empty())
+    {
+        spdlog::warn("RCDTMesher: surfaces without triangles in the mesh ({}): {}", report.unmeshedSurfaceIds.size(),
+                     fmt::join(report.unmeshedSurfaceIds, ", "));
+    }
 }
 
 namespace

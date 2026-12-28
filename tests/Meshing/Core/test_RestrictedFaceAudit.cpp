@@ -7,7 +7,17 @@
 #include "Meshing/Data/3D/MeshData3D.h"
 #include "Meshing/Data/3D/MeshMutator3D.h"
 #include "Meshing/Data/CurveSegmentManager.h"
+#include "Readers/OpenCascade/TopoDS_ShapeConverter.h"
 #include "Topology/CompositeSurfaceCollection.h"
+#include "Topology/CompositeTopologyBuilder.h"
+#include "Topology/Topology3D.h"
+
+#include <BRepPrimAPI_MakeCylinder.hxx>
+
+#include <algorithm>
+#include <cstddef>
+#include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -241,4 +251,78 @@ TEST(RestrictedFaceAuditTest, FindFoldedEdges_FoldWithinOneOfTheCurvesSurfaces_I
     ASSERT_EQ(folded.size(), 1u);
     EXPECT_TRUE(folded.front().edge == EdgeKey(setup.bottom, setup.top));
     EXPECT_EQ(folded.front().surfaceId, "surface_a");
+}
+
+// ============================================================================
+// RestrictedFaceAuditTest -- findUnmeshedSurfaces
+//
+// The checks above see a surface without a single restricted face only through
+// a neighbour, so it has to be found from the topology.
+// ============================================================================
+
+namespace
+{
+
+// The three surfaces of a cylinder: its side and its two end caps. Only the
+// topology is read, so the restricted faces may have any nodes.
+struct CylinderSurfaces
+{
+    Readers::TopoDS_ShapeConverter converter{BRepPrimAPI_MakeCylinder(1.0, 2.0).Shape()};
+    std::vector<std::string> ids = converter.getTopology().getAllSurfaceIds();
+
+    CylinderSurfaces() { std::ranges::sort(ids); }
+
+    // All three surfaces as one composite.
+    Topology3D::Topology3D buildTopologyWithComposite(const std::string& compositeId) const
+    {
+        return Topology3D::CompositeTopologyBuilder::build(converter.getTopology(), {{compositeId, ids}});
+    }
+};
+
+// One restricted face on each of the given surfaces.
+RestrictedFaceMap facesOn(const std::vector<std::string>& surfaceIds)
+{
+    RestrictedFaceMap faces;
+    for (std::size_t index = 0; index < surfaceIds.size(); ++index)
+        faces[FaceKey(NodeId{3 * index}, NodeId{3 * index + 1}, NodeId{3 * index + 2})] = surfaceIds[index];
+    return faces;
+}
+
+} // namespace
+
+TEST(RestrictedFaceAuditTest, FindUnmeshedSurfaces_SurfaceWithoutAFaceIsReturned)
+{
+    CylinderSurfaces surfaces;
+    ASSERT_EQ(surfaces.ids.size(), 3u);
+
+    auto unmeshed =
+        RestrictedFaceAudit::findUnmeshedSurfaces(facesOn({surfaces.ids[1]}), surfaces.converter.getTopology());
+
+    EXPECT_EQ(unmeshed, (std::vector<std::string>{surfaces.ids[0], surfaces.ids[2]}));
+}
+
+TEST(RestrictedFaceAuditTest, FindUnmeshedSurfaces_EverySurfaceCovered_Empty)
+{
+    CylinderSurfaces surfaces;
+
+    auto unmeshed =
+        RestrictedFaceAudit::findUnmeshedSurfaces(facesOn(surfaces.ids), surfaces.converter.getTopology());
+
+    EXPECT_TRUE(unmeshed.empty());
+}
+
+TEST(RestrictedFaceAuditTest, FindUnmeshedSurfaces_CompositeWithAFaceOnOneMember_Empty)
+{
+    CylinderSurfaces surfaces;
+    auto topology = surfaces.buildTopologyWithComposite("whole");
+
+    EXPECT_TRUE(RestrictedFaceAudit::findUnmeshedSurfaces(facesOn({surfaces.ids[0]}), topology).empty());
+}
+
+TEST(RestrictedFaceAuditTest, FindUnmeshedSurfaces_CompositeWithoutAFaceIsReturnedOnce)
+{
+    CylinderSurfaces surfaces;
+    auto topology = surfaces.buildTopologyWithComposite("whole");
+
+    EXPECT_EQ(RestrictedFaceAudit::findUnmeshedSurfaces({}, topology), std::vector<std::string>{"whole"});
 }
