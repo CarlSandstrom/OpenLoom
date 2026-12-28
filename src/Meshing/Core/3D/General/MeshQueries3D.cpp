@@ -4,7 +4,6 @@
 #include "Meshing/Core/3D/General/RobustPredicates3D.h"
 #include "Meshing/Data/3D/Node3D.h"
 #include "Meshing/Data/Base/MeshConnectivity.h"
-#include <algorithm>
 #include <array>
 #include <deque>
 #include <map>
@@ -139,7 +138,7 @@ std::optional<ElementId> findContainingTetrahedron(const Point3D& point,
     auto start = startElements.empty() ? elements.begin()->first : startElements.front();
     if (auto containing = walkToPoint(point, start, meshData, connectivity)) return containing;
 
-    // The mesh need not be convex, so a walk that left it does not prove that point is outside.
+    // A walk that gave up does not prove that point is outside: the mesh need not be convex.
     for (auto& [elementId, element] : elements)
     {
         if (containsPoint(dynamic_cast<const TetrahedronElement&>(*element), point, meshData)) return elementId;

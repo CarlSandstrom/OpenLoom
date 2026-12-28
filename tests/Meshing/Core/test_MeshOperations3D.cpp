@@ -34,6 +34,7 @@ struct WeightedPoint
 };
 
 std::vector<WeightedPoint> pointsWithManyTies();
+std::vector<Point3D> positionsOf(const std::vector<WeightedPoint>& points);
 bool contains(const std::array<Point3D, 4>& corners, const Point3D& point);
 std::set<ElementId> conflictRegionByFullScan(const MeshData3D& meshData, const WeightedPoint& point);
 
@@ -59,14 +60,6 @@ protected:
         auto tet = std::make_unique<TetrahedronElement>(
             std::array<NodeId, 4>{n0, n1, n2, n3});
         return mutator_->addElement(std::move(tet));
-    }
-
-    void createBoundingTetrahedron(MeshOperations3D& operations, const std::vector<WeightedPoint>& points)
-    {
-        std::vector<Point3D> positions;
-        for (auto& point : points)
-            positions.push_back(point.position);
-        operations.createBoundingTetrahedron(positions);
     }
 
     MeshData3D meshData_;
@@ -163,7 +156,7 @@ TEST_F(MeshOperations3DTest, FindConflictingTetrahedraMatchesFullScan)
 {
     MeshOperations3D operations(meshData_, *mutator_, *connectivity_);
     auto points = pointsWithManyTies();
-    createBoundingTetrahedron(operations, points);
+    operations.createBoundingTetrahedron(positionsOf(points));
 
     for (size_t i = 0; i < points.size(); ++i)
     {
@@ -181,7 +174,7 @@ TEST_F(MeshOperations3DTest, FindConflictingTetrahedraDoesNotDependOnTheStart)
 {
     MeshOperations3D operations(meshData_, *mutator_, *connectivity_);
     auto points = pointsWithManyTies();
-    createBoundingTetrahedron(operations, points);
+    operations.createBoundingTetrahedron(positionsOf(points));
     for (auto& [position, weight] : points)
         ASSERT_TRUE(operations.insertVertexBowyerWatson(position, {}, weight).has_value());
 
@@ -605,6 +598,14 @@ std::vector<WeightedPoint> pointsWithManyTies()
     for (size_t i = 0; i < positions.size(); ++i)
         points.push_back({positions[i], i % 3 == 0 ? WEIGHT : 0.0});
     return points;
+}
+
+std::vector<Point3D> positionsOf(const std::vector<WeightedPoint>& points)
+{
+    std::vector<Point3D> positions;
+    for (auto& point : points)
+        positions.push_back(point.position);
+    return positions;
 }
 
 /// Whether point lies inside the tetrahedron or on its boundary.
