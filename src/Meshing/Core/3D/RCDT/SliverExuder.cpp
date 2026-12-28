@@ -21,6 +21,7 @@
 #include <optional>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 namespace Meshing
 {
@@ -124,8 +125,15 @@ bool SliverExuder::pumpVertex(NodeId nodeId)
 {
     auto& meshData = context_->getMeshData();
     if (isBoundingNode(nodeId, meshData) || protectingBallNodes_.contains(nodeId)) return false;
+    if (wouldFailAgain(nodeId)) return false;
 
-    auto candidates = findCandidates(nodeId);
+    WeightIncreaseRegion region(nodeId, meshData, context_->getConnectivity());
+    auto candidates = findCandidates(nodeId, region);
+    if (candidates.empty())
+    {
+        rememberFailure(nodeId, region);
+        return false;
+    }
     std::sort(candidates.begin(), candidates.end(),
               [](const Candidate& left, const Candidate& right)
               { return left.worstAngle > right.worstAngle; });
@@ -134,11 +142,41 @@ bool SliverExuder::pumpVertex(NodeId nodeId)
     return false;
 }
 
+/// Whether the last attempt to pump nodeId found no candidate and everything it
+/// looked at is still there, so that repeating it would find none either.
+///
+/// This is exact. An attempt reads only the remembered tetrahedra, the positions
+/// and weights of their nodes, and the restricted faces, which are constant.
+/// Positions never move, a weight changes only together with the removal of the
+/// vertex's whole star, and element ids are never reused.
+bool SliverExuder::wouldFailAgain(NodeId nodeId)
+{
+    auto entry = failedAttempts_.find(nodeId);
+    if (entry == failedAttempts_.end()) return false;
+    auto& meshData = context_->getMeshData();
+    if (std::ranges::all_of(entry->second,
+                            [&meshData](ElementId elementId) { return meshData.getElement(elementId) != nullptr; }))
+        return true;
+    failedAttempts_.erase(entry);
+    return false;
+}
+
+/// Only for attempts without a candidate. One whose candidates were all undone
+/// has to be repeated: undoing gives the restored tetrahedra new ids, and ids
+/// decide the order of slivers with equal angles.
+void SliverExuder::rememberFailure(NodeId nodeId, const WeightIncreaseRegion& region)
+{
+    auto lookedAt = region.getElements();
+    auto& rejected = region.getRejectedNeighbours();
+    lookedAt.insert(lookedAt.end(), rejected.begin(), rejected.end());
+    failedAttempts_.emplace(nodeId, std::move(lookedAt));
+}
+
 /// Every tried weight, between the vertex's current weight and the limit,
 /// whose retriangulation is valid and improves the worst angle among the
 /// tetrahedra it replaces. Weights that replace the same tetrahedra are listed
-/// one by one, with equal angles.
-std::vector<SliverExuder::Candidate> SliverExuder::findCandidates(NodeId nodeId) const
+/// one by one, with equal angles. Grows region, nodeId's, to the highest weight.
+std::vector<SliverExuder::Candidate> SliverExuder::findCandidates(NodeId nodeId, WeightIncreaseRegion& region) const
 {
     auto& meshData = context_->getMeshData();
     auto& connectivity = context_->getConnectivity();
@@ -154,7 +192,6 @@ std::vector<SliverExuder::Candidate> SliverExuder::findCandidates(NodeId nodeId)
 
     std::vector<Candidate> candidates;
     if (maximumWeight <= currentWeight) return candidates;
-    WeightIncreaseRegion region(nodeId, meshData, connectivity);
     std::optional<double> worstAngle;
     for (int step = 1; step <= WEIGHT_STEPS; ++step)
     {

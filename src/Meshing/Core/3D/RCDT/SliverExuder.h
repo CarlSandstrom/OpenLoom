@@ -5,6 +5,7 @@
 #include "Meshing/Core/3D/RCDT/RestrictedFaceTypes.h"
 
 #include <array>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -12,6 +13,7 @@
 namespace Meshing
 {
 class MeshingContext3D;
+class WeightIncreaseRegion;
 class WeightedDualRestriction;
 } // namespace Meshing
 
@@ -62,10 +64,15 @@ private:
     const RestrictedFaceMap* restrictedFaces_;
     double sliverAngleDegrees_;
     std::unordered_set<NodeId> protectingBallNodes_;
+    /// For each vertex whose last attempt found no candidate, every tetrahedron
+    /// the attempt looked at.
+    std::unordered_map<NodeId, std::vector<ElementId>> failedAttempts_;
 
     std::vector<std::pair<double, ElementId>> findSlivers() const;
     bool pumpVertex(NodeId nodeId);
-    std::vector<Candidate> findCandidates(NodeId nodeId) const;
+    bool wouldFailAgain(NodeId nodeId);
+    void rememberFailure(NodeId nodeId, const WeightIncreaseRegion& region);
+    std::vector<Candidate> findCandidates(NodeId nodeId, WeightIncreaseRegion& region) const;
     bool apply(NodeId nodeId, const Candidate& candidate);
     bool keepsRestriction(NodeId nodeId, const std::unordered_set<FaceKey, FaceKeyHash>& oldFaces) const;
     void restore(NodeId nodeId, double weight, const std::vector<std::array<NodeId, 4>>& removed);
