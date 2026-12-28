@@ -106,7 +106,7 @@ void SurfaceDelaunayRefiner::classifyAllFaces()
 
         for (auto& face : facesOf(*tetrahedron))
         {
-            if (seen.insert(face).second) reclassify(face);
+            if (seen.insert(face).second) record(face, restrict(face));
         }
     }
 }
@@ -118,14 +118,18 @@ void SurfaceDelaunayRefiner::forget(const FaceKey& face)
     droppedFaces_.erase(face);
 }
 
-void SurfaceDelaunayRefiner::reclassify(const FaceKey& face)
+std::optional<RestrictedFacet> SurfaceDelaunayRefiner::restrict(const FaceKey& face) const
+{
+    return restriction_.restrict(face, context_->getMeshData(), context_->getConnectivity());
+}
+
+void SurfaceDelaunayRefiner::record(const FaceKey& face, const std::optional<RestrictedFacet>& classification)
 {
     forget(face);
-    auto facet = restriction_.restrict(face, context_->getMeshData(), context_->getConnectivity());
-    if (!facet) return;
+    if (!classification) return;
 
-    facets_.emplace(face, *facet);
-    if (auto badness = criteria_.findBadness(face, *facet, context_->getMeshData()))
+    facets_.emplace(face, *classification);
+    if (auto badness = criteria_.findBadness(face, *classification, context_->getMeshData()))
     {
         badness_.emplace(face, *badness);
         queue_.emplace(*badness, face);
@@ -178,6 +182,19 @@ void SurfaceDelaunayRefiner::insert(const Point3D& point,
     auto newNodeId =
         context_->getOperations().insertVertexBowyerWatson(point, std::move(conflictRegion), std::move(geometryIds));
     ++insertionCount_;
+
+    // A face shared by two of these tetrahedra comes up more than once, but the
+    // mesh no longer changes, so restrict() is asked only the first time. The
+    // face is still recorded again each time: the erasing and inserting decide
+    // the iteration order of facets_, and with it the order of the output
+    // triangles (OPE-213).
+    std::unordered_map<FaceKey, std::optional<RestrictedFacet>, FaceKeyHash> classifications;
+    auto reclassify = [&](const FaceKey& face)
+    {
+        auto [classification, isNew] = classifications.try_emplace(face);
+        if (isNew) classification->second = restrict(face);
+        record(face, classification->second);
+    };
 
     auto& connectivity = context_->getConnectivity();
     for (auto& cavityFace : cavityFaces)
