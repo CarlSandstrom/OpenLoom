@@ -10,6 +10,7 @@
 namespace Meshing
 {
 
+class MeshConnectivity;
 class MeshData3D;
 class MeshMutator3D;
 
@@ -23,7 +24,13 @@ class MeshMutator3D;
 class MeshOperations3D
 {
 public:
-    MeshOperations3D(MeshData3D& meshData, MeshMutator3D& mutator);
+    /**
+     * @param meshData The mesh to operate on
+     * @param mutator Mutator of meshData
+     * @param connectivity Adjacency of meshData, the one mutator keeps current
+     * (MeshMutator3D::setConnectivity())
+     */
+    MeshOperations3D(MeshData3D& meshData, MeshMutator3D& mutator, const MeshConnectivity& connectivity);
 
     /**
      * @brief Create a bounding tetrahedron that contains all given points
@@ -46,20 +53,23 @@ public:
      * @param weight The vertex's regular-triangulation weight (0 for an
      * ordinary, unweighted vertex -- see Node3D::getWeight() and
      * RegularPredicates3D)
+     * @param searchStart A node near the point, passed on to
+     * MeshQueries3D::findConflictingTetrahedra(). Affects only the time taken, not the mesh
      * @return Node ID of the inserted vertex; nullopt, with the mesh untouched,
      * when no tetrahedron conflicts with the point -- it is hidden by a heavier
      * vertex, or lies outside the triangulation
      */
     std::optional<NodeId> insertVertexBowyerWatson(const Point3D& point,
                                                    const std::vector<std::string>& geometryIds = {},
-                                                   double weight = 0.0);
+                                                   double weight = 0.0,
+                                                   NodeId searchStart = NodeId::INVALID);
 
     /**
      * @brief Insert a vertex using 3D Bowyer-Watson algorithm with pre-computed conflicting tetrahedra
      *
      * Overload for callers that have already computed the conflicting-tetrahedra set
      * (e.g. SurfaceDelaunayRefiner, which grows it locally and reads the cavity's faces
-     * before calling this). Avoids a redundant findConflictingTetrahedra() scan.
+     * before calling this). Avoids a redundant findConflictingTetrahedra() search.
      *
      * @param point The 3D point to insert
      * @param conflictingTetrahedra Pre-computed result of findConflictingTetrahedra(point, weight);

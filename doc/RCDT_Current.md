@@ -77,6 +77,7 @@ A `CurveSegment [a, b]` is a straight mesh edge whose endpoints are consecutive 
 
 **R1.3 — Build weighted Delaunay tetrahedralization** (`Delaunay3D`, Bowyer-Watson, regular)
 - Same incremental Bowyer-Watson as the historical path — conflict region, cavity boundary, remove and reconnect — but the in-sphere test is now the weighted (regular) predicate, and a point hidden by an existing ball is refused rather than inserted.
+- The conflict region is searched for locally (`MeshQueries3D::findConflictingTetrahedra`): walk from a tetrahedron at the node inserted last to one containing the point, then grow across shared faces through the tetrahedra that conflict. The full scan of the mesh remains only as the fallback for a walk that fails.
 - The bounding supertet is kept, not removed, through all of refinement: every convex-hull face keeps a neighbour to fall back on, and every restricted face keeps tetrahedra on both sides so its dual edge is always defined. Removed at the very end by `AmbientTetrahedronRemover`.
 
 **R1.4 — Build curve segment manager** (`CurveSegmentBuilder`)
