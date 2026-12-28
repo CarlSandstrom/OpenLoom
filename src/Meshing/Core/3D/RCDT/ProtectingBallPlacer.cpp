@@ -147,14 +147,14 @@ double discretizationSpacingAt(const Curve& curve, double arc)
     return breaks[segment] - breaks[segment - 1];
 }
 
-/// The ball inside the curve at an arc position: its radius is size, capped by
+/// The ball inside the curve at an arc position: its radius is wantedRadius, capped by
 /// the maximum radius and the surfaces near it, and never below the minimum size.
-Ball ballAt(const Curve& curve, double arc, double size)
+Ball ballAt(const Curve& curve, double arc, double wantedRadius)
 {
     auto point = pointAt(curve, arc);
     auto surfaceCapRadius = surfaceCapRadiusAt(curve.cap, point, curve.cornerIds);
     auto largestRadius = std::min(curve.maximumRadius, flooredCap(curve.cap, point, surfaceCapRadius));
-    auto radius = std::max(std::min(size, largestRadius), curve.cap.floor);
+    auto radius = std::max(std::min(wantedRadius, largestRadius), curve.cap.floor);
     return {.arc = arc, .point = point, .radius = radius, .surfaceCapRadius = surfaceCapRadius, .cornerId = {}};
 }
 
@@ -240,8 +240,9 @@ std::vector<Ball> insertBalls(const Curve& curve, const Ball& startBall, const B
     auto estimate = std::ceil(2.0 * (span - NEIGHBOUR_SPACING_FACTOR * largeRadius) /
                               (NEIGHBOUR_SPACING_FACTOR * (smallRadius + largeRadius)));
     std::size_t ballCount = estimate > 0.0 ? static_cast<std::size_t>(estimate) : 0;
-    // The midpoint ball below could not be used, and sizing it is slow.
-    if (ballCount == 0) return spacedBalls(curve, startBall, endBall, closedLoop, 0);
+    // A gap this short is never split at its midpoint, and sizing a ball there
+    // is slow. spacedBalls may still place one ball.
+    if (ballCount == 0) return spacedBalls(curve, startBall, endBall, closedLoop, ballCount);
 
     // Place a ball at the midpoint with the local size first, so the size
     // function is followed instead of interpolated between the ends: CGAL
