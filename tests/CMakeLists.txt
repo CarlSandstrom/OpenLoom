@@ -61,6 +61,7 @@ set(TEST_SOURCES
     Meshing/Core/test_SliverExuder.cpp
     Meshing/Core/test_SliverPerturber.cpp
     Meshing/Core/test_SliverSwapper.cpp
+    Meshing/Core/test_WeightIncreaseRegion.cpp
     Meshing/Core/test_SurfaceMesh3D.cpp
     Meshing/Core/test_SurfaceMeshSmoother.cpp
     Meshing/Core/test_UnreferencedNodeRemover.cpp

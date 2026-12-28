@@ -86,11 +86,11 @@ public:
     /**
      * @brief Raise an existing vertex's weight and retriangulate around it
      *
-     * Removes cavity (RegularConflictRegion::findForWeightIncrease() for the
-     * same vertex and weight), sets the weight, and fans the vertex onto the
-     * cavity boundary. The caller makes sure no other vertex is hidden (each
-     * vertex of the cavity lies on its boundary) and no boundary face is
-     * coplanar with the vertex.
+     * Removes cavity (a WeightIncreaseRegion grown to newWeight for the same
+     * vertex), sets the weight, and fans the vertex onto the cavity boundary.
+     * The caller makes sure no other vertex is hidden (each vertex of the
+     * cavity lies on its boundary) and no boundary face is coplanar with the
+     * vertex.
      *
      * @return The tetrahedra removed, as node arrays, so the caller can
      * restore them
