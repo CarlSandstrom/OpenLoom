@@ -60,14 +60,17 @@ plane. Returning none instead left the faces around such a tetrahedron without
 a dual edge: all 38 of HexNutChamfered's holes (OPE-186).
 
 ### Bowyer-Watson incremental insertion
-`Core/3D/General/MeshOperations3D`, `Core/3D/Volume/Delaunay3D`, `Core/3D/General/RegularConflictRegion`
+`Core/3D/General/MeshOperations3D`, `Core/3D/General/MeshQueries3D`, `Core/3D/Volume/Delaunay3D`, `Core/3D/General/RegularConflictRegion`
 
 Find the conflict region (elements whose orthosphere contains the point),
 extract its boundary (faces appearing in exactly one conflicting element),
 remove the conflicting elements, connect the new point to each boundary face.
-The refiners grow the region locally from the tetrahedra next to the facet or
-tetrahedron being refined, which in a regular triangulation finds the same
-connected set as a full scan. A point **hidden** by an existing vertex
+The region is grown across shared faces from a tetrahedron known to be near the
+point, which in a regular triangulation finds the same connected set as a full
+scan. The refiners start from the tetrahedra next to the facet or tetrahedron
+being refined. The initial triangulation starts from the tetrahedron containing
+the point, found by walking there from the node inserted last: from each
+tetrahedron, cross a face that has the point beyond it (OPE-293). A point **hidden** by an existing vertex
 (`|p − v|² ≤ w_v`, inside its protecting ball) or coincident with one is
 refused: it would not be a vertex of the regular triangulation.
 
