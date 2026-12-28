@@ -100,8 +100,8 @@ public:
         std::vector<std::size_t> edgeIndices;
         Point2D parameterStep;
         std::vector<SurfaceSample> samples; // inside the trimmed boundary only
-        // By exact (u, v), the answers found so far.
-        mutable std::map<std::pair<double, double>, bool> withinTrimmedBoundary = {};
+        // The answers of isUVWithinTrimmedBoundary so far, by exact (u, v).
+        mutable std::map<std::pair<double, double>, bool> trimAnswersByParameters = {};
     };
 
     NonIncidentSurfaceDistance(const Geometry3D::GeometryCollection3D& geometry,

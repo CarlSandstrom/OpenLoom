@@ -38,7 +38,7 @@ std::vector<SurfaceSample> sampleSurface(const Geometry3D::ISurface3D& surface, 
 std::unordered_map<std::string, std::vector<std::string>> cornerIdsByComposite(const Topology3D::Topology3D& topology);
 bool sharesCorner(const SampledSurface& surface, const std::vector<std::string>& cornerIds);
 double refineOnEdge(const SampledEdge& edge, const EdgeSample& sample, const Point3D& point, double best);
-bool isWithinTrimmedBoundary(const SampledSurface& surface, double u, double v);
+bool isWithinTrimmedBoundaryCached(const SampledSurface& surface, double u, double v);
 double refineOnSurface(const SampledSurface& surface, const SurfaceSample& sample, const Point3D& point, double best);
 
 } // namespace
@@ -235,10 +235,10 @@ double refineOnEdge(const SampledEdge& edge, const EdgeSample& sample, const Poi
     return nearest;
 }
 
-/// The surface's own answer, asked for once per point.
-bool isWithinTrimmedBoundary(const SampledSurface& surface, double u, double v)
+/// The surface's isUVWithinTrimmedBoundary, asked only once per (u, v).
+bool isWithinTrimmedBoundaryCached(const SampledSurface& surface, double u, double v)
 {
-    auto& answers = surface.withinTrimmedBoundary;
+    auto& answers = surface.trimAnswersByParameters;
     auto found = answers.find({u, v});
     if (found != answers.end()) return found->second;
 
@@ -271,7 +271,7 @@ double refineOnSurface(const SampledSurface& surface, const SurfaceSample& sampl
             auto u = std::clamp(centre.x() + offset[0] * step.x(), bounds.getUMin(), bounds.getUMax());
             auto v = std::clamp(centre.y() + offset[1] * step.y(), bounds.getVMin(), bounds.getVMax());
             auto candidateDistance = (surface.surface->getPoint(u, v) - point).norm();
-            if (candidateDistance >= nearest || !isWithinTrimmedBoundary(surface, u, v)) continue;
+            if (candidateDistance >= nearest || !isWithinTrimmedBoundaryCached(surface, u, v)) continue;
             nearest = candidateDistance;
             parameters = Point2D(u, v);
         }

@@ -150,6 +150,9 @@ TEST(NonIncidentSurfaceDistanceTest, CompositeMembersShareTheirCorners)
     EXPECT_NEAR(withComposite.distance(point, corners), std::sqrt(1.25), RELATIVE_TOLERANCE);
 }
 
+// An instance remembers trim answers between queries. The queries refine on
+// the same surfaces from different points and with different surfaces excluded,
+// so an answer kept for the wrong point or surface would show.
 TEST(NonIncidentSurfaceDistanceTest, RepeatedQueriesMatchAFreshInstance)
 {
     struct Query

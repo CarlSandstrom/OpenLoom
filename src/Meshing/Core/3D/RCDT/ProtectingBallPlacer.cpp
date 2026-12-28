@@ -61,7 +61,7 @@ struct Ball
     double arc;
     Point3D point;
     double radius;
-    double surfaceCapRadius; // surfaceCapRadiusAt the ball's point, before the floor
+    double surfaceCapRadius; // from surfaceCapRadiusAt; may be below the minimum size
     std::string cornerId;    // empty for a ball inside the curve
     bool atMinimumSize = false;
     bool atTangentCorner = false;     // a corner where two of its curves are G1-tangent
@@ -139,7 +139,7 @@ Point3D pointAt(const Curve& curve, double arc)
 }
 
 /// The discretization's spacing at an arc position.
-double sizeAt(const Curve& curve, double arc)
+double discretizationSpacingAt(const Curve& curve, double arc)
 {
     auto& breaks = curve.sizeBreaks;
     auto upper = std::upper_bound(breaks.begin(), breaks.end(), arc);
@@ -155,7 +155,7 @@ Ball ballAt(const Curve& curve, double arc, double size)
     auto surfaceCapRadius = surfaceCapRadiusAt(curve.cap, point, curve.cornerIds);
     auto largestRadius = std::min(curve.maximumRadius, flooredCap(curve.cap, point, surfaceCapRadius));
     auto radius = std::max(std::min(size, largestRadius), curve.cap.floor);
-    return {arc, point, radius, surfaceCapRadius, {}};
+    return {.arc = arc, .point = point, .radius = radius, .surfaceCapRadius = surfaceCapRadius, .cornerId = {}};
 }
 
 /// The existing discretization's points along the curve, as arc positions
@@ -240,8 +240,8 @@ std::vector<Ball> insertBalls(const Curve& curve, const Ball& startBall, const B
     auto estimate = std::ceil(2.0 * (span - NEIGHBOUR_SPACING_FACTOR * largeRadius) /
                               (NEIGHBOUR_SPACING_FACTOR * (smallRadius + largeRadius)));
     std::size_t ballCount = estimate > 0.0 ? static_cast<std::size_t>(estimate) : 0;
-    if (ballCount == 0)
-        return spacedBalls(curve, startBall, endBall, closedLoop, ballCount);
+    // The midpoint ball below could not be used, and sizing it is slow.
+    if (ballCount == 0) return spacedBalls(curve, startBall, endBall, closedLoop, 0);
 
     // Place a ball at the midpoint with the local size first, so the size
     // function is followed instead of interpolated between the ends: CGAL
@@ -253,7 +253,7 @@ std::vector<Ball> insertBalls(const Curve& curve, const Ball& startBall, const B
     // 0.8 there (OPE-186). The midpoint must lie outside both end balls, or
     // its ball would be hidden.
     auto middleArc = startBall.arc + span / 2.0;
-    auto middle = ballAt(curve, middleArc, sizeAt(curve, middleArc));
+    auto middle = ballAt(curve, middleArc, discretizationSpacingAt(curve, middleArc));
     auto oversizedMiddle = middle.radius < (smallRadius + largeRadius) / 2.0 &&
                            (middle.point - startBall.point).norm() > startBall.radius &&
                            (middle.point - endBall.point).norm() > endBall.radius;
@@ -628,8 +628,12 @@ std::map<std::string, Ball> placeCorners(const std::vector<Curve>& curves,
         auto surfaceCapRadius = surfaceCapRadiusAt(cap, point, {cornerId});
         auto largestRadius = std::min(nearest / 3.0, flooredCap(cap, point, surfaceCapRadius));
         auto radius = std::max(std::min(std::max(cornerSize, floor), largestRadius), cap.floor);
-        corners[cornerId] = Ball{0.0, point, radius, surfaceCapRadius, cornerId};
-        corners[cornerId].atTangentCorner = floor > 0.0;
+        corners[cornerId] = {.arc = 0.0,
+                             .point = point,
+                             .radius = radius,
+                             .surfaceCapRadius = surfaceCapRadius,
+                             .cornerId = cornerId,
+                             .atTangentCorner = floor > 0.0};
     }
     return corners;
 }
