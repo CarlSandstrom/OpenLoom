@@ -55,7 +55,7 @@ private:
     /// How many of elements_, from the front, have had their neighbours visited.
     std::size_t expandedCount_ = 0;
 
-    void addIfConflicting(ElementId elementId, double weight);
+    void addToRegionOrRejected(ElementId elementId, double weight);
 };
 
 } // namespace Meshing

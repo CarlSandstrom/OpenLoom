@@ -20,7 +20,8 @@ namespace Meshing
  * @brief The conflict region of a point in the weighted (regular)
  * tetrahedralization, and CGAL's test for whether the point may be inserted
  * at all. Shared by the facet and tetrahedron levels of the CGAL-style
- * refinement (SurfaceDelaunayRefiner, TetrahedronDelaunayRefiner).
+ * refinement (SurfaceDelaunayRefiner, TetrahedronDelaunayRefiner). The
+ * conflict test itself also serves WeightIncreaseRegion.
  */
 namespace RegularConflictRegion
 {

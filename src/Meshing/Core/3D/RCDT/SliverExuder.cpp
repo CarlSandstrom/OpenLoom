@@ -154,9 +154,9 @@ bool SliverExuder::wouldFailAgain(NodeId nodeId)
     auto entry = failedAttempts_.find(nodeId);
     if (entry == failedAttempts_.end()) return false;
     auto& meshData = context_->getMeshData();
-    if (std::ranges::all_of(entry->second,
-                            [&meshData](ElementId elementId) { return meshData.getElement(elementId) != nullptr; }))
-        return true;
+    auto unchanged = std::ranges::all_of(entry->second, [&meshData](ElementId elementId)
+                                         { return meshData.getElement(elementId) != nullptr; });
+    if (unchanged) return true;
     failedAttempts_.erase(entry);
     return false;
 }
@@ -169,7 +169,7 @@ void SliverExuder::rememberFailure(NodeId nodeId, const WeightIncreaseRegion& re
     auto lookedAt = region.getElements();
     auto& rejected = region.getRejectedNeighbours();
     lookedAt.insert(lookedAt.end(), rejected.begin(), rejected.end());
-    failedAttempts_.emplace(nodeId, std::move(lookedAt));
+    failedAttempts_.insert_or_assign(nodeId, std::move(lookedAt));
 }
 
 /// Every tried weight, between the vertex's current weight and the limit,
@@ -192,14 +192,18 @@ std::vector<SliverExuder::Candidate> SliverExuder::findCandidates(NodeId nodeId,
 
     std::vector<Candidate> candidates;
     if (maximumWeight <= currentWeight) return candidates;
-    std::optional<double> worstAngle;
+    std::optional<double> improvedAngle;
     for (int step = 1; step <= WEIGHT_STEPS; ++step)
     {
         auto weight = currentWeight + (maximumWeight - currentWeight) * step / WEIGHT_STEPS;
-        if (region.grow(weight) || step == 1)
-            worstAngle = improvedWorstAngle(nodeId, region.getElements(), meshData,
-                                            context_->getOperations().getQueries(), *restrictedFaces_);
-        if (worstAngle) candidates.push_back({weight, *worstAngle});
+        auto grew = region.grow(weight);
+        // The first weight replaces at least the vertex's star, grown or not.
+        if (grew || step == 1)
+        {
+            improvedAngle = improvedWorstAngle(nodeId, region.getElements(), meshData,
+                                               context_->getOperations().getQueries(), *restrictedFaces_);
+        }
+        if (improvedAngle) candidates.push_back({weight, *improvedAngle});
     }
     return candidates;
 }

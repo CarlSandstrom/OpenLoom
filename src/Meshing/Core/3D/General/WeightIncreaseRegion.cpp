@@ -26,7 +26,7 @@ bool WeightIncreaseRegion::grow(double weight)
 {
     auto previousSize = elements_.size();
     for (auto elementId : std::exchange(rejectedNeighbours_, {}))
-        addIfConflicting(elementId, weight);
+        addToRegionOrRejected(elementId, weight);
 
     for (; expandedCount_ < elements_.size(); ++expandedCount_)
     {
@@ -36,13 +36,13 @@ bool WeightIncreaseRegion::grow(double weight)
             auto& [first, second] = connectivity_->getFaceElements(FaceKey(faceNodes));
             for (auto neighbour : {first, second})
                 if (neighbour != ElementId::INVALID && visited_.insert(neighbour).second)
-                    addIfConflicting(neighbour, weight);
+                    addToRegionOrRejected(neighbour, weight);
         }
     }
     return elements_.size() > previousSize;
 }
 
-void WeightIncreaseRegion::addIfConflicting(ElementId elementId, double weight)
+void WeightIncreaseRegion::addToRegionOrRejected(ElementId elementId, double weight)
 {
     auto& tetrahedron = dynamic_cast<const TetrahedronElement&>(*meshData_->getElement(elementId));
     auto conflicting = RegularConflictRegion::conflicts(tetrahedron, point_, weight, *meshData_);
