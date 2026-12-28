@@ -10,6 +10,7 @@ namespace Meshing
 {
 class MeshConnectivity;
 class MeshData3D;
+class TetrahedronElement;
 } // namespace Meshing
 
 namespace Meshing
@@ -23,6 +24,10 @@ namespace Meshing
  */
 namespace RegularConflictRegion
 {
+
+/// Whether point, carrying weight, lies inside or on tetrahedron's
+/// orthosphere. False for a flat tetrahedron, which has none.
+bool conflicts(const TetrahedronElement& tetrahedron, const Point3D& point, double weight, const MeshData3D& meshData);
 
 /// The tetrahedra in conflict with point, grown from seeds across shared
 /// faces. In a regular triangulation that region is connected, so this finds
