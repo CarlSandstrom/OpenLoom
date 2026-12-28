@@ -275,7 +275,10 @@ def mesh_files(step_files, runner, table, log_folder, jobs):
         files = {executor.submit(runner.run, step_files[file], log_folder / (file + ".log")): file
                  for file in sorted(step_files)}
         for future in concurrent.futures.as_completed(files):
-            row = future.result()
+            try:
+                row = future.result()
+            except OSError as error:  # e.g. the name is too long once .log is added
+                row = {"outcome": "crashed", "message": f"not run: {error}"}
             if row is not None:
                 table.append({**row, "file": files[future]})
         return False

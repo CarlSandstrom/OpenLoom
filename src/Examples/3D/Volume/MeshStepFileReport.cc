@@ -1,6 +1,6 @@
 /**
  * @file MeshStepFileReport.cc
- * @brief Mesh one STEP file and write its figures to a report file.
+ * @brief Mesh one STEP file, surface or volume, and write its figures to a report file.
  *
  * The C++ half of scripts/stress-test.py, which runs it once per file
  * and turns the reports into a table. The report has one `key<TAB>value` line
@@ -36,8 +36,8 @@
 namespace
 {
 
-/// scripts/stress-test.py turns these into outcomes, and the keys written below
-/// into columns.
+// scripts/stress-test.py turns these into outcomes, and the keys written below
+// into columns.
 constexpr int EXIT_WRONG_USAGE = 2;
 constexpr int EXIT_REFUSED = 3;
 constexpr int EXIT_OUT_OF_MEMORY = 4;
@@ -188,8 +188,8 @@ void reportTetrahedronQuality(const Meshing::VolumeMesh3D& mesh, std::ostream& f
     auto worstFirst = Meshing::SliverFinder::find(mesh.tetrahedra, mesh.nodes, ANY_ANGLE_DEGREES);
     writeFigure(figures, "worst_dihedral_degrees", worstFirst.front().first);
     writeFigure(figures, "slivers_below_15",
-                std::ranges::count_if(worstFirst, [](const auto& tetrahedron)
-                                      { return tetrahedron.first < SLIVER_ANGLE_DEGREES; }));
+                std::ranges::count_if(worstFirst, [](const auto& angleAndIndex)
+                                      { return angleAndIndex.first < SLIVER_ANGLE_DEGREES; }));
 }
 
 template <typename Value>

@@ -136,6 +136,16 @@ class FakeMesherTest(StressTestCase):
         self.assertEqual(rows["plain.step"]["insertion_cap_reached"], "no")
         self.assertEqual(rows["plain.step"]["solids"], "")
 
+    def test_file_that_cannot_be_run_costs_only_its_own_row(self):
+        too_long_with_log_suffix = "a" * 250 + ".step"
+        self.add_files(too_long_with_log_suffix, "plain.step")
+        self.run_script()
+
+        rows = self.rows_by_file()
+        self.assertEqual(rows[too_long_with_log_suffix]["outcome"], "crashed")
+        self.assertIn("not run", rows[too_long_with_log_suffix]["message"])
+        self.assertEqual(rows["plain.step"]["outcome"], "meshed")
+
     def test_rows_are_sorted_by_relative_path(self):
         self.add_files("b/part.step", "a/part.step", "c.STP", "a.StEp", "notes.txt")
         self.run_script()
