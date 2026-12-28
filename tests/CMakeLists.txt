@@ -174,3 +174,9 @@ gtest_discover_tests(runTests
     TEST_FILTER "-${SLOW_TEST_FILTER}:${TOUCHING_CURVES_TEST_FILTER}"
     PROPERTIES ${TEST_ENVIRONMENT}
     DISCOVERY_TIMEOUT 60)
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_test(NAME StressTestScript
+    COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/StressTest/test_stress_test.py
+        $<TARGET_FILE:MeshStepFileReport>)
+set_tests_properties(StressTestScript PROPERTIES ${TEST_ENVIRONMENT})
