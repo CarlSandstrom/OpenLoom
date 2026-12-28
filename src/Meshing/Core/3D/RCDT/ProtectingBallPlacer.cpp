@@ -15,6 +15,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -92,6 +93,13 @@ double flooredCap(const SurfaceCap& cap, const Point3D& point, double radius)
     return cap.floor;
 }
 
+/// A point on a curve and the curve parameter it lies at.
+struct CurvePoint
+{
+    double parameter;
+    Point3D point;
+};
+
 /// A protected curve: its geometry, the size function read from the existing
 /// discretization's spacing, the cap on any of its balls' radii, and its balls
 /// in order from start to end.
@@ -105,17 +113,29 @@ struct Curve
     double length;
     std::vector<double> sizeBreaks; // arc positions of the discretization's points
     std::vector<Ball> balls;
+    // Every point asked for so far, by its exact arc: repair asks for the same
+    // ones in every round, and finding the parameter of an arc is slow.
+    mutable std::unordered_map<double, CurvePoint> pointsByArc;
 };
+
+const CurvePoint& curvePointAt(const Curve& curve, double arc)
+{
+    auto found = curve.pointsByArc.find(arc);
+    if (found != curve.pointsByArc.end()) return found->second;
+
+    auto [start, end] = curve.edge->getParameterBounds();
+    auto parameter = curve.edge->getParameterAtArcLengthFraction(start, end, arc / curve.length);
+    return curve.pointsByArc.emplace(arc, CurvePoint{parameter, curve.edge->getPoint(parameter)}).first->second;
+}
 
 double parameterAt(const Curve& curve, double arc)
 {
-    auto [start, end] = curve.edge->getParameterBounds();
-    return curve.edge->getParameterAtArcLengthFraction(start, end, arc / curve.length);
+    return curvePointAt(curve, arc).parameter;
 }
 
 Point3D pointAt(const Curve& curve, double arc)
 {
-    return curve.edge->getPoint(parameterAt(curve, arc));
+    return curvePointAt(curve, arc).point;
 }
 
 /// The discretization's spacing at an arc position.
@@ -785,7 +805,8 @@ ProtectingBalls ProtectingBallPlacer::place(DiscretizationResult3D& discretizati
                           .cornerIds = {topologyEdge.getStartCornerId(), topologyEdge.getEndCornerId()},
                           .length = length,
                           .sizeBreaks = sizeBreaksOf(chain, discretization.points, length),
-                          .balls = {}});
+                          .balls = {},
+                          .pointsByArc = {}});
         ends.push_back({topologyEdge.getStartCornerId(), topologyEdge.getEndCornerId()});
     }
 
