@@ -5,6 +5,7 @@ set(EXAMPLE_SOURCES_3D_VOLUME
     BoxWithHole.cc
     ThinCapBoxVolume.cc
     MeshStepFile3DVolume.cc
+    MeshStepFileReport.cc
 )
 
 # Link external libraries

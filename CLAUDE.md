@@ -48,6 +48,12 @@ TIER=full ./scripts/refactor-check.sh    # adds the slow models, ~90s
 ./scripts/worktree-build.sh
 ./scripts/test-affected.sh
 
+# Stress test: mesh every STEP file below a folder and write one table row per
+# file (outcome, defects, worst angle, counts, time) to <output>/results.tsv.
+# Needs a Release build of MeshStepFileReport; prints the commands if missing.
+# --surface, --time-limit, --jobs, --memory-limit; --resume continues a run.
+./scripts/stress-test.py <folder> <output> [options] [-- <mesher options>]
+
 # Assert the Key Modules table in this file still matches the code.
 # Runs automatically as the first step of refactor-check.sh.
 ./scripts/check-docs.sh
@@ -97,8 +103,9 @@ One executable per `.cc` file under `src/Examples/`, built to the same path unde
 - `BoxWithHole` - Box with a cylindrical hole
 - `ThinCapBoxVolume` - Volume counterpart of `ThinCapBoxSurface`
 - `MeshStepFile3DVolume` - Mesh any 3D STEP file
+- `MeshStepFileReport` - Mesh one STEP file, surface or volume, and write its figures to a report file; `scripts/stress-test.py` runs it over a folder
 
-The STEP examples take `<step-file> [--composite <id>=<face>,<face>,...]... [--minimum-feature-width <width>] [--maximum-element-size <size>] [--chord-tolerance <distance>] [--maximum-insertions <count>]` (parsed by `MeshingOptions`, printed by `BoundaryDefectPrinter`); each `--composite` names a group of CAD faces meshed as one surface (`CompositeTopologyBuilder`), and `--minimum-feature-width` sets the narrowest feature the mesh resolves. `--maximum-element-size` bounds curve segments, triangles and tetrahedra (`SurfaceMesh3DQualitySettings::maximumElementSize`); reaching the insertion cap with elements still larger is an error. `SteppedCylinderSurfaceMesh` takes every option but `--composite`. Every run prints the surfaces narrower than that width. Real parts live in `src/Examples/3D/STEP/`.
+The STEP examples take `<step-file> [--composite <id>=<face>,<face>,...]... [--minimum-feature-width <width>] [--maximum-element-size <size>] [--chord-tolerance <distance>] [--maximum-insertions <count>]` (parsed by `MeshingOptions`, printed by `BoundaryDefectPrinter`; `MeshStepFileReport` takes `<surface|volume> <step-file> <report-file>` before the same options); each `--composite` names a group of CAD faces meshed as one surface (`CompositeTopologyBuilder`), and `--minimum-feature-width` sets the narrowest feature the mesh resolves. `--maximum-element-size` bounds curve segments, triangles and tetrahedra (`SurfaceMesh3DQualitySettings::maximumElementSize`); reaching the insertion cap with elements still larger is an error. `SteppedCylinderSurfaceMesh` takes every option but `--composite`. Every run prints the surfaces narrower than that width. Real parts live in `src/Examples/3D/STEP/`.
 
 View output with ParaView: `paraview output.vtu`
 
