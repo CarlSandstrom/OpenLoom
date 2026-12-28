@@ -10,6 +10,7 @@
 namespace Meshing
 {
 
+class MeshConnectivity;
 class MeshData3D;
 class MeshMutator3D;
 
@@ -23,7 +24,13 @@ class MeshMutator3D;
 class MeshOperations3D
 {
 public:
-    MeshOperations3D(MeshData3D& meshData, MeshMutator3D& mutator);
+    /**
+     * @param meshData The mesh to operate on
+     * @param mutator Mutator of meshData
+     * @param connectivity Adjacency of meshData, the one mutator keeps current
+     * (MeshMutator3D::setConnectivity())
+     */
+    MeshOperations3D(MeshData3D& meshData, MeshMutator3D& mutator, const MeshConnectivity& connectivity);
 
     /**
      * @brief Create a bounding tetrahedron that contains all given points

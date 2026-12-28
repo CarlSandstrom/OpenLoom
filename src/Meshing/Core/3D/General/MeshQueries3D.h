@@ -10,6 +10,8 @@
 namespace Meshing
 {
 
+class MeshConnectivity;
+
 /**
  * @brief Query operations for 3D meshes (read-only)
  *
@@ -23,8 +25,9 @@ public:
     /**
      * @brief Construct mesh queries with mesh data
      * @param meshData Reference to the 3D mesh data (read-only)
+     * @param connectivity Adjacency of the same mesh, the one its mutator keeps current
      */
-    explicit MeshQueries3D(const MeshData3D& meshData);
+    MeshQueries3D(const MeshData3D& meshData, const MeshConnectivity& connectivity);
 
     /**
      * @brief Find tetrahedra whose orthogonal sphere contains the (possibly
@@ -83,6 +86,7 @@ public:
 
 private:
     const MeshData3D& meshData_;
+    const MeshConnectivity& connectivity_;
 };
 
 } // namespace Meshing

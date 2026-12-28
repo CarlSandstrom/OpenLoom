@@ -3,6 +3,7 @@
 #include "Meshing/Core/3D/General/RegularPredicates3D.h"
 #include "Meshing/Core/3D/General/RobustPredicates3D.h"
 #include "Meshing/Data/3D/Node3D.h"
+#include "Meshing/Data/Base/MeshConnectivity.h"
 #include <algorithm>
 #include <array>
 #include <map>
@@ -18,8 +19,9 @@ bool containsPoint(const TetrahedronElement& tetrahedron, const Point3D& point, 
 
 } // namespace
 
-MeshQueries3D::MeshQueries3D(const MeshData3D& meshData) :
-    meshData_(meshData)
+MeshQueries3D::MeshQueries3D(const MeshData3D& meshData, const MeshConnectivity& connectivity) :
+    meshData_(meshData),
+    connectivity_(connectivity)
 {
 }
 
@@ -98,20 +100,9 @@ MeshQueries3D::findCavityBoundary(const std::vector<ElementId>& conflictingIndic
 std::vector<ElementId> MeshQueries3D::findTetrahedraWithFace(NodeId nodeId1, NodeId nodeId2, NodeId nodeId3) const
 {
     std::vector<ElementId> result;
-
-    for (const auto& [tetId, element] : meshData_.getElements())
-    {
-        auto tet = dynamic_cast<const TetrahedronElement*>(element.get());
-        if (!tet) continue;
-
-        auto& nodes = tet->getNodeIds();
-        auto hasNode = [&nodes](NodeId nodeId)
-        { return std::ranges::find(nodes, nodeId) != nodes.end(); };
-        if (hasNode(nodeId1) && hasNode(nodeId2) && hasNode(nodeId3))
-        {
-            result.push_back(tetId);
-        }
-    }
+    auto [element0, element1] = connectivity_.getFaceElements(FaceKey(nodeId1, nodeId2, nodeId3));
+    for (auto elementId : {element0, element1})
+        if (elementId != ElementId::INVALID) result.push_back(elementId);
     return result;
 }
 

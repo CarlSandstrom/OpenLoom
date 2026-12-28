@@ -51,9 +51,9 @@ int eulerCharacteristic(const std::vector<std::array<NodeId, 3>>& boundary);
 
 } // namespace
 
-MeshOperations3D::MeshOperations3D(MeshData3D& meshData, MeshMutator3D& mutator) :
+MeshOperations3D::MeshOperations3D(MeshData3D& meshData, MeshMutator3D& mutator, const MeshConnectivity& connectivity) :
     meshData_(meshData),
-    queries_(meshData),
+    queries_(meshData, connectivity),
     mutator_(mutator)
 {
 }
