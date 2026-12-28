@@ -1,12 +1,19 @@
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <gtest/gtest.h>
+#include <map>
 #include <memory>
 #include <numbers>
+#include <set>
+#include <vector>
 
 #include "Common/Exceptions/MeshException.h"
 #include "Common/Types.h"
+#include "Meshing/Connectivity/FaceKey.h"
 #include "Meshing/Core/3D/General/MeshOperations3D.h"
+#include "Meshing/Core/3D/General/RegularPredicates3D.h"
+#include "Meshing/Core/3D/General/RobustPredicates3D.h"
 #include "Meshing/Data/3D/MeshData3D.h"
 #include "Meshing/Data/3D/MeshMutator3D.h"
 #include "Meshing/Data/3D/Node3D.h"
@@ -19,7 +26,18 @@ using namespace Meshing;
 namespace
 {
 constexpr double TOLERANCE = 1e-9;
-}
+
+struct WeightedPoint
+{
+    Point3D position;
+    double weight;
+};
+
+std::vector<WeightedPoint> pointsWithManyTies();
+bool contains(const std::array<Point3D, 4>& corners, const Point3D& point);
+std::set<ElementId> conflictRegionByFullScan(const MeshData3D& meshData, const WeightedPoint& point);
+
+} // namespace
 
 class MeshOperations3DTest : public ::testing::Test
 {
@@ -41,6 +59,14 @@ protected:
         auto tet = std::make_unique<TetrahedronElement>(
             std::array<NodeId, 4>{n0, n1, n2, n3});
         return mutator_->addElement(std::move(tet));
+    }
+
+    void createBoundingTetrahedron(MeshOperations3D& operations, const std::vector<WeightedPoint>& points)
+    {
+        std::vector<Point3D> positions;
+        for (auto& point : points)
+            positions.push_back(point.position);
+        operations.createBoundingTetrahedron(positions);
     }
 
     MeshData3D meshData_;
@@ -131,6 +157,24 @@ TEST_F(MeshOperations3DTest, FindConflictingTetrahedraIgnoresConflictsNotConnect
 
     ASSERT_EQ(conflicting.size(), 1);
     EXPECT_EQ(conflicting.front(), containing);
+}
+
+TEST_F(MeshOperations3DTest, FindConflictingTetrahedraMatchesFullScan)
+{
+    MeshOperations3D operations(meshData_, *mutator_, *connectivity_);
+    auto points = pointsWithManyTies();
+    createBoundingTetrahedron(operations, points);
+
+    for (size_t i = 0; i < points.size(); ++i)
+    {
+        auto& [position, weight] = points[i];
+        auto conflicting = operations.getQueries().findConflictingTetrahedra(position, weight);
+
+        std::set<ElementId> region(conflicting.begin(), conflicting.end());
+        EXPECT_EQ(region.size(), conflicting.size()) << "duplicates at point " << i;
+        ASSERT_EQ(region, conflictRegionByFullScan(meshData_, points[i])) << "at point " << i;
+        ASSERT_TRUE(operations.insertVertexBowyerWatson(position, {}, weight).has_value()) << "at point " << i;
+    }
 }
 
 // ============================================================================
@@ -504,3 +548,91 @@ TEST_F(MeshOperations3DTest, FindOppositeVertexInvalidTetReturnsSizeMax)
     // Invalid tetrahedron ID
     EXPECT_EQ(operations.getQueries().findOppositeVertex(ElementId{9999}, n0, n1, n2), std::nullopt);
 }
+
+namespace
+{
+
+/// A grid, whose cells are cospherical and whose later points lie on faces and
+/// edges of the triangulation of the earlier ones, then two of its cell centres
+/// and a circle below and above it. Every third point is weighted.
+std::vector<WeightedPoint> pointsWithManyTies()
+{
+    constexpr int GRID_SIZE = 4;
+    constexpr int CIRCLE_POINTS = 12;
+    constexpr double CIRCLE_RADIUS = 2.0;
+    constexpr double WEIGHT = 0.04;
+
+    std::vector<Point3D> positions;
+    for (int x = 0; x < GRID_SIZE; ++x)
+        for (int y = 0; y < GRID_SIZE; ++y)
+            for (int z = 0; z < GRID_SIZE; ++z)
+                positions.emplace_back(x, y, z);
+    positions.emplace_back(0.5, 0.5, 0.5);
+    positions.emplace_back(1.5, 1.5, 1.5);
+    for (double height : {-1.0, 4.0})
+        for (int i = 0; i < CIRCLE_POINTS; ++i)
+        {
+            const double angle = i * 2.0 * std::numbers::pi / CIRCLE_POINTS;
+            positions.emplace_back(1.5 + CIRCLE_RADIUS * std::cos(angle), 1.5 + CIRCLE_RADIUS * std::sin(angle), height);
+        }
+
+    std::vector<WeightedPoint> points;
+    for (size_t i = 0; i < positions.size(); ++i)
+        points.push_back({positions[i], i % 3 == 0 ? WEIGHT : 0.0});
+    return points;
+}
+
+/// Whether point lies inside the tetrahedron or on its boundary.
+bool contains(const std::array<Point3D, 4>& corners, const Point3D& point)
+{
+    auto orientation = RobustPredicates3D::orientationSign(corners[0], corners[1], corners[2], corners[3]);
+    for (size_t i = 0; i < 4; ++i)
+    {
+        auto replaced = corners;
+        replaced[i] = point;
+        if (RobustPredicates3D::orientationSign(replaced[0], replaced[1], replaced[2], replaced[3]) == -orientation)
+            return false;
+    }
+    return orientation != 0;
+}
+
+/// The conflict region by its definition: every tetrahedron whose orthosphere
+/// contains point, reduced to those connected through shared faces to one that
+/// contains point itself.
+std::set<ElementId> conflictRegionByFullScan(const MeshData3D& meshData, const WeightedPoint& point)
+{
+    std::set<ElementId> region;
+    std::map<FaceKey, std::vector<ElementId>> tetrahedraOfFace;
+    for (auto& [elementId, element] : meshData.getElements())
+    {
+        auto& nodeIds = element->getNodeIds();
+        std::array<Point3D, 4> corners;
+        std::array<double, 4> weights;
+        for (size_t i = 0; i < 4; ++i)
+        {
+            corners[i] = meshData.getNode(nodeIds[i])->getCoordinates();
+            weights[i] = meshData.getNode(nodeIds[i])->getWeight();
+        }
+        if (!RegularPredicates3D::insidePointOrthosphere(corners[0], weights[0], corners[1], weights[1],
+                                                         corners[2], weights[2], corners[3], weights[3],
+                                                         point.position, point.weight))
+            continue;
+
+        if (contains(corners, point.position)) region.insert(elementId);
+        for (auto& face : dynamic_cast<const TetrahedronElement&>(*element).getFaces())
+            tetrahedraOfFace[FaceKey(face)].push_back(elementId);
+    }
+
+    std::vector<ElementId> pending(region.begin(), region.end());
+    while (!pending.empty())
+    {
+        auto elementId = pending.back();
+        pending.pop_back();
+        for (auto& face : dynamic_cast<const TetrahedronElement&>(*meshData.getElement(elementId)).getFaces())
+            for (auto neighbour : tetrahedraOfFace.at(FaceKey(face)))
+                if (region.insert(neighbour).second) pending.push_back(neighbour);
+    }
+    return region;
+}
+
+} // namespace
