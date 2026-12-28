@@ -4,8 +4,8 @@
 #include "Meshing/Core/3D/General/ElementGeometry3D.h"
 #include "Meshing/Core/3D/General/MeshOperations3D.h"
 #include "Meshing/Core/3D/General/MeshingContext3D.h"
-#include "Meshing/Core/3D/General/RegularConflictRegion.h"
 #include "Meshing/Core/3D/General/RobustPredicates3D.h"
+#include "Meshing/Core/3D/General/WeightIncreaseRegion.h"
 #include "Meshing/Core/3D/RCDT/AmbientTetrahedronClassifier.h"
 #include "Meshing/Core/3D/RCDT/WeightedDualRestriction.h"
 #include "Meshing/Data/3D/MeshData3D.h"
@@ -50,6 +50,11 @@ bool destroysRestrictedFace(NodeId nodeId,
                             const std::vector<ElementId>& cavity,
                             const MeshData3D& meshData,
                             const RestrictedFaceMap& restrictedFaces);
+std::optional<double> improvedWorstAngle(NodeId nodeId,
+                                         const std::vector<ElementId>& cavity,
+                                         const MeshData3D& meshData,
+                                         const MeshQueries3D& queries,
+                                         const RestrictedFaceMap& restrictedFaces);
 std::unordered_set<FaceKey, FaceKeyHash> facesOf(const std::vector<ElementId>& elements, const MeshData3D& meshData);
 std::unordered_set<NodeId> weightedNodesOf(const MeshData3D& meshData);
 
@@ -131,7 +136,8 @@ bool SliverExuder::pumpVertex(NodeId nodeId)
 
 /// Every tried weight, between the vertex's current weight and the limit,
 /// whose retriangulation is valid and improves the worst angle among the
-/// tetrahedra it replaces.
+/// tetrahedra it replaces. Weights that replace the same tetrahedra are listed
+/// one by one, with equal angles.
 std::vector<SliverExuder::Candidate> SliverExuder::findCandidates(NodeId nodeId) const
 {
     auto& meshData = context_->getMeshData();
@@ -148,14 +154,15 @@ std::vector<SliverExuder::Candidate> SliverExuder::findCandidates(NodeId nodeId)
 
     std::vector<Candidate> candidates;
     if (maximumWeight <= currentWeight) return candidates;
+    WeightIncreaseRegion region(nodeId, meshData, connectivity);
+    std::optional<double> worstAngle;
     for (int step = 1; step <= WEIGHT_STEPS; ++step)
     {
         auto weight = currentWeight + (maximumWeight - currentWeight) * step / WEIGHT_STEPS;
-        auto cavity = RegularConflictRegion::findForWeightIncrease(nodeId, weight, meshData, connectivity);
-        auto after = worstAngleAfter(nodeId, cavity, meshData, context_->getOperations().getQueries());
-        if (!after) continue;
-        if (*after > worstAngleOf(cavity, meshData) && !destroysRestrictedFace(nodeId, cavity, meshData, *restrictedFaces_))
-            candidates.push_back({weight, *after});
+        if (region.grow(weight) || step == 1)
+            worstAngle = improvedWorstAngle(nodeId, region.getElements(), meshData,
+                                            context_->getOperations().getQueries(), *restrictedFaces_);
+        if (worstAngle) candidates.push_back({weight, *worstAngle});
     }
     return candidates;
 }
@@ -167,8 +174,9 @@ bool SliverExuder::apply(NodeId nodeId, const Candidate& candidate)
 {
     auto& meshData = context_->getMeshData();
     auto oldWeight = meshData.getNode(nodeId)->getWeight();
-    auto cavity =
-        RegularConflictRegion::findForWeightIncrease(nodeId, candidate.weight, meshData, context_->getConnectivity());
+    WeightIncreaseRegion region(nodeId, meshData, context_->getConnectivity());
+    region.grow(candidate.weight);
+    auto& cavity = region.getElements();
     auto oldFaces = facesOf(cavity, meshData);
     auto removed = context_->getOperations().raiseVertexWeight(nodeId, candidate.weight, cavity);
     if (keepsRestriction(nodeId, oldFaces)) return true;
@@ -283,6 +291,20 @@ bool destroysRestrictedFace(NodeId nodeId,
         if (occurrences == 2 && std::find(face.nodeIds.begin(), face.nodeIds.end(), nodeId) == face.nodeIds.end() &&
             restrictedFaces.contains(face)) return true;
     return false;
+}
+
+/// The worst angle after retriangulating cavity from nodeId, if that is valid,
+/// destroys no restricted face and beats the worst angle in the cavity now.
+std::optional<double> improvedWorstAngle(NodeId nodeId,
+                                         const std::vector<ElementId>& cavity,
+                                         const MeshData3D& meshData,
+                                         const MeshQueries3D& queries,
+                                         const RestrictedFaceMap& restrictedFaces)
+{
+    auto after = worstAngleAfter(nodeId, cavity, meshData, queries);
+    if (!after || *after <= worstAngleOf(cavity, meshData)) return std::nullopt;
+    if (destroysRestrictedFace(nodeId, cavity, meshData, restrictedFaces)) return std::nullopt;
+    return after;
 }
 
 std::unordered_set<FaceKey, FaceKeyHash> facesOf(const std::vector<ElementId>& elements, const MeshData3D& meshData)

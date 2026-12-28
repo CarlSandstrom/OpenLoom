@@ -31,7 +31,7 @@ src/Meshing/Core/
 │   │   ├── MeshQueries3D.{h,cpp}
 │   │   ├── ElementGeometry3D.{h,cpp}
 │   │   ├── BoundaryDiscretizer3D.{h,cpp}
-│   │   ├── RegularConflictRegion.{h,cpp}
+│   │   ├── RegularConflictRegion.{h,cpp}, WeightIncreaseRegion.{h,cpp}
 │   │   ├── SurfaceTessellation.{h,cpp}, TriangleSoupIndex.{h,cpp}, SurfaceProjector.{h,cpp}
 │   │   ├── SurfaceMeshSmoother.{h,cpp}, TetrahedronQualityGuard.{h,cpp}, UnreferencedNodeRemover.{h,cpp}
 │   │   ├── ExactArithmetic3D, OrientationDeterminant3D, RobustPredicates3D, RegularPredicates3D, OrthocenterCache

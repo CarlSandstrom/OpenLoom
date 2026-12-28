@@ -57,38 +57,6 @@ std::vector<ElementId> find(const std::array<ElementId, 2>& seeds,
     return region;
 }
 
-std::vector<ElementId> findForWeightIncrease(NodeId vertex,
-                                             double newWeight,
-                                             const MeshData3D& meshData,
-                                             const MeshConnectivity& connectivity)
-{
-    auto& point = meshData.getNode(vertex)->getCoordinates();
-    auto& star = connectivity.getNodeElements(vertex);
-    std::vector<ElementId> region(star.begin(), star.end());
-    std::unordered_set<ElementId> visited(star.begin(), star.end());
-    std::deque<ElementId> pending(star.begin(), star.end());
-
-    while (!pending.empty())
-    {
-        auto elementId = pending.front();
-        pending.pop_front();
-        auto tetrahedron = dynamic_cast<const TetrahedronElement*>(meshData.getElement(elementId));
-        for (const auto& faceNodes : tetrahedron->getFaces())
-        {
-            const auto& [first, second] = connectivity.getFaceElements(FaceKey(faceNodes));
-            for (auto neighbour : {first, second})
-            {
-                if (neighbour == ElementId::INVALID || !visited.insert(neighbour).second) continue;
-                auto candidate = dynamic_cast<const TetrahedronElement*>(meshData.getElement(neighbour));
-                if (!candidate || !conflicts(*candidate, point, newWeight, meshData)) continue;
-                region.push_back(neighbour);
-                pending.push_back(neighbour);
-            }
-        }
-    }
-    return region;
-}
-
 bool isHiddenOrDuplicate(const Point3D& point, const std::vector<ElementId>& region, const MeshData3D& meshData)
 {
     for (auto elementId : region)
