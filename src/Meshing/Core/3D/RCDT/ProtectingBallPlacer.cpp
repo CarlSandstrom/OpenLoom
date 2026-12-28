@@ -220,6 +220,8 @@ std::vector<Ball> insertBalls(const Curve& curve, const Ball& startBall, const B
     auto estimate = std::ceil(2.0 * (span - NEIGHBOUR_SPACING_FACTOR * largeRadius) /
                               (NEIGHBOUR_SPACING_FACTOR * (smallRadius + largeRadius)));
     std::size_t ballCount = estimate > 0.0 ? static_cast<std::size_t>(estimate) : 0;
+    if (ballCount == 0)
+        return spacedBalls(curve, startBall, endBall, closedLoop, ballCount);
 
     // Place a ball at the midpoint with the local size first, so the size
     // function is followed instead of interpolated between the ends: CGAL
@@ -232,7 +234,7 @@ std::vector<Ball> insertBalls(const Curve& curve, const Ball& startBall, const B
     // its ball would be hidden.
     auto middleArc = startBall.arc + span / 2.0;
     auto middle = ballAt(curve, middleArc, sizeAt(curve, middleArc));
-    auto oversizedMiddle = ballCount >= 1 && middle.radius < (smallRadius + largeRadius) / 2.0 &&
+    auto oversizedMiddle = middle.radius < (smallRadius + largeRadius) / 2.0 &&
                            (middle.point - startBall.point).norm() > startBall.radius &&
                            (middle.point - endBall.point).norm() > endBall.radius;
     if (ballCount < REEVALUATE_SIZE_ABOVE && !oversizedMiddle)
