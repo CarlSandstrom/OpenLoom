@@ -41,6 +41,10 @@ public:
                                               const Point3D& point2,
                                               const Point3D& point3);
 
+    /// The fast value's sign when it clears the bound and is therefore the exact
+    /// one, otherwise 0: not certain.
+    static int certainSign(const FastResult& fastResult);
+
     /// +1, -1, or 0 (coplanar): the fast value's sign when it clears the bound,
     /// otherwise the exact one.
     static int sign(const Point3D& point0, const Point3D& point1, const Point3D& point2, const Point3D& point3);

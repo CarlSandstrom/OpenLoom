@@ -3,9 +3,18 @@
 #include "Common/Types.h"
 #include "Meshing/Core/3D/General/RobustPredicates3D.h"
 
+#include <array>
 #include <cmath>
+#include <vector>
 
 using namespace Meshing;
+
+namespace
+{
+using Triangle = std::array<Point3D, 3>;
+
+bool crossesByExactSigns(const Point3D& segmentStart, const Point3D& segmentEnd, const Triangle& triangle);
+} // namespace
 
 // ============================================================================
 // orientationSign
@@ -148,3 +157,65 @@ TEST(RobustPredicates3DTest, SegmentCrossesTriangle_ExtremelyLongSegment_StillEx
 
     EXPECT_TRUE(RobustPredicates3D::segmentCrossesTriangle(p, q, a, b, c));
 }
+
+// The signs decided early in plain double must be the exact ones. Every pair of
+// lattice points is a segment. On the axis-aligned triangle they end exactly in
+// the plane, inside and outside the triangle, pass through its edges and
+// vertices, or lie in its plane; on the tilted one the same cases are off by
+// rounding, and the third puts the segments in general position.
+TEST(RobustPredicates3DTest, SegmentCrossesTriangle_MatchesTheExactSigns)
+{
+    const std::array<Triangle, 3> triangles = {
+        Triangle{Point3D(0.0, 0.0, 0.0), Point3D(1.0, 0.0, 0.0), Point3D(0.0, 1.0, 0.0)},
+        Triangle{Point3D(0.0, 0.0, 0.1), Point3D(0.0, 1.0, 0.4), Point3D(1.0, 0.0, 0.8)},
+        Triangle{Point3D(-0.13, 0.07, -0.41), Point3D(1.19, 0.23, 0.37), Point3D(0.31, 0.89, 0.11)}};
+
+    std::vector<Point3D> points;
+    for (double x : {-0.5, 0.0, 0.25, 0.5, 1.0})
+    {
+        for (double y : {-0.5, 0.0, 0.25, 0.5, 1.0})
+        {
+            for (double height : {-1.0, 0.0, 1.0})
+            {
+                points.emplace_back(x, y, height);
+                points.emplace_back(x, y, 0.1 + 0.7 * x + 0.3 * y + height); // height above the tilted triangle
+            }
+        }
+    }
+
+    int crossingCount = 0;
+    int missCount = 0;
+    for (auto& triangle : triangles)
+    {
+        for (auto& start : points)
+        {
+            for (auto& end : points)
+            {
+                bool expected = crossesByExactSigns(start, end, triangle);
+                ASSERT_EQ(RobustPredicates3D::segmentCrossesTriangle(start, end, triangle[0], triangle[1], triangle[2]),
+                          expected)
+                    << "segment (" << start.transpose() << ") to (" << end.transpose() << "), triangle at ("
+                    << triangle[0].transpose() << ")";
+                ++(expected ? crossingCount : missCount);
+            }
+        }
+    }
+    EXPECT_GT(crossingCount, 0);
+    EXPECT_GT(missCount, 0);
+}
+
+namespace
+{
+
+bool crossesByExactSigns(const Point3D& segmentStart, const Point3D& segmentEnd, const Triangle& triangle)
+{
+    auto& [vertex0, vertex1, vertex2] = triangle;
+    bool startIsNegative = RobustPredicates3D::orientationSign(vertex0, vertex1, vertex2, segmentStart) < 0;
+    bool endIsNegative = RobustPredicates3D::orientationSign(vertex0, vertex1, vertex2, segmentEnd) < 0;
+    int edge01 = RobustPredicates3D::orientationSign(segmentStart, segmentEnd, vertex0, vertex1);
+    int edge12 = RobustPredicates3D::orientationSign(segmentStart, segmentEnd, vertex1, vertex2);
+    int edge20 = RobustPredicates3D::orientationSign(segmentStart, segmentEnd, vertex2, vertex0);
+    return startIsNegative != endIsNegative && edge01 != 0 && edge01 == edge12 && edge12 == edge20;
+}
+
+} // namespace

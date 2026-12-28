@@ -26,7 +26,10 @@ conservative error bound, falling back to exact expansions only when the sign
 is not comfortably determined. Two predicates here, and the weighted one below:
 
 - `orientationSign` — sign of the signed volume.
-- `segmentCrossesTriangle` — built entirely from `orientationSign`.
+- `segmentCrossesTriangle` — built entirely from orientation signs. It returns
+  early when the signs that are certain in plain double already rule a crossing
+  out, so an end lying in a planar face costs exact arithmetic only near the
+  triangle itself.
 
 Exactness, not merely extra precision, is the requirement. This codebase's
 discretization of circles (cylinder caps, sphere and torus seams) produces
