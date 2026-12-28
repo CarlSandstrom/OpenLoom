@@ -15,6 +15,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -60,7 +61,8 @@ struct Ball
     double arc;
     Point3D point;
     double radius;
-    std::string cornerId; // empty for a ball inside the curve
+    double surfaceCapRadius; // from surfaceCapRadiusAt; may be below the minimum size
+    std::string cornerId;    // empty for a ball inside the curve
     bool atMinimumSize = false;
     bool atTangentCorner = false;     // a corner where two of its curves are G1-tangent
     bool flooredBySurfaceCap = false; // the surface cap is below the minimum size here
@@ -91,11 +93,12 @@ double flooredCap(const SurfaceCap& cap, const Point3D& point, double radius)
     return cap.floor;
 }
 
-/// The largest radius the surfaces near point allow a ball there.
-double capAt(const SurfaceCap& cap, const Point3D& point, const std::vector<std::string>& cornerIds)
+/// A point on a curve and the curve parameter it lies at.
+struct CurvePoint
 {
-    return flooredCap(cap, point, surfaceCapRadiusAt(cap, point, cornerIds));
-}
+    double parameter;
+    Point3D point;
+};
 
 /// A protected curve: its geometry, the size function read from the existing
 /// discretization's spacing, the cap on any of its balls' radii, and its balls
@@ -110,34 +113,49 @@ struct Curve
     double length;
     std::vector<double> sizeBreaks; // arc positions of the discretization's points
     std::vector<Ball> balls;
+    // Every point asked for so far, by its exact arc: repair asks for the same
+    // ones in every round, and finding the parameter of an arc is slow.
+    mutable std::unordered_map<double, CurvePoint> pointsByArc;
 };
 
-/// The largest radius a ball inside the curve may have at point.
-double largestRadiusAt(const Curve& curve, const Point3D& point)
+const CurvePoint& curvePointAt(const Curve& curve, double arc)
 {
-    return std::min(curve.maximumRadius, capAt(curve.cap, point, curve.cornerIds));
+    auto found = curve.pointsByArc.find(arc);
+    if (found != curve.pointsByArc.end()) return found->second;
+
+    auto [start, end] = curve.edge->getParameterBounds();
+    auto parameter = curve.edge->getParameterAtArcLengthFraction(start, end, arc / curve.length);
+    return curve.pointsByArc.emplace(arc, CurvePoint{parameter, curve.edge->getPoint(parameter)}).first->second;
 }
 
 double parameterAt(const Curve& curve, double arc)
 {
-    auto [start, end] = curve.edge->getParameterBounds();
-    return curve.edge->getParameterAtArcLengthFraction(start, end, arc / curve.length);
+    return curvePointAt(curve, arc).parameter;
 }
 
 Point3D pointAt(const Curve& curve, double arc)
 {
-    return curve.edge->getPoint(parameterAt(curve, arc));
+    return curvePointAt(curve, arc).point;
 }
 
-/// The discretization's spacing at an arc position, capped by the maximum
-/// radius and the surfaces near it, and never below the minimum size.
-double sizeAt(const Curve& curve, double arc)
+/// The discretization's spacing at an arc position.
+double discretizationSpacingAt(const Curve& curve, double arc)
 {
     auto& breaks = curve.sizeBreaks;
     auto upper = std::upper_bound(breaks.begin(), breaks.end(), arc);
     auto segment = std::clamp<std::size_t>(upper - breaks.begin(), 1, breaks.size() - 1);
-    auto size = std::min(breaks[segment] - breaks[segment - 1], largestRadiusAt(curve, pointAt(curve, arc)));
-    return std::max(size, curve.cap.floor);
+    return breaks[segment] - breaks[segment - 1];
+}
+
+/// The ball inside the curve at an arc position: its radius is wantedRadius, capped by
+/// the maximum radius and the surfaces near it, and never below the minimum size.
+Ball ballAt(const Curve& curve, double arc, double wantedRadius)
+{
+    auto point = pointAt(curve, arc);
+    auto surfaceCapRadius = surfaceCapRadiusAt(curve.cap, point, curve.cornerIds);
+    auto largestRadius = std::min(curve.maximumRadius, flooredCap(curve.cap, point, surfaceCapRadius));
+    auto radius = std::max(std::min(wantedRadius, largestRadius), curve.cap.floor);
+    return {.arc = arc, .point = point, .radius = radius, .surfaceCapRadius = surfaceCapRadius, .cornerId = {}};
 }
 
 /// The existing discretization's points along the curve, as arc positions
@@ -196,11 +214,8 @@ std::vector<Ball> spacedBalls(const Curve& curve,
     for (std::size_t i = 1; i <= ballCount; ++i)
     {
         auto arc = forward ? startBall.arc + distance : endBall.arc - distance;
-        auto point = pointAt(curve, arc);
-        auto radius = std::max(std::min({normalizedStep, smallRadius + distance / span * (largeRadius - smallRadius),
-                                         largestRadiusAt(curve, point)}),
-                               curve.cap.floor);
-        balls.push_back({arc, point, radius, {}});
+        auto interpolatedRadius = smallRadius + distance / span * (largeRadius - smallRadius);
+        balls.push_back(ballAt(curve, arc, std::min(normalizedStep, interpolatedRadius)));
         if (radiusIncrement > 0.0)
         {
             step += radiusIncrement;
@@ -225,6 +240,9 @@ std::vector<Ball> insertBalls(const Curve& curve, const Ball& startBall, const B
     auto estimate = std::ceil(2.0 * (span - NEIGHBOUR_SPACING_FACTOR * largeRadius) /
                               (NEIGHBOUR_SPACING_FACTOR * (smallRadius + largeRadius)));
     std::size_t ballCount = estimate > 0.0 ? static_cast<std::size_t>(estimate) : 0;
+    // A gap this short is never split at its midpoint, and sizing a ball there
+    // is slow. spacedBalls may still place one ball.
+    if (ballCount == 0) return spacedBalls(curve, startBall, endBall, closedLoop, ballCount);
 
     // Place a ball at the midpoint with the local size first, so the size
     // function is followed instead of interpolated between the ends: CGAL
@@ -236,8 +254,8 @@ std::vector<Ball> insertBalls(const Curve& curve, const Ball& startBall, const B
     // 0.8 there (OPE-186). The midpoint must lie outside both end balls, or
     // its ball would be hidden.
     auto middleArc = startBall.arc + span / 2.0;
-    Ball middle{middleArc, pointAt(curve, middleArc), sizeAt(curve, middleArc), {}};
-    auto oversizedMiddle = ballCount >= 1 && middle.radius < (smallRadius + largeRadius) / 2.0 &&
+    auto middle = ballAt(curve, middleArc, discretizationSpacingAt(curve, middleArc));
+    auto oversizedMiddle = middle.radius < (smallRadius + largeRadius) / 2.0 &&
                            (middle.point - startBall.point).norm() > startBall.radius &&
                            (middle.point - endBall.point).norm() > endBall.radius;
     if (ballCount < REEVALUATE_SIZE_ABOVE && !oversizedMiddle)
@@ -608,9 +626,15 @@ std::map<std::string, Ball> placeCorners(const std::vector<Curve>& curves,
             if (otherId != cornerId)
                 nearest = std::min(nearest, (discretization.points[otherIndex] - point).norm());
         auto floor = tangentCornerFloor(cornerId, curves, ends, cornerSize);
-        auto radius = std::max(std::min({std::max(cornerSize, floor), nearest / 3.0, capAt(cap, point, {cornerId})}), cap.floor);
-        corners[cornerId] = Ball{0.0, point, radius, cornerId};
-        corners[cornerId].atTangentCorner = floor > 0.0;
+        auto surfaceCapRadius = surfaceCapRadiusAt(cap, point, {cornerId});
+        auto largestRadius = std::min(nearest / 3.0, flooredCap(cap, point, surfaceCapRadius));
+        auto radius = std::max(std::min(std::max(cornerSize, floor), largestRadius), cap.floor);
+        corners[cornerId] = {.arc = 0.0,
+                             .point = point,
+                             .radius = radius,
+                             .surfaceCapRadius = surfaceCapRadius,
+                             .cornerId = cornerId,
+                             .atTangentCorner = floor > 0.0};
     }
     return corners;
 }
@@ -619,19 +643,18 @@ std::map<std::string, Ball> placeCorners(const std::vector<Curve>& curves,
 /// and returns how many balls the surface cap is holding down.
 std::size_t markBallsAtSurfaceCap(std::vector<Curve>& curves, std::map<std::string, Ball>& corners, const SurfaceCap& cap)
 {
-    auto atCap = [&](Ball& ball, const std::vector<std::string>& cornerIds)
+    auto atCap = [&](Ball& ball)
     {
-        auto radius = surfaceCapRadiusAt(cap, ball.point, cornerIds);
-        ball.flooredBySurfaceCap = radius < cap.floor;
-        return ball.radius >= flooredCap(cap, ball.point, radius) * (1.0 - AT_CAP_TOLERANCE);
+        ball.flooredBySurfaceCap = ball.surfaceCapRadius < cap.floor;
+        return ball.radius >= flooredCap(cap, ball.point, ball.surfaceCapRadius) * (1.0 - AT_CAP_TOLERANCE);
     };
 
     std::size_t count = 0;
     for (auto& [cornerId, ball] : corners)
-        count += atCap(ball, {cornerId}) ? 1 : 0;
+        count += atCap(ball) ? 1 : 0;
     for (auto& curve : curves)
         for (auto& ball : curve.balls)
-            count += atCap(ball, curve.cornerIds) ? 1 : 0;
+            count += atCap(ball) ? 1 : 0;
     return count;
 }
 
@@ -787,7 +810,8 @@ ProtectingBalls ProtectingBallPlacer::place(DiscretizationResult3D& discretizati
                           .cornerIds = {topologyEdge.getStartCornerId(), topologyEdge.getEndCornerId()},
                           .length = length,
                           .sizeBreaks = sizeBreaksOf(chain, discretization.points, length),
-                          .balls = {}});
+                          .balls = {},
+                          .pointsByArc = {}});
         ends.push_back({topologyEdge.getStartCornerId(), topologyEdge.getEndCornerId()});
     }
 

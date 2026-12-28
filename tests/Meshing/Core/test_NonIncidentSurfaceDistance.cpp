@@ -149,3 +149,37 @@ TEST(NonIncidentSurfaceDistanceTest, CompositeMembersShareTheirCorners)
     NonIncidentSurfaceDistance withComposite(converter.getGeometryCollection(), topology);
     EXPECT_NEAR(withComposite.distance(point, corners), std::sqrt(1.25), RELATIVE_TOLERANCE);
 }
+
+// An instance remembers trim answers between queries. The queries refine on
+// the same surfaces from different points and with different surfaces excluded,
+// so an answer kept for the wrong point or surface would show.
+TEST(NonIncidentSurfaceDistanceTest, RepeatedQueriesMatchAFreshInstance)
+{
+    struct Query
+    {
+        Point3D point;
+        std::vector<std::string> cornerIds;
+    };
+
+    Readers::TopoDS_ShapeConverter converter(thinCapBox());
+    auto& geometry = converter.getGeometryCollection();
+    auto& topology = converter.getTopology();
+    auto ceilingCorners = cornersOfEdgeBetween(converter, Point3D(2.0, 2.0, 9.0), Point3D(8.0, 2.0, 9.0));
+    auto topCorners = cornersOfEdgeBetween(converter, Point3D(0.0, 0.0, 10.0), Point3D(10.0, 0.0, 10.0));
+    auto bottomCorners = cornersOfEdgeBetween(converter, Point3D(0.0, 0.0, 0.0), Point3D(10.0, 0.0, 0.0));
+    std::vector<Query> queries{{Point3D(5.0, 2.0, 9.0), ceilingCorners},
+                               {Point3D(3.1, 2.0, 9.0), ceilingCorners},
+                               {Point3D(5.0, 0.0, 10.0), topCorners},
+                               {Point3D(3.1, 0.0, 10.0), topCorners},
+                               {Point3D(3.1, 0.0, 0.0), bottomCorners},
+                               {Point3D(2.0, 2.0, 9.0), {ceilingCorners.front()}}};
+
+    NonIncidentSurfaceDistance reused(geometry, topology);
+    for (int repetition = 0; repetition < 2; ++repetition)
+        for (auto& query : queries)
+        {
+            NonIncidentSurfaceDistance fresh(geometry, topology);
+            EXPECT_EQ(reused.distance(query.point, query.cornerIds), fresh.distance(query.point, query.cornerIds))
+                << "at " << query.point.transpose() << ", repetition " << repetition;
+        }
+}
