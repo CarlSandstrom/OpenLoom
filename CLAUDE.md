@@ -48,6 +48,12 @@ TIER=full ./scripts/refactor-check.sh    # adds the slow models, ~90s
 ./scripts/worktree-build.sh
 ./scripts/test-affected.sh
 
+# Stress test: mesh every STEP file below a folder and write one table row per
+# file (outcome, defects, worst angle, counts, time) to <output>/results.tsv.
+# Needs a Release build of MeshStepFileReport; prints the commands if missing.
+# --surface, --time-limit, --jobs, --memory-limit; --resume continues a run.
+./scripts/stress-test.py <folder> <output> [options] [-- <mesher options>]
+
 # Assert the Key Modules table in this file still matches the code.
 # Runs automatically as the first step of refactor-check.sh.
 ./scripts/check-docs.sh

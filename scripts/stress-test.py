@@ -6,12 +6,14 @@
 Each file is meshed by its own MeshStepFileReport process, so a crash, a hang
 or running out of memory costs only that file. The table is
 <output-folder>/results.tsv; what each process printed is kept in
-<output-folder>/logs/. An empty cell is a figure that is not known.
+<output-folder>/logs/. An empty cell is a figure that is not known. A run that
+was interrupted continues with --resume.
 """
 
 import argparse
 import collections
 import concurrent.futures
+import json
 import math
 import os
 import re
@@ -115,6 +117,17 @@ class ResultsTable:
         self.path = path
         self.rows = {}
 
+    def load(self):
+        """Read the rows on disk; False if the table does not have this script's columns."""
+        with open(self.path, **TEXT) as table:
+            # What follows the last newline is a row that was not written to its end.
+            header, *lines = table.read().split("\n")[:-1] or [""]
+        if header.split("\t") != COLUMNS:
+            return False
+        rows = [dict(zip(COLUMNS, line.split("\t"))) for line in lines]
+        self.rows = {row["file"]: row for row in rows}
+        return True
+
     def append(self, row):
         self.rows[row["file"]] = row
         with open(self.path, "a", **TEXT) as table:
@@ -143,12 +156,22 @@ def main():
         return fail(f"no STEP files below {arguments.folder}")
 
     table = ResultsTable(arguments.output_folder / "results.tsv")
+    settings_path = arguments.output_folder / "settings.json"
+    settings = settings_of(arguments, mesher_options)
     if table.path.exists():
-        return fail(f"{table.path} exists")
+        if not arguments.resume:
+            return fail(f"{table.path} exists; continue that run with --resume or choose another output folder")
+        difference = describe_difference(settings_path, settings)
+        if difference:
+            return fail(f"cannot resume: {difference}")
+        if not table.load():
+            return fail(f"cannot resume: {table.path} has other columns")
     arguments.output_folder.mkdir(parents=True, exist_ok=True)
+    settings_path.write_text(json.dumps(settings, indent=4) + "\n", encoding="utf-8")
     table.rewrite()
 
-    interrupted = mesh_files(step_files, MesherRunner(arguments, mesher_options), table,
+    remaining_files = {file: path for file, path in step_files.items() if file not in table.rows}
+    interrupted = mesh_files(remaining_files, MesherRunner(arguments, mesher_options), table,
                              arguments.output_folder / "logs", arguments.jobs)
     print_summary(table)
     return 130 if interrupted else 0
@@ -172,6 +195,8 @@ def parse_arguments():
     parser.add_argument("--jobs", type=positive_integer, default=4, help="files at a time (default: 4)")
     parser.add_argument("--memory-limit", type=positive_number, default=3.0, metavar="GB",
                         help="address space per file (default: 3)")
+    parser.add_argument("--resume", action="store_true",
+                        help="continue the run in the output folder: skip the files that have a row")
     parser.add_argument("--executable", type=Path, default=DEFAULT_EXECUTABLE,
                         help="MeshStepFileReport (default: the one in build-release/)")
     arguments = parser.parse_args(own_arguments)
@@ -196,6 +221,22 @@ def positive_integer(text):
 
 def mode_of(arguments):
     return "surface" if arguments.surface else "volume"
+
+
+def settings_of(arguments, mesher_options):
+    """What must be the same for two rows to be comparable."""
+    return {"mode": mode_of(arguments), "time_limit": arguments.time_limit,
+            "memory_limit": arguments.memory_limit, "mesher_options": mesher_options}
+
+
+def describe_difference(settings_path, settings):
+    """How settings differ from those saved by the run to resume; empty if they do not."""
+    try:
+        saved = json.loads(settings_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        return f"cannot read {settings_path}: {error}"
+    return ", ".join(f"{name} was {saved.get(name)}, now {value}"
+                     for name, value in settings.items() if saved.get(name) != value)
 
 
 def fail(message):

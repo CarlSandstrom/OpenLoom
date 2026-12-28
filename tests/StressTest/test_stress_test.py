@@ -166,6 +166,33 @@ class FakeMesherTest(StressTestCase):
 
         self.assertEqual(self.table.read_bytes(), before)
 
+    def test_resume_runs_only_files_without_a_row(self):
+        self.add_files("b.step", "d.step")
+        self.run_script()
+        with open(self.table, "a", encoding="utf-8") as table:
+            table.write("c.step\tmeshed")  # a row cut off by a kill
+        self.add_files("a.step", "c.step")
+        self.calls.unlink()
+        self.run_script("--resume", "--jobs", "1")
+
+        self.assertEqual(self.files_run(), ["a.step", "c.step"])
+        rows = self.read_rows()
+        self.assertEqual([row["file"] for row in rows], ["a.step", "b.step", "c.step", "d.step"])
+        self.assertEqual({row["outcome"] for row in rows}, {"meshed"})
+        self.assertNotIn("", [row["seconds"] for row in rows])
+
+    def test_resume_with_other_settings_is_refused(self):
+        self.add_files("plain.step")
+        self.run_script()
+        before = self.table.read_bytes()
+
+        for options, name in [(["--time-limit", "5"], "time_limit"), (["--surface"], "mode"),
+                              (["--memory-limit", "2"], "memory_limit"),
+                              (["--", "--maximum-element-size", "2"], "mesher_options")]:
+            result = self.run_script("--resume", *options, expected_exit_code=2)
+            self.assertIn(name, result.stderr)
+        self.assertEqual(self.table.read_bytes(), before)
+
     def test_interrupt_keeps_the_finished_rows(self):
         self.add_files("a.step", "endless.step", "z_endless.step")
         process = subprocess.Popen(self.command("--jobs", "2"), stdout=subprocess.DEVNULL)
