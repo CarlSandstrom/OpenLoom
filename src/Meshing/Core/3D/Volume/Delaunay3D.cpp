@@ -24,11 +24,13 @@ Delaunay3DResult Delaunay3D::triangulate(MeshOperations3D& operations,
     // Left in the mesh -- see class documentation.
     operations.createBoundingTetrahedron(points);
 
+    // The points follow the curves, so each is usually near the one before it.
+    auto previousNodeId = NodeId::INVALID;
     for (size_t i = 0; i < points.size(); ++i)
     {
         auto weightEntry = pointWeights.find(i);
         auto weight = weightEntry != pointWeights.end() ? weightEntry->second : 0.0;
-        auto nodeId = operations.insertVertexBowyerWatson(points[i], i < geometryIds.size() ? geometryIds[i] : std::vector<std::string>{}, weight);
+        auto nodeId = operations.insertVertexBowyerWatson(points[i], i < geometryIds.size() ? geometryIds[i] : std::vector<std::string>{}, weight, previousNodeId);
 
         // Every point lies inside the bounding tetrahedron, so it fails only when
         // a heavier vertex hides it -- and every seed point (a protecting ball or
@@ -41,6 +43,7 @@ Delaunay3DResult Delaunay3D::triangulate(MeshOperations3D& operations,
                                     std::to_string(weight) + ") is hidden by another vertex");
         }
         result.pointIndexToNodeIdMap[i] = *nodeId;
+        previousNodeId = *nodeId;
 
         if ((i + 1) % 100 == 0)
         {

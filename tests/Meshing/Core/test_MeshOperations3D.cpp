@@ -177,6 +177,28 @@ TEST_F(MeshOperations3DTest, FindConflictingTetrahedraMatchesFullScan)
     }
 }
 
+TEST_F(MeshOperations3DTest, FindConflictingTetrahedraDoesNotDependOnTheStart)
+{
+    MeshOperations3D operations(meshData_, *mutator_, *connectivity_);
+    auto points = pointsWithManyTies();
+    createBoundingTetrahedron(operations, points);
+    for (auto& [position, weight] : points)
+        ASSERT_TRUE(operations.insertVertexBowyerWatson(position, {}, weight).has_value());
+
+    // A cell centre, a point on a cell face, one on a cell edge, and one near the bounding tetrahedron
+    for (auto& query : {Point3D(2.5, 0.5, 1.5), Point3D(1.5, 1.5, 2.0), Point3D(1.5, 2.0, 1.0), Point3D(-20.0, 1.0, 1.0)})
+    {
+        auto expected = conflictRegionByFullScan(meshData_, {query, 0.0});
+        ASSERT_FALSE(expected.empty());
+        for (auto& [nodeId, node] : meshData_.getNodes())
+        {
+            auto conflicting = operations.getQueries().findConflictingTetrahedra(query, 0.0, nodeId);
+            EXPECT_EQ(std::set<ElementId>(conflicting.begin(), conflicting.end()), expected)
+                << "from node " << nodeId.value();
+        }
+    }
+}
+
 // ============================================================================
 // Find Cavity Boundary Tests
 // ============================================================================

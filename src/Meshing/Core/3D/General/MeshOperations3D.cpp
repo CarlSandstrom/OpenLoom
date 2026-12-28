@@ -113,9 +113,10 @@ std::array<NodeId, 4> MeshOperations3D::createBoundingTetrahedron(const std::vec
 
 std::optional<NodeId> MeshOperations3D::insertVertexBowyerWatson(const Point3D& point,
                                                                  const std::vector<std::string>& geometryIds,
-                                                                 double weight)
+                                                                 double weight,
+                                                                 NodeId searchStart)
 {
-    auto conflicting = queries_.findConflictingTetrahedra(point, weight);
+    auto conflicting = queries_.findConflictingTetrahedra(point, weight, searchStart);
     if (conflicting.empty()) return std::nullopt;
     return insertVertexBowyerWatson(point, std::move(conflicting), geometryIds, weight);
 }

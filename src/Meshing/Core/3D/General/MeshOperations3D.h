@@ -53,13 +53,16 @@ public:
      * @param weight The vertex's regular-triangulation weight (0 for an
      * ordinary, unweighted vertex -- see Node3D::getWeight() and
      * RegularPredicates3D)
+     * @param searchStart A node near the point, passed on to
+     * MeshQueries3D::findConflictingTetrahedra(). Affects only the time taken
      * @return Node ID of the inserted vertex; nullopt, with the mesh untouched,
      * when no tetrahedron conflicts with the point -- it is hidden by a heavier
      * vertex, or lies outside the triangulation
      */
     std::optional<NodeId> insertVertexBowyerWatson(const Point3D& point,
                                                    const std::vector<std::string>& geometryIds = {},
-                                                   double weight = 0.0);
+                                                   double weight = 0.0,
+                                                   NodeId searchStart = NodeId::INVALID);
 
     /**
      * @brief Insert a vertex using 3D Bowyer-Watson algorithm with pre-computed conflicting tetrahedra
