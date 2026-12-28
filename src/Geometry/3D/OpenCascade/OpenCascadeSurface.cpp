@@ -4,6 +4,9 @@
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRepTopAdaptor_FClass2d.hxx>
 #include <BRep_Tool.hxx>
+#include <BndLib_Add2dCurve.hxx>
+#include <Bnd_Box2d.hxx>
+#include <Geom2d_Curve.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <GeomLProp_SLProps.hxx>
 #include <IMeshData_Status.hxx>
@@ -11,6 +14,7 @@
 #include <Precision.hxx>
 #include <ShapeAnalysis_Surface.hxx>
 #include <TopAbs_State.hxx>
+#include <TopExp_Explorer.hxx>
 #include <TopLoc_Location.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Shape.hxx>
@@ -26,8 +30,20 @@
 
 namespace
 {
+// The part of a curve in a face's parameter plane that one edge of the face follows.
+struct TrimCurve
+{
+    Handle(Geom2d_Curve) curve;
+    double first = 0.0;
+    double last = 0.0;
+};
+
 template <typename T, typename... Arguments>
 T& getOrCreate(std::unique_ptr<T>& cache, Arguments&&... arguments);
+std::optional<std::vector<TrimCurve>> collectTrimCurves(const TopoDS_Face& face);
+bool leavesOpening(const std::vector<TrimCurve>& trimCurves, double maximumUExtent, double maximumVExtent);
+void appendBounds(const TrimCurve& trimCurve, double maximumUExtent, double maximumVExtent, int remainingHalvings,
+                  std::vector<Common::BoundingBox2D>& bounds);
 gp_Pnt toOpenCascadePoint(const Meshing::Point3D& point);
 Geometry3D::SurfaceTriangulation toSurfaceTriangulation(const Poly_Triangulation& triangulation,
                                                         const TopLoc_Location& location);
@@ -151,6 +167,22 @@ bool OpenCascadeSurface::isUVWithinTrimmedBoundary(double u, double v) const
     return state == TopAbs_IN || state == TopAbs_ON;
 }
 
+std::optional<std::vector<Common::BoundingBox2D>> OpenCascadeSurface::getTrimCurveBounds(double maximumUExtent,
+                                                                                         double maximumVExtent) const
+{
+    auto trimCurves = collectTrimCurves(face_);
+    if (!trimCurves || leavesOpening(*trimCurves, maximumUExtent, maximumVExtent)) return std::nullopt;
+
+    // Reached only by a curve whose boxes do not shrink with its range; the box is then larger than asked for.
+    constexpr int MAXIMUM_HALVINGS = 20;
+    std::vector<Common::BoundingBox2D> bounds;
+    for (auto& trimCurve : *trimCurves)
+    {
+        appendBounds(trimCurve, maximumUExtent, maximumVExtent, MAXIMUM_HALVINGS, bounds);
+    }
+    return bounds;
+}
+
 std::optional<SurfaceTriangulation> OpenCascadeSurface::triangulateTrimmedPatch(double deflection) const
 {
     // BRepMesh stores its result on the face and its edges, which the face shares with the whole
@@ -184,6 +216,74 @@ T& getOrCreate(std::unique_ptr<T>& cache, Arguments&&... arguments)
 {
     if (!cache) cache = std::make_unique<T>(std::forward<Arguments>(arguments)...);
     return *cache;
+}
+
+// Nullopt when an edge has no curve in the parameter plane, or an unbounded one. The explorer visits a
+// seam edge once per side, each with its own curve.
+std::optional<std::vector<TrimCurve>> collectTrimCurves(const TopoDS_Face& face)
+{
+    std::vector<TrimCurve> trimCurves;
+    for (TopExp_Explorer explorer(face, TopAbs_EDGE); explorer.More(); explorer.Next())
+    {
+        TrimCurve trimCurve;
+        trimCurve.curve = BRep_Tool::CurveOnSurface(TopoDS::Edge(explorer.Current()), face, trimCurve.first,
+                                                    trimCurve.last);
+        if (trimCurve.curve.IsNull() || Precision::IsInfinite(trimCurve.first) ||
+            Precision::IsInfinite(trimCurve.last))
+        {
+            return std::nullopt;
+        }
+        trimCurves.push_back(trimCurve);
+    }
+    return trimCurves;
+}
+
+// Whether some curve end has no other curve end, its own curve's included, within the two extents.
+bool leavesOpening(const std::vector<TrimCurve>& trimCurves, double maximumUExtent, double maximumVExtent)
+{
+    std::vector<gp_Pnt2d> ends;
+    for (auto& trimCurve : trimCurves)
+    {
+        ends.push_back(trimCurve.curve->Value(trimCurve.first));
+        ends.push_back(trimCurve.curve->Value(trimCurve.last));
+    }
+
+    for (size_t end = 0; end < ends.size(); ++end)
+    {
+        bool hasNeighbour = false;
+        for (size_t other = 0; other < ends.size() && !hasNeighbour; ++other)
+        {
+            hasNeighbour = other != end && std::abs(ends[end].X() - ends[other].X()) <= maximumUExtent &&
+                           std::abs(ends[end].Y() - ends[other].Y()) <= maximumVExtent;
+        }
+        if (!hasNeighbour) return true;
+    }
+    return false;
+}
+
+// Halves the curve only while its box is too large in both directions: a long, thin box along an
+// axis-parallel line is as tight as its halves together.
+void appendBounds(const TrimCurve& trimCurve, double maximumUExtent, double maximumVExtent, int remainingHalvings,
+                  std::vector<Common::BoundingBox2D>& bounds)
+{
+    Bnd_Box2d box;
+    BndLib_Add2dCurve::Add(trimCurve.curve, trimCurve.first, trimCurve.last, 0.0, box);
+    double uMin = 0.0;
+    double vMin = 0.0;
+    double uMax = 0.0;
+    double vMax = 0.0;
+    box.Get(uMin, vMin, uMax, vMax);
+
+    if (remainingHalvings == 0 || uMax - uMin <= maximumUExtent || vMax - vMin <= maximumVExtent)
+    {
+        bounds.emplace_back(uMin, uMax, vMin, vMax);
+        return;
+    }
+    auto middle = 0.5 * (trimCurve.first + trimCurve.last);
+    appendBounds({trimCurve.curve, trimCurve.first, middle}, maximumUExtent, maximumVExtent, remainingHalvings - 1,
+                 bounds);
+    appendBounds({trimCurve.curve, middle, trimCurve.last}, maximumUExtent, maximumVExtent, remainingHalvings - 1,
+                 bounds);
 }
 
 gp_Pnt toOpenCascadePoint(const Meshing::Point3D& point)
