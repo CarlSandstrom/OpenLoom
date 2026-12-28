@@ -30,25 +30,31 @@ public:
     MeshQueries3D(const MeshData3D& meshData, const MeshConnectivity& connectivity);
 
     /**
-     * @brief Find tetrahedra whose orthogonal sphere contains the (possibly
-     * weighted) point, connected through shared faces to one that contains
-     * the point -- the point's conflict region. Empty for a point outside
-     * every tetrahedron. Exact ties count as conflicts, so a tie far from
-     * the point could otherwise join the cavity as a separate piece
-     * (OPE-251).
+     * @brief Find the conflict region of a (possibly weighted) point: the
+     * tetrahedra whose orthogonal sphere contains it, connected through shared
+     * faces to one that contains the point. Empty for a point outside every
+     * tetrahedron, or hidden by a heavier vertex.
      *
-     * Uses RegularPredicates3D's weighted in-sphere ("orthosphere") test,
-     * incorporating each candidate tetrahedron's own vertices' weights (see
-     * Node3D::getWeight()) as well as pointWeight. Reduces exactly to a
-     * plain Delaunay circumsphere test when every weight involved is 0 --
-     * the default for pointWeight and for every node until OPE-176's
-     * crease-protection scheme starts assigning nonzero weights.
+     * Exact ties count as conflicts, so a tie far from the point could
+     * otherwise join the cavity as a separate piece (OPE-251).
+     *
+     * Looks only at tetrahedra near the point: it walks to one that contains
+     * the point and grows the region from there. When the point lies on a
+     * shared face, edge or vertex, which of the tetrahedra there it starts from
+     * makes no difference, provided the mesh is a triangulation without gaps
+     * or flat tetrahedra: two that share a face the point lies on either both
+     * conflict or neither does. A mesh whose tetrahedra touch only in an edge
+     * or a vertex does not have that property.
      *
      * @param point The point to test
      * @param pointWeight The point's own weight (0 for an unweighted query)
+     * @param searchStart A node near the point, to start the walk from. Affects
+     * only the time taken
      * @return IDs of conflicting tetrahedra
      */
-    std::vector<ElementId> findConflictingTetrahedra(const Point3D& point, double pointWeight = 0.0) const;
+    std::vector<ElementId> findConflictingTetrahedra(const Point3D& point,
+                                                     double pointWeight = 0.0,
+                                                     NodeId searchStart = NodeId::INVALID) const;
 
     /**
      * @brief Find the boundary of the cavity formed by conflicting tetrahedra
