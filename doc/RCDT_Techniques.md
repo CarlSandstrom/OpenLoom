@@ -210,8 +210,10 @@ Placement:
   neighbours are shrunk to at most their distance / 2.1, gaps between
   neighbours are repopulated, repeated to a fixed point (at most 29 rounds).
   Beyond CGAL, a neighbour hidden inside a larger ball shrinks the larger one
-  to their distance — possible next to a large corner ball once the size
-  function varies fast.
+  to their distance, but not below the minimum size — possible next to a large
+  corner ball once the size function varies fast. Two neighbours closer than
+  the minimum size are both brought down to it over successive rounds, and of
+  two equal balls neither hides the other (OPE-300).
 - **Maximum size**: with `maximumElementSize` set, no ball is wider than half of
   it, so overlapping neighbours leave no longer segment. The enlarged ball of a
   G1-tangent corner is exempt (OPE-289). Capping the discretization's spacing
@@ -258,7 +260,9 @@ Placement:
   otherwise shrink each other's balls without bound: on `Flanged_Housing.step`
   the ball count tripled each round and repair never settled (OPE-249). Balls
   at the minimum size may overlap non-neighbours; giving them all exactly the
-  same size keeps any one from hiding another.
+  same size keeps any one from hiding another. That needs every ball's radius
+  to be at least the minimum size, also after repair: a smaller one can lie
+  hidden inside a ball at the minimum (OPE-300).
 - **Corners off their curves**: within a STEP file's tolerance a CAD vertex
   may sit off the end of a curve it bounds (0.174 on `Flanged_Housing.step`).
   Spacing is decided along the curve, so the corner ball takes part with its

@@ -443,6 +443,30 @@ TEST(ProtectingBallPlacerTest, MaximumRadiusKeepsTangentCornersWide)
     expectCgalProtectionConditions(protection);
 }
 
+// Neighbouring corners closer together than the minimum size: their balls must
+// stay at that size, or a non-neighbour's ball at that size hides them (OPE-300).
+TEST(ProtectingBallPlacerTest, EdgesShorterThanMinimumSizeHideNoBall)
+{
+    constexpr double BOX_SIZE = 10.0;
+    auto minimumSize = ProtectingBallPlacer::defaultMinimumSize(
+        Eigen::AlignedBox3d(Point3D(0.0, 0.0, 0.0), Point3D(BOX_SIZE, BOX_SIZE, BOX_SIZE)));
+
+    for (auto notchSize : {0.004, 0.008, 0.012})
+    {
+        SCOPED_TRACE("notch size " + std::to_string(notchSize));
+        ASSERT_LT(notchSize, minimumSize);
+        auto box = BRepPrimAPI_MakeBox(BOX_SIZE, BOX_SIZE, BOX_SIZE).Shape();
+        auto notch = BRepPrimAPI_MakeBox(notchSize, notchSize, notchSize).Shape();
+        auto protection = protect(BRepAlgoAPI_Cut(box, notch).Shape(),
+                                  Geometry3D::DiscretizationSettings3D(std::nullopt, std::numbers::pi / 8.0), NO_CHORD_BOUND);
+
+        for (auto& [index, weight] : protection.weights)
+            EXPECT_GE(std::sqrt(weight), minimumSize * (1.0 - 1e-9))
+                << "ball at " << protection.discretization.points[index].transpose();
+        expectCgalProtectionConditions(protection, minimumSize);
+    }
+}
+
 // On Flanged_Housing.step, edge_14 runs within 2.8e-5 of edge_113 with no
 // corner shared -- within the file's own tolerance of 0.26 they touch. Repair
 // shrank the balls there without bound, tripling their count each round, and
