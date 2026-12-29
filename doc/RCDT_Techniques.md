@@ -334,21 +334,22 @@ missed lay in it. The grid now starts before the minimum and ends past the
 maximum.
 
 Which grid samples lie inside the trim is asked of the CAD kernel, sample by
-sample only near the trim curves. `ISurface3D::getTrimCurveBounds` gives boxes no
-larger than a cell over those curves (long and thin along an axis-parallel one)
-and over their copies a whole period away, which the classifier also answers to,
-and the samples of every cell a box touches, plus one more on each side, are
-asked for individually. The rest fall into regions no trim curve passes through,
-so one question per region answers for all of it. The extra sample is a margin
-for OpenCASCADE classifying against its own polygon of the curves. The answers
-are the same as asking for every sample, and must be: only the nearest crossing
-per surface is used, so one wrongly kept cell can hide a real crossing. For that
-reason a face whose outline has a gap wider than a cell or that OpenCASCADE can
-make no polygon of (edges that do not connect, a slit of two lines), where the kernel's answer can change away from every curve, is still
-asked sample by sample, as is any
-surface that does not report its trim curves. An outline that crosses itself is
-not detected: the kernel can then answer inconsistently within one region, and
-the whole region takes the answer of its first sample (OPE-247).
+sample only near the trim curves. `ISurface3D::getTrimCurveBounds` gives boxes
+no larger than a cell over those curves (long and thin along an axis-parallel
+one) and over their copies a whole period away, which the classifier also
+answers to, and the samples of every cell a box touches, plus one more on each
+side, are asked for individually. The rest fall into regions no trim curve
+passes through, so one question per region answers for all of it. The extra
+sample is a margin for OpenCASCADE classifying against its own polygon of the
+curves. The answers are the same as asking for every sample, and must be: only
+the nearest crossing per surface is used, so one wrongly kept cell can hide a
+real crossing. For that reason a face whose outline has a gap wider than a cell
+or that OpenCASCADE can make no polygon of (edges that do not connect, a slit of
+two lines), where the kernel's answer can change away from every curve, is still
+asked sample by sample, as is any surface that does not report its trim curves.
+An outline that crosses itself is not detected: the kernel can then answer
+inconsistently within one region, and the whole region takes the answer of its
+first sample (OPE-247).
 
 The grid alone cannot see a face narrower than a cell: the 0.02 step ring of
 `SteppedCylinderSurfaceMesh 10.02`, sampled over its whole 28-wide parameter
