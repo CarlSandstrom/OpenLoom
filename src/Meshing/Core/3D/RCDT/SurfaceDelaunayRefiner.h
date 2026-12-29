@@ -129,7 +129,10 @@ private:
     std::size_t insertionCount_ = 0; // facet and tetrahedron insertions alike
 
     void classifyAllFaces();
-    void reclassify(const FaceKey& face);
+    /// Tests face against the current mesh; nullopt when it is not restricted.
+    std::optional<RestrictedFacet> classify(const FaceKey& face) const;
+    /// Replaces everything stored for face, queueing the facet if it is bad.
+    void replaceClassification(const FaceKey& face, const std::optional<RestrictedFacet>& facet);
     void forget(const FaceKey& face);
     void drop(const FaceKey& face);
     bool refineWorst();

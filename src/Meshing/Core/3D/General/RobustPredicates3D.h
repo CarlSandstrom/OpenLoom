@@ -41,7 +41,7 @@ public:
 
     /// True if segment (segmentStart,segmentEnd) crosses the interior of
     /// triangle (vertex0,vertex1,vertex2), exactly, built entirely from
-    /// orientationSign(): the segment's ends must be on opposite sides of the
+    /// orientation signs: the segment's ends must be on opposite sides of the
     /// triangle's plane, and the orientation of the segment against each of
     /// the triangle's 3 edges must agree in sign. The plane test is half-open:
     /// an end lying exactly in the plane counts as on its positive side, so a

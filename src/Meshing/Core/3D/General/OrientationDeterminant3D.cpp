@@ -49,6 +49,12 @@ ExactArithmetic3D::Expansion OrientationDeterminant3D::exact(const Point3D& poin
     return ExactArithmetic3D::det3x3(matrix);
 }
 
+int OrientationDeterminant3D::certainSign(const FastResult& fastResult)
+{
+    if (std::abs(fastResult.value) > SAFETY_FACTOR * fastResult.permanent) return fastResult.value > 0.0 ? 1 : -1;
+    return 0;
+}
+
 int OrientationDeterminant3D::sign(const Point3D& point0, const Point3D& point1, const Point3D& point2, const Point3D& point3)
 {
     return sign(fast(point0, point1, point2, point3), point0, point1, point2, point3);
@@ -60,7 +66,7 @@ int OrientationDeterminant3D::sign(const FastResult& fastResult,
                                    const Point3D& point2,
                                    const Point3D& point3)
 {
-    if (std::abs(fastResult.value) > SAFETY_FACTOR * fastResult.permanent) return fastResult.value > 0.0 ? 1 : -1;
+    if (auto certain = certainSign(fastResult)) return certain;
     return ExactArithmetic3D::expansionSign(exact(point0, point1, point2, point3));
 }
 
