@@ -36,6 +36,8 @@ public:
     std::string getId() const override;
     std::optional<PrincipalCurvatures> getPrincipalCurvatures(double u, double v) const override;
     bool isUVWithinTrimmedBoundary(double u, double v) const override;
+    std::optional<std::vector<Common::BoundingBox2D>> getTrimCurveBounds(double maximumUExtent,
+                                                                         double maximumVExtent) const override;
     /// Meshes a copy of the face with BRepMesh, so the CAD shape is never
     /// written to; warns and returns nullopt when BRepMesh fails or reports
     /// a partial mesh.

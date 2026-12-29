@@ -16,6 +16,7 @@ set(TEST_SOURCES
     Geometry/test_Surface.cpp
     Geometry/test_OpenCascadeEdge.cpp
     Geometry/test_OpenCascadeSurface.cpp
+    Geometry/TrimmedShapes.cpp
     
     # Meshing Data tests
     Meshing/Data/test_MeshConnectivity.cpp

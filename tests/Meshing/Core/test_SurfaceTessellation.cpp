@@ -1,13 +1,36 @@
 #include "Meshing/Core/3D/General/SurfaceTessellation.h"
 
+#include "../../Geometry/TrimmedShapes.h"
 #include "Common/BoundingBox2D.h"
 #include "Common/Types.h"
 #include "Geometry/3D/Base/ISurface3D.h"
+#include "Geometry/3D/OpenCascade/OpenCascadeSurface.h"
 
+#include <BRepAlgoAPI_Common.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepPrimAPI_MakeCylinder.hxx>
+#include <BRepPrimAPI_MakeHalfSpace.hxx>
+#include <BRepPrimAPI_MakeSphere.hxx>
+#include <BRepPrimAPI_MakeTorus.hxx>
+#include <BRep_Tool.hxx>
+#include <Geom2d_Curve.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
+#include <TopoDS_Face.hxx>
+#include <TopoDS_Shape.hxx>
+
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <gp_Dir.hxx>
+#include <gp_Pln.hxx>
+#include <gp_Pnt.hxx>
+#include <gp_Pnt2d.hxx>
 #include <gtest/gtest.h>
 #include <optional>
+#include <string>
 #include <utility>
+#include <vector>
 
 using namespace Meshing;
 
@@ -460,4 +483,221 @@ TEST(SurfaceTessellationTest, Crosses_TrimFollowingTriangulationFindsStripNarrow
     ASSERT_TRUE(crossing.has_value());
     EXPECT_NEAR(crossing->uv.x(), STRIP_START + 0.01, 1e-12);
     EXPECT_NEAR(crossing->uv.y(), 3.3, 1e-12);
+}
+
+// ============================================================================
+// Trim classification region by region
+// ============================================================================
+
+namespace
+{
+
+// Forwards every call to another surface and counts the trim questions. It can hide the trim curves,
+// which makes the tessellation ask about every sample.
+class TrimQuestionCounter : public Geometry3D::ISurface3D
+{
+public:
+    TrimQuestionCounter(const Geometry3D::ISurface3D& surface, bool hidesTrimCurves) :
+        surface_(surface),
+        hidesTrimCurves_(hidesTrimCurves)
+    {
+    }
+
+    size_t getQuestionCount() const { return questionCount_; }
+
+    Point3D getPoint(double u, double v) const override { return surface_.getPoint(u, v); }
+    Geometry3D::SurfaceDerivatives getFirstDerivatives(double u, double v) const override
+    {
+        return surface_.getFirstDerivatives(u, v);
+    }
+    std::optional<Vector3D> getNormal(double u, double v) const override { return surface_.getNormal(u, v); }
+    Common::BoundingBox2D getParameterBounds() const override { return surface_.getParameterBounds(); }
+    std::optional<double> getGap(const Point3D& point) const override { return surface_.getGap(point); }
+    std::optional<Point2D> projectPointToUnderlyingSurface(const Point3D& point) const override
+    {
+        return surface_.projectPointToUnderlyingSurface(point);
+    }
+    std::optional<Point2D> projectPointToUnderlyingSurface(const Point3D& point, const Point2D& seedUV) const override
+    {
+        return surface_.projectPointToUnderlyingSurface(point, seedUV);
+    }
+    std::string getId() const override { return surface_.getId(); }
+    std::optional<Geometry3D::PrincipalCurvatures> getPrincipalCurvatures(double u, double v) const override
+    {
+        return surface_.getPrincipalCurvatures(u, v);
+    }
+    std::optional<Geometry3D::SurfaceTriangulation> triangulateTrimmedPatch(double deflection) const override
+    {
+        return surface_.triangulateTrimmedPatch(deflection);
+    }
+
+    bool isUVWithinTrimmedBoundary(double u, double v) const override
+    {
+        ++questionCount_;
+        return surface_.isUVWithinTrimmedBoundary(u, v);
+    }
+
+    std::optional<std::vector<Common::BoundingBox2D>> getTrimCurveBounds(double maximumUExtent,
+                                                                         double maximumVExtent) const override
+    {
+        if (hidesTrimCurves_) return std::nullopt;
+        return surface_.getTrimCurveBounds(maximumUExtent, maximumVExtent);
+    }
+
+private:
+    const Geometry3D::ISurface3D& surface_;
+    bool hidesTrimCurves_;
+    mutable size_t questionCount_ = 0;
+};
+
+std::vector<TopoDS_Face> collectFaces(const TopoDS_Shape& shape)
+{
+    std::vector<TopoDS_Face> faces;
+    for (TopExp_Explorer explorer(shape, TopAbs_FACE); explorer.More(); explorer.Next())
+    {
+        faces.push_back(TopoDS::Face(explorer.Current()));
+    }
+    return faces;
+}
+
+// A cylinder of radius 2 about the z axis, from z = 0 up to a slanted plane.
+TopoDS_Shape makeSlantedCylinder()
+{
+    auto cylinder = BRepPrimAPI_MakeCylinder(2.0, 10.0).Shape();
+    auto slantedPlane = BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(0.0, 0.0, 5.0), gp_Dir(1.0, 0.0, 2.0))).Face();
+    auto below = BRepPrimAPI_MakeHalfSpace(slantedPlane, gp_Pnt(0.0, 0.0, 0.0)).Solid();
+    return BRepAlgoAPI_Common(cylinder, below).Shape();
+}
+
+// Parameter points over the face's parameter rectangle and a margin around it, and points on and close
+// to both sides of every trim curve.
+std::vector<Point2D> collectParameterPoints(const TopoDS_Face& face, const Common::BoundingBox2D& bounds)
+{
+    constexpr int GRID_POINTS = 41;
+    constexpr int POINTS_PER_CURVE = 25;
+    constexpr double MARGIN = 0.15; // of the rectangle's extent, on each side
+    auto uExtent = bounds.getUMax() - bounds.getUMin();
+    auto vExtent = bounds.getVMax() - bounds.getVMin();
+
+    std::vector<Point2D> points;
+    for (int uIndex = 0; uIndex < GRID_POINTS; ++uIndex)
+    {
+        for (int vIndex = 0; vIndex < GRID_POINTS; ++vIndex)
+        {
+            points.emplace_back(bounds.getUMin() + uExtent * ((1.0 + 2.0 * MARGIN) * uIndex / (GRID_POINTS - 1) - MARGIN),
+                                bounds.getVMin() + vExtent * ((1.0 + 2.0 * MARGIN) * vIndex / (GRID_POINTS - 1) - MARGIN));
+        }
+    }
+    for (TopExp_Explorer explorer(face, TopAbs_EDGE); explorer.More(); explorer.Next())
+    {
+        double first = 0.0;
+        double last = 0.0;
+        auto curve = BRep_Tool::CurveOnSurface(TopoDS::Edge(explorer.Current()), face, first, last);
+        for (int index = 0; index < POINTS_PER_CURVE; ++index)
+        {
+            auto onCurve = curve->Value(first + (last - first) * index / (POINTS_PER_CURVE - 1));
+            for (auto offset : {-0.03, -0.003, 0.003, 0.03})
+            {
+                points.emplace_back(onCurve.X() + offset * uExtent, onCurve.Y() + offset * vExtent);
+                points.emplace_back(onCurve.X() + offset * uExtent, onCurve.Y() - offset * vExtent);
+            }
+        }
+    }
+    return points;
+}
+
+struct CrossingCounts
+{
+    size_t crossings = 0;
+    size_t misses = 0;
+};
+
+// The tessellation with regions filled in has the same crossings as the one asked sample by sample.
+CrossingCounts expectSameCrossingsAsAskingEverySample(const TopoDS_Face& face, double targetCellSize)
+{
+    Geometry3D::OpenCascadeSurface surface(face);
+    TrimQuestionCounter shown(surface, /*hidesTrimCurves=*/false);
+    TrimQuestionCounter hidden(surface, /*hidesTrimCurves=*/true);
+    SurfaceTessellation regionwise;
+    regionwise.build(shown, targetCellSize);
+    SurfaceTessellation samplewise;
+    samplewise.build(hidden, targetCellSize);
+    EXPECT_LT(shown.getQuestionCount(), hidden.getQuestionCount()); // some region was filled
+
+    constexpr double HALF_LENGTH = 0.1;
+    CrossingCounts counts;
+    for (auto& parameters : collectParameterPoints(face, surface.getParameterBounds()))
+    {
+        auto normal = surface.getNormal(parameters.x(), parameters.y());
+        if (!normal) continue; // a pole
+
+        auto point = surface.getPoint(parameters.x(), parameters.y());
+        Point3D start = point - HALF_LENGTH * *normal;
+        Point3D end = point + HALF_LENGTH * *normal;
+        auto actual = regionwise.findCrossingNearest(start, end, point);
+        auto expected = samplewise.findCrossingNearest(start, end, point);
+
+        EXPECT_EQ(actual.has_value(), expected.has_value()) << parameters.transpose();
+        ++(expected ? counts.crossings : counts.misses);
+        if (!actual || !expected) continue;
+        EXPECT_EQ(actual->point, expected->point) << parameters.transpose();
+        EXPECT_EQ(actual->uv, expected->uv) << parameters.transpose();
+    }
+    return counts;
+}
+
+} // namespace
+
+TEST(SurfaceTessellationTest, RegionwiseTrimMatchesAskingEverySample)
+{
+    std::vector<TopoDS_Face> faces = {TestSupport::makeOpenSquareFace(0.01), TestSupport::makeSlantedBandFace(),
+                                      TestSupport::makeFaceInsidePeriodicSpline()};
+    for (auto& shape : {TestSupport::makeBoxWithHole(), BRepPrimAPI_MakeSphere(3.0).Shape(),
+                        BRepPrimAPI_MakeTorus(4.0, 1.0).Shape(), makeSlantedCylinder()})
+    {
+        auto shapeFaces = collectFaces(shape);
+        faces.insert(faces.end(), shapeFaces.begin(), shapeFaces.end());
+    }
+    ASSERT_EQ(faces.size(), 15u); // 3 single faces, 7 of the box, 1 sphere, 1 torus, 3 of the cylinder
+
+    size_t missCount = 0; // not per face: every parameter point of a sphere or a torus lies on it
+    for (size_t index = 0; index < faces.size(); ++index)
+    {
+        for (auto targetCellSize : {0.7, 0.25})
+        {
+            SCOPED_TRACE("face " + std::to_string(index) + ", cell size " + std::to_string(targetCellSize));
+            auto counts = expectSameCrossingsAsAskingEverySample(faces[index], targetCellSize);
+            EXPECT_GT(counts.crossings, 0u);
+            missCount += counts.misses;
+        }
+    }
+    EXPECT_GT(missCount, 0u);
+}
+
+TEST(SurfaceTessellationTest, TrimIsAskedOnlyNearTheCurves)
+{
+    auto faces = collectFaces(TestSupport::makeBoxWithHole());
+    constexpr int EDGES_WITH_HOLE = 5; // the four sides and the hole's circle
+    auto countEdges = [](const TopoDS_Face& face)
+    {
+        int count = 0;
+        for (TopExp_Explorer explorer(face, TopAbs_EDGE); explorer.More(); explorer.Next())
+            ++count;
+        return count;
+    };
+    auto faceWithHole = std::find_if(faces.begin(), faces.end(),
+                                     [&countEdges](const TopoDS_Face& face)
+                                     { return countEdges(face) == EDGES_WITH_HOLE; });
+    ASSERT_NE(faceWithHole, faces.end());
+
+    Geometry3D::OpenCascadeSurface surface(*faceWithHole);
+    TrimQuestionCounter regionwise(surface, /*hidesTrimCurves=*/false);
+    TrimQuestionCounter samplewise(surface, /*hidesTrimCurves=*/true);
+    constexpr double TARGET_CELL_SIZE = 0.05; // the diagonal of 14.1 gives 283 samples per direction
+    SurfaceTessellation tessellation;
+    tessellation.build(regionwise, TARGET_CELL_SIZE);
+    tessellation.build(samplewise, TARGET_CELL_SIZE);
+
+    EXPECT_GE(samplewise.getQuestionCount(), 200u * 200u);
+    EXPECT_LT(4 * regionwise.getQuestionCount(), samplewise.getQuestionCount());
 }

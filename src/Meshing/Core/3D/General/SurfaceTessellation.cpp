@@ -9,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -60,6 +61,18 @@ struct SampledDirection
         return minimum +
                (maximum - minimum) * (static_cast<double>(column) + jitter - 1.0) / static_cast<double>(columns - 2);
     }
+
+    double cellSize() const { return (maximum - minimum) / static_cast<double>(periodic ? columns : columns - 2); }
+
+    // The column at a position counted from column 0: wrapped around in a periodic direction, nullopt
+    // off either end of the grid otherwise.
+    std::optional<size_t> columnAt(std::ptrdiff_t position) const
+    {
+        auto count = static_cast<std::ptrdiff_t>(columns);
+        if (periodic) return static_cast<size_t>((position % count + count) % count);
+        if (position < 0 || position >= count) return std::nullopt;
+        return static_cast<size_t>(position);
+    }
 };
 
 // The sampled points of the whole UV grid and which of them lie within the surface's trim
@@ -72,6 +85,13 @@ struct SampleGrid
     std::vector<bool> withinTrim;
 
     size_t index(size_t uColumn, size_t vColumn) const { return uColumn * v.columns + vColumn; }
+};
+
+// One sample of the grid, by its two columns.
+struct Sample
+{
+    size_t uColumn = 0;
+    size_t vColumn = 0;
 };
 
 // The triangles of a tessellation and, for each, the surface parameters at its three vertices.
@@ -97,6 +117,10 @@ size_t samplesPerDirectionFor(double extent, double targetCellSize);
 Periodicity detectPeriodicity(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds,
                               double diameter);
 SampleGrid sampleSurface(const Geometry3D::ISurface3D& surface, const SampledDirection& u, const SampledDirection& v);
+void classifySamples(const Geometry3D::ISurface3D& surface, SampleGrid& grid);
+std::vector<bool> findSamplesNear(const std::vector<Common::BoundingBox2D>& trimCurveBounds, const SampleGrid& grid);
+std::vector<size_t> columnsAround(const SampledDirection& direction, double minimum, double maximum);
+std::vector<Sample> collectRegion(const Sample& start, const SampleGrid& grid, std::vector<bool>& visited);
 ParameterizedTriangles emitTriangles(const SampleGrid& grid);
 void appendTriangulation(const Geometry3D::SurfaceTriangulation& triangulation, ParameterizedTriangles& emitted);
 
@@ -281,10 +305,102 @@ SampleGrid sampleSurface(const Geometry3D::ISurface3D& surface, const SampledDir
         {
             double vParameter = v.parameterAt(vColumn);
             grid.points[grid.index(uColumn, vColumn)] = surface.getPoint(uParameter, vParameter);
-            grid.withinTrim[grid.index(uColumn, vColumn)] = surface.isUVWithinTrimmedBoundary(uParameter, vParameter);
         }
     }
+    classifySamples(surface, grid);
     return grid;
+}
+
+// Only the samples near a trim curve are asked for one by one. No trim curve passes between two
+// neighbours among the rest, so a connected region of them has one answer.
+void classifySamples(const Geometry3D::ISurface3D& surface, SampleGrid& grid)
+{
+    auto isWithinTrim = [&surface, &grid](const Sample& sample)
+    { return surface.isUVWithinTrimmedBoundary(grid.u.parameterAt(sample.uColumn), grid.v.parameterAt(sample.vColumn)); };
+
+    auto trimCurveBounds = surface.getTrimCurveBounds(grid.u.cellSize(), grid.v.cellSize());
+    // The samples to ask for one by one: all of them if the trim curves are not known.
+    auto nearTrimCurve = trimCurveBounds ? findSamplesNear(*trimCurveBounds, grid) :
+                                           std::vector<bool>(grid.points.size(), true);
+    auto visited = nearTrimCurve;
+    for (size_t uColumn = 0; uColumn < grid.u.columns; ++uColumn)
+    {
+        for (size_t vColumn = 0; vColumn < grid.v.columns; ++vColumn)
+        {
+            Sample sample{uColumn, vColumn};
+            auto index = grid.index(uColumn, vColumn);
+            if (nearTrimCurve[index]) grid.withinTrim[index] = isWithinTrim(sample);
+            if (visited[index]) continue;
+
+            auto regionWithinTrim = isWithinTrim(sample);
+            for (auto& member : collectRegion(sample, grid, visited))
+            {
+                grid.withinTrim[grid.index(member.uColumn, member.vColumn)] = regionWithinTrim;
+            }
+        }
+    }
+}
+
+std::vector<bool> findSamplesNear(const std::vector<Common::BoundingBox2D>& trimCurveBounds, const SampleGrid& grid)
+{
+    std::vector<bool> isNear(grid.points.size(), false);
+    for (auto& box : trimCurveBounds)
+    {
+        auto vColumns = columnsAround(grid.v, box.getVMin(), box.getVMax());
+        for (auto uColumn : columnsAround(grid.u, box.getUMin(), box.getUMax()))
+        {
+            for (auto vColumn : vColumns)
+            {
+                isNear[grid.index(uColumn, vColumn)] = true;
+            }
+        }
+    }
+    return isNear;
+}
+
+// The columns of every cell that [minimum, maximum] touches, and a margin on each side: OpenCASCADE
+// classifies against its own polygon of the trim curves, which strays a little from them. One column is
+// measured, not proven: leaving it out made no difference on clip-4 and Enclosure (OPE-247).
+std::vector<size_t> columnsAround(const SampledDirection& direction, double minimum, double maximum)
+{
+    constexpr std::ptrdiff_t MARGIN = 1;
+    auto positionOf = [&direction](double parameter)
+    { return (parameter - direction.parameterAt(0)) / direction.cellSize(); };
+    auto first = static_cast<std::ptrdiff_t>(std::ceil(positionOf(minimum))) - 1 - MARGIN;
+    auto last = static_cast<std::ptrdiff_t>(std::floor(positionOf(maximum))) + 1 + MARGIN;
+    // One turn of a periodic direction already takes in every column.
+    if (direction.periodic) last = std::min(last, first + static_cast<std::ptrdiff_t>(direction.columns) - 1);
+
+    std::vector<size_t> columns;
+    for (auto position = first; position <= last; ++position)
+    {
+        if (auto column = direction.columnAt(position)) columns.push_back(*column);
+    }
+    return columns;
+}
+
+// The unvisited samples connected to start through unvisited grid neighbours, start included. Marks
+// them visited.
+std::vector<Sample> collectRegion(const Sample& start, const SampleGrid& grid, std::vector<bool>& visited)
+{
+    constexpr std::array<std::array<std::ptrdiff_t, 2>, 4> NEIGHBOUR_STEPS = {{{-1, 0}, {1, 0}, {0, -1}, {0, 1}}};
+
+    std::vector<Sample> region = {start};
+    visited[grid.index(start.uColumn, start.vColumn)] = true;
+    for (size_t next = 0; next < region.size(); ++next)
+    {
+        auto sample = region[next];
+        for (auto& [uStep, vStep] : NEIGHBOUR_STEPS)
+        {
+            auto uColumn = grid.u.columnAt(static_cast<std::ptrdiff_t>(sample.uColumn) + uStep);
+            auto vColumn = grid.v.columnAt(static_cast<std::ptrdiff_t>(sample.vColumn) + vStep);
+            if (!uColumn || !vColumn || visited[grid.index(*uColumn, *vColumn)]) continue;
+
+            visited[grid.index(*uColumn, *vColumn)] = true;
+            region.push_back({*uColumn, *vColumn});
+        }
+    }
+    return region;
 }
 
 // Two triangles per cell, split along the corner00--corner11 diagonal. The last cell of a periodic

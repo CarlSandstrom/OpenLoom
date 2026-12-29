@@ -114,6 +114,28 @@ public:
     virtual bool isUVWithinTrimmedBoundary(double u, double v) const;
 
     /**
+     * @brief Boxes in the parameter plane that together contain every curve
+     * across which isUVWithinTrimmedBoundary() changes its answer.
+     *
+     * Those are the trim curves and, in a periodic direction, their copies a
+     * whole number of periods away. An implementation may classify against an
+     * approximation of its curves, so a caller should keep some distance from
+     * a box before it takes one point's answer for another's.
+     *
+     * Each box is at most maximumUExtent wide in u or at most maximumVExtent
+     * in v; it may be long in the other direction. Only a curve far longer
+     * than the extents can get larger boxes.
+     *
+     * Returns nullopt when the curves are not known, or when the outline has
+     * an opening wider than the extents or is otherwise one the
+     * implementation cannot classify by, where the answer can change away
+     * from every curve. That is distinct from an empty list,
+     * which means there are no trim curves. Default returns nullopt.
+     */
+    virtual std::optional<std::vector<Common::BoundingBox2D>> getTrimCurveBounds(double maximumUExtent,
+                                                                                 double maximumVExtent) const;
+
+    /**
      * @brief A triangulation of the trimmed patch whose triangles deviate
      * from the surface by at most deflection, following the trim curves.
      *

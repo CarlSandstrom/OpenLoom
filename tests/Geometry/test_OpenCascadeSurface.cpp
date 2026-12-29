@@ -1,21 +1,27 @@
 #include <gtest/gtest.h>
 
 #include "Geometry/3D/OpenCascade/OpenCascadeSurface.h"
+#include "TrimmedShapes.h"
 
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRep_Tool.hxx>
+#include <Geom2d_Curve.hxx>
 #include <Poly_Triangulation.hxx>
+#include <TopExp_Explorer.hxx>
 #include <TopLoc_Location.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Wire.hxx>
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <gp_Ax2.hxx>
 #include <gp_Ax3.hxx>
 #include <gp_Circ.hxx>
 #include <gp_Cylinder.hxx>
 #include <gp_Pln.hxx>
+#include <gp_Pnt2d.hxx>
 #include <gp_Sphere.hxx>
 #include <numbers>
 
@@ -58,6 +64,43 @@ TopoDS_Face makeAnnulusFace(double innerRadius, double outerRadius)
     BRepBuilderAPI_MakeFace faceMaker(gp_Pln(gp_Ax3()), circleWire(outerRadius));
     faceMaker.Add(TopoDS::Wire(circleWire(innerRadius).Reversed()));
     return faceMaker.Face();
+}
+
+bool contains(const Common::BoundingBox2D& box, const gp_Pnt2d& point)
+{
+    return point.X() >= box.getUMin() - TOLERANCE && point.X() <= box.getUMax() + TOLERANCE &&
+           point.Y() >= box.getVMin() - TOLERANCE && point.Y() <= box.getVMax() + TOLERANCE;
+}
+
+// Every trim curve of the face lies inside the boxes, and no box is too large in both directions.
+void expectBoundsCoverTrimCurves(const TopoDS_Face& face, double maximumUExtent, double maximumVExtent)
+{
+    auto bounds = Geometry3D::OpenCascadeSurface(face).getTrimCurveBounds(maximumUExtent, maximumVExtent);
+    ASSERT_TRUE(bounds.has_value());
+    for (auto& box : *bounds)
+    {
+        EXPECT_TRUE(box.getUMax() - box.getUMin() <= maximumUExtent ||
+                    box.getVMax() - box.getVMin() <= maximumVExtent);
+    }
+
+    constexpr int SAMPLES_PER_CURVE = 1000;
+    int curveCount = 0;
+    for (TopExp_Explorer explorer(face, TopAbs_EDGE); explorer.More(); explorer.Next())
+    {
+        double first = 0.0;
+        double last = 0.0;
+        auto curve = BRep_Tool::CurveOnSurface(TopoDS::Edge(explorer.Current()), face, first, last);
+        ++curveCount;
+        for (int sample = 0; sample <= SAMPLES_PER_CURVE; ++sample)
+        {
+            auto point = curve->Value(first + (last - first) * sample / SAMPLES_PER_CURVE);
+            EXPECT_TRUE(std::any_of(bounds->begin(), bounds->end(),
+                                    [&point](const Common::BoundingBox2D& box)
+                                    { return contains(box, point); }))
+                << "curve " << curveCount << " at (" << point.X() << ", " << point.Y() << ")";
+        }
+    }
+    EXPECT_GT(curveCount, 0);
 }
 
 double triangleArea(const Geometry3D::SurfaceTriangulation& triangulation, const std::array<size_t, 3>& triangle)
@@ -194,4 +237,42 @@ TEST(OpenCascadeSurfaceTriangulationTest, LeavesTheFaceUntriangulated)
 
     TopLoc_Location location;
     EXPECT_TRUE(BRep_Tool::Triangulation(face, location).IsNull());
+}
+
+TEST(OpenCascadeSurfaceTrimCurveBoundsTest, BoxesCoverTheTrimCurves)
+{
+    for (TopExp_Explorer explorer(TestSupport::makeBoxWithHole(), TopAbs_FACE); explorer.More(); explorer.Next())
+    {
+        expectBoundsCoverTrimCurves(TopoDS::Face(explorer.Current()), 0.05, 0.03);
+    }
+    expectBoundsCoverTrimCurves(makeCylindricalFace(2.5), 0.05, 0.03);
+    expectBoundsCoverTrimCurves(TestSupport::makeFaceInsidePeriodicSpline(), 0.05, 0.03);
+}
+
+// OpenCASCADE closes a gap in the outline in its own way, so past the boxes' size the curves do not
+// tell where the answer changes.
+TEST(OpenCascadeSurfaceTrimCurveBoundsTest, UnknownWhenTheOutlineDoesNotClose)
+{
+    constexpr double MAXIMUM_EXTENT = 0.3;
+
+    Geometry3D::OpenCascadeSurface open(TestSupport::makeOpenSquareFace(3.0));
+    EXPECT_FALSE(open.getTrimCurveBounds(MAXIMUM_EXTENT, MAXIMUM_EXTENT).has_value());
+
+    Geometry3D::OpenCascadeSurface nearlyClosed(TestSupport::makeOpenSquareFace(0.01));
+    EXPECT_TRUE(nearlyClosed.getTrimCurveBounds(MAXIMUM_EXTENT, MAXIMUM_EXTENT).has_value());
+
+    // Edges shorter than a box beside the opening do not hide it.
+    Geometry3D::OpenCascadeSurface shortEndEdges(TestSupport::makeOpenSquareFaceWithShortEndEdges(3.0));
+    EXPECT_FALSE(shortEndEdges.getTrimCurveBounds(MAXIMUM_EXTENT, MAXIMUM_EXTENT).has_value());
+}
+
+// OpenCASCADE makes no polygon of such an outline and classifies by casting a ray, which can go wrong
+// far from every curve.
+TEST(OpenCascadeSurfaceTrimCurveBoundsTest, UnknownWhenThePointsAreClassifiedByRay)
+{
+    Geometry3D::OpenCascadeSurface unconnectedSides(TestSupport::makeSquareFaceWithUnconnectedSides());
+    EXPECT_FALSE(unconnectedSides.getTrimCurveBounds(0.3, 0.3).has_value());
+
+    Geometry3D::OpenCascadeSurface slit(TestSupport::makeSquareFaceWithSlit());
+    EXPECT_FALSE(slit.getTrimCurveBounds(0.3, 0.3).has_value());
 }
