@@ -246,6 +246,7 @@ TEST(OpenCascadeSurfaceTrimCurveBoundsTest, BoxesCoverTheTrimCurves)
         expectBoundsCoverTrimCurves(TopoDS::Face(explorer.Current()), 0.05, 0.03);
     }
     expectBoundsCoverTrimCurves(makeCylindricalFace(2.5), 0.05, 0.03);
+    expectBoundsCoverTrimCurves(TestSupport::makeFaceInsidePeriodicSpline(), 0.05, 0.03);
 }
 
 // OpenCASCADE closes a gap in the outline in its own way, so past the boxes' size the curves do not
@@ -259,4 +260,16 @@ TEST(OpenCascadeSurfaceTrimCurveBoundsTest, UnknownWhenTheOutlineDoesNotClose)
 
     Geometry3D::OpenCascadeSurface nearlyClosed(TestSupport::makeOpenSquareFace(0.01));
     EXPECT_TRUE(nearlyClosed.getTrimCurveBounds(MAXIMUM_EXTENT, MAXIMUM_EXTENT).has_value());
+
+    // Edges shorter than a box beside the opening do not hide it.
+    Geometry3D::OpenCascadeSurface shortEndEdges(TestSupport::makeOpenSquareFaceWithShortEndEdges(3.0));
+    EXPECT_FALSE(shortEndEdges.getTrimCurveBounds(MAXIMUM_EXTENT, MAXIMUM_EXTENT).has_value());
+}
+
+// OpenCASCADE cannot walk such an outline and classifies by casting a ray, which can slip through
+// between two sides and go wrong far from every curve.
+TEST(OpenCascadeSurfaceTrimCurveBoundsTest, UnknownWhenTheSidesShareNoVertices)
+{
+    Geometry3D::OpenCascadeSurface surface(TestSupport::makeSquareFaceWithUnconnectedSides());
+    EXPECT_FALSE(surface.getTrimCurveBounds(0.3, 0.3).has_value());
 }

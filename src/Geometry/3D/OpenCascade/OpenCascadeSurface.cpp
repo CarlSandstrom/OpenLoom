@@ -2,11 +2,13 @@
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
+#include <BRepTools_WireExplorer.hxx>
 #include <BRepTopAdaptor_FClass2d.hxx>
 #include <BRep_Tool.hxx>
 #include <BndLib_Add2dCurve.hxx>
 #include <Bnd_Box2d.hxx>
 #include <Geom2d_Curve.hxx>
+#include <Geom2d_TrimmedCurve.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <GeomLProp_SLProps.hxx>
 #include <IMeshData_Status.hxx>
@@ -18,6 +20,7 @@
 #include <TopLoc_Location.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Shape.hxx>
+#include <TopoDS_Wire.hxx>
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -34,16 +37,21 @@ namespace
 struct TrimCurve
 {
     Handle(Geom2d_Curve) curve;
-    double first = 0.0;
-    double last = 0.0;
+    double firstParameter = 0.0;
+    double lastParameter = 0.0;
+    bool isReversed = false; // the outline runs from lastParameter to firstParameter
 };
 
 template <typename T, typename... Arguments>
 T& getOrCreate(std::unique_ptr<T>& cache, Arguments&&... arguments);
-std::optional<std::vector<TrimCurve>> collectTrimCurves(const TopoDS_Face& face);
-bool leavesOpening(const std::vector<TrimCurve>& trimCurves, double maximumUExtent, double maximumVExtent);
+std::optional<std::vector<TrimCurve>> walkOutline(const TopoDS_Wire& outline, const TopoDS_Face& face);
+bool leavesOpening(const std::vector<TrimCurve>& outline, double maximumUExtent, double maximumVExtent);
+std::vector<TrimCurve> splitAtPeriod(const TrimCurve& trimCurve);
 void appendBounds(const TrimCurve& trimCurve, double maximumUExtent, double maximumVExtent, int remainingHalvings,
                   std::vector<Common::BoundingBox2D>& bounds);
+std::vector<Common::BoundingBox2D> addPeriodicCopies(const std::vector<Common::BoundingBox2D>& boxes,
+                                                     const BRepAdaptor_Surface& surface);
+std::vector<double> periodShifts(double boxMinimum, double boxMaximum, double minimum, double maximum, double period);
 gp_Pnt toOpenCascadePoint(const Meshing::Point3D& point);
 Geometry3D::SurfaceTriangulation toSurfaceTriangulation(const Poly_Triangulation& triangulation,
                                                         const TopLoc_Location& location);
@@ -170,17 +178,26 @@ bool OpenCascadeSurface::isUVWithinTrimmedBoundary(double u, double v) const
 std::optional<std::vector<Common::BoundingBox2D>> OpenCascadeSurface::getTrimCurveBounds(double maximumUExtent,
                                                                                          double maximumVExtent) const
 {
-    auto trimCurves = collectTrimCurves(face_);
-    if (!trimCurves || leavesOpening(*trimCurves, maximumUExtent, maximumVExtent)) return std::nullopt;
-
-    // Reached only by a curve whose boxes do not shrink with its range; the box is then larger than asked for.
+    // Bounds the number of boxes; a curve that needs more halvings gets larger boxes than asked for.
     constexpr int MAXIMUM_HALVINGS = 20;
+
+    // The orientation the classifier walks the face in.
+    auto face = TopoDS::Face(face_.Oriented(TopAbs_FORWARD));
     std::vector<Common::BoundingBox2D> bounds;
-    for (auto& trimCurve : *trimCurves)
+    for (TopExp_Explorer explorer(face, TopAbs_WIRE); explorer.More(); explorer.Next())
     {
-        appendBounds(trimCurve, maximumUExtent, maximumVExtent, MAXIMUM_HALVINGS, bounds);
+        auto outline = walkOutline(TopoDS::Wire(explorer.Current()), face);
+        if (!outline || leavesOpening(*outline, maximumUExtent, maximumVExtent)) return std::nullopt;
+
+        for (auto& trimCurve : *outline)
+        {
+            for (auto& piece : splitAtPeriod(trimCurve))
+            {
+                appendBounds(piece, maximumUExtent, maximumVExtent, MAXIMUM_HALVINGS, bounds);
+            }
+        }
     }
-    return bounds;
+    return addPeriodicCopies(bounds, getOrCreate(surfaceAdaptor_, face_));
 }
 
 std::optional<SurfaceTriangulation> OpenCascadeSurface::triangulateTrimmedPatch(double deflection) const
@@ -218,47 +235,69 @@ T& getOrCreate(std::unique_ptr<T>& cache, Arguments&&... arguments)
     return *cache;
 }
 
-// Nullopt when an edge has no curve in the parameter plane, or an unbounded one. The explorer visits a
-// seam edge once per side, each with its own curve.
-std::optional<std::vector<TrimCurve>> collectTrimCurves(const TopoDS_Face& face)
+// The trim curves in the order the outline runs through them. Nullopt when an edge has no curve in the
+// parameter plane, or an unbounded one, or when the edges do not connect into one walk: the classifier
+// then casts a ray instead of using the outline, and the ray can slip through between two edges.
+std::optional<std::vector<TrimCurve>> walkOutline(const TopoDS_Wire& outline, const TopoDS_Face& face)
 {
     std::vector<TrimCurve> trimCurves;
-    for (TopExp_Explorer explorer(face, TopAbs_EDGE); explorer.More(); explorer.Next())
+    for (BRepTools_WireExplorer explorer(outline, face); explorer.More(); explorer.Next())
     {
         TrimCurve trimCurve;
-        trimCurve.curve = BRep_Tool::CurveOnSurface(TopoDS::Edge(explorer.Current()), face, trimCurve.first,
-                                                    trimCurve.last);
-        if (trimCurve.curve.IsNull() || Precision::IsInfinite(trimCurve.first) ||
-            Precision::IsInfinite(trimCurve.last))
+        trimCurve.curve = BRep_Tool::CurveOnSurface(explorer.Current(), face, trimCurve.firstParameter,
+                                                    trimCurve.lastParameter);
+        trimCurve.isReversed = explorer.Current().Orientation() == TopAbs_REVERSED;
+        if (trimCurve.curve.IsNull() || Precision::IsInfinite(trimCurve.firstParameter) ||
+            Precision::IsInfinite(trimCurve.lastParameter))
         {
             return std::nullopt;
         }
         trimCurves.push_back(trimCurve);
     }
+
+    size_t edgeCount = 0;
+    for (TopExp_Explorer explorer(outline, TopAbs_EDGE); explorer.More(); explorer.Next())
+    {
+        ++edgeCount;
+    }
+    if (trimCurves.size() != edgeCount) return std::nullopt;
     return trimCurves;
 }
 
-// Whether some curve end has no other curve end, its own curve's included, within the two extents.
-bool leavesOpening(const std::vector<TrimCurve>& trimCurves, double maximumUExtent, double maximumVExtent)
+// Whether the outline jumps by more than either extent between one curve and the next, the last and
+// the first included. The classifier bridges a jump with a line no curve follows.
+bool leavesOpening(const std::vector<TrimCurve>& outline, double maximumUExtent, double maximumVExtent)
 {
-    std::vector<gp_Pnt2d> ends;
-    for (auto& trimCurve : trimCurves)
+    for (size_t index = 0; index < outline.size(); ++index)
     {
-        ends.push_back(trimCurve.curve->Value(trimCurve.first));
-        ends.push_back(trimCurve.curve->Value(trimCurve.last));
-    }
-
-    for (size_t end = 0; end < ends.size(); ++end)
-    {
-        bool hasNeighbour = false;
-        for (size_t other = 0; other < ends.size() && !hasNeighbour; ++other)
+        auto& current = outline[index];
+        auto& next = outline[(index + 1) % outline.size()];
+        auto end = current.curve->Value(current.isReversed ? current.firstParameter : current.lastParameter);
+        auto start = next.curve->Value(next.isReversed ? next.lastParameter : next.firstParameter);
+        if (std::abs(end.X() - start.X()) > maximumUExtent || std::abs(end.Y() - start.Y()) > maximumVExtent)
         {
-            hasNeighbour = other != end && std::abs(ends[end].X() - ends[other].X()) <= maximumUExtent &&
-                           std::abs(ends[end].Y() - ends[other].Y()) <= maximumVExtent;
+            return true;
         }
-        if (!hasNeighbour) return true;
     }
     return false;
+}
+
+// The parts of a periodic curve within its first period, which is all BndLib_Add2dCurve bounds
+// correctly; any other curve unchanged.
+std::vector<TrimCurve> splitAtPeriod(const TrimCurve& trimCurve)
+{
+    auto curve = trimCurve.curve;
+    if (auto trimmed = Handle(Geom2d_TrimmedCurve)::DownCast(curve); !trimmed.IsNull()) curve = trimmed->BasisCurve();
+    if (!curve->IsPeriodic()) return {trimCurve};
+
+    auto period = curve->Period();
+    auto periodStart = curve->FirstParameter();
+    auto periodEnd = periodStart + period;
+    auto shift = period * std::floor((trimCurve.firstParameter - periodStart) / period);
+    auto first = trimCurve.firstParameter - shift;
+    auto last = trimCurve.lastParameter - shift;
+    if (last <= periodEnd) return {{curve, first, last, trimCurve.isReversed}};
+    return {{curve, first, periodEnd, trimCurve.isReversed}, {curve, periodStart, last - period, trimCurve.isReversed}};
 }
 
 // Halves the curve only while its box is too large in both directions: a long, thin box along an
@@ -267,7 +306,7 @@ void appendBounds(const TrimCurve& trimCurve, double maximumUExtent, double maxi
                   std::vector<Common::BoundingBox2D>& bounds)
 {
     Bnd_Box2d box;
-    BndLib_Add2dCurve::Add(trimCurve.curve, trimCurve.first, trimCurve.last, 0.0, box);
+    BndLib_Add2dCurve::Add(trimCurve.curve, trimCurve.firstParameter, trimCurve.lastParameter, 0.0, box);
     double uMin = 0.0;
     double vMin = 0.0;
     double uMax = 0.0;
@@ -279,11 +318,52 @@ void appendBounds(const TrimCurve& trimCurve, double maximumUExtent, double maxi
         bounds.emplace_back(uMin, uMax, vMin, vMax);
         return;
     }
-    auto middle = 0.5 * (trimCurve.first + trimCurve.last);
-    appendBounds({trimCurve.curve, trimCurve.first, middle}, maximumUExtent, maximumVExtent, remainingHalvings - 1,
+    auto middle = 0.5 * (trimCurve.firstParameter + trimCurve.lastParameter);
+    appendBounds({trimCurve.curve, trimCurve.firstParameter, middle, trimCurve.isReversed}, maximumUExtent, maximumVExtent, remainingHalvings - 1,
                  bounds);
-    appendBounds({trimCurve.curve, middle, trimCurve.last}, maximumUExtent, maximumVExtent, remainingHalvings - 1,
+    appendBounds({trimCurve.curve, middle, trimCurve.lastParameter, trimCurve.isReversed}, maximumUExtent, maximumVExtent, remainingHalvings - 1,
                  bounds);
+}
+
+// The classifier also tries a point a whole number of periods away, so its answer changes along the
+// shifted copies of the trim curves as well.
+std::vector<Common::BoundingBox2D> addPeriodicCopies(const std::vector<Common::BoundingBox2D>& boxes,
+                                                     const BRepAdaptor_Surface& surface)
+{
+    auto uPeriod = surface.IsUPeriodic() ? surface.UPeriod() : 0.0;
+    auto vPeriod = surface.IsVPeriodic() ? surface.VPeriod() : 0.0;
+
+    std::vector<Common::BoundingBox2D> copies;
+    for (auto& box : boxes)
+    {
+        auto vShifts = periodShifts(box.getVMin(), box.getVMax(), surface.FirstVParameter(), surface.LastVParameter(),
+                                    vPeriod);
+        for (auto uShift : periodShifts(box.getUMin(), box.getUMax(), surface.FirstUParameter(),
+                                        surface.LastUParameter(), uPeriod))
+        {
+            for (auto vShift : vShifts)
+            {
+                copies.emplace_back(box.getUMin() + uShift, box.getUMax() + uShift, box.getVMin() + vShift,
+                                    box.getVMax() + vShift);
+            }
+        }
+    }
+    return copies;
+}
+
+// The multiples of period that bring [boxMinimum, boxMaximum] to within one period of
+// [minimum, maximum]; just 0 when there is no period.
+std::vector<double> periodShifts(double boxMinimum, double boxMaximum, double minimum, double maximum, double period)
+{
+    if (period <= 0.0) return {0.0};
+
+    std::vector<double> shifts;
+    auto lastTurn = std::floor((maximum + period - boxMinimum) / period);
+    for (auto turn = std::ceil((minimum - period - boxMaximum) / period); turn <= lastTurn; ++turn)
+    {
+        shifts.push_back(turn * period);
+    }
+    return shifts;
 }
 
 gp_Pnt toOpenCascadePoint(const Meshing::Point3D& point)

@@ -1,5 +1,6 @@
 #include "Meshing/Core/3D/General/SurfaceTessellation.h"
 
+#include "../../Geometry/TrimmedShapes.h"
 #include "Common/BoundingBox2D.h"
 #include "Common/Types.h"
 #include "Geometry/3D/Base/ISurface3D.h"
@@ -30,8 +31,6 @@
 #include <string>
 #include <utility>
 #include <vector>
-
-#include "../../Geometry/TrimmedShapes.h"
 
 using namespace Meshing;
 
@@ -576,6 +575,7 @@ std::vector<Point2D> collectParameterPoints(const TopoDS_Face& face, const Commo
 {
     constexpr int GRID_POINTS = 41;
     constexpr int POINTS_PER_CURVE = 25;
+    constexpr double MARGIN = 0.15; // of the rectangle's extent, on each side
     auto uExtent = bounds.getUMax() - bounds.getUMin();
     auto vExtent = bounds.getVMax() - bounds.getVMin();
 
@@ -584,8 +584,8 @@ std::vector<Point2D> collectParameterPoints(const TopoDS_Face& face, const Commo
     {
         for (int vIndex = 0; vIndex < GRID_POINTS; ++vIndex)
         {
-            points.emplace_back(bounds.getUMin() + uExtent * (1.3 * uIndex / (GRID_POINTS - 1) - 0.15),
-                                bounds.getVMin() + vExtent * (1.3 * vIndex / (GRID_POINTS - 1) - 0.15));
+            points.emplace_back(bounds.getUMin() + uExtent * ((1.0 + 2.0 * MARGIN) * uIndex / (GRID_POINTS - 1) - MARGIN),
+                                bounds.getVMin() + vExtent * ((1.0 + 2.0 * MARGIN) * vIndex / (GRID_POINTS - 1) - MARGIN));
         }
     }
     for (TopExp_Explorer explorer(face, TopAbs_EDGE); explorer.More(); explorer.Next())
@@ -648,14 +648,15 @@ CrossingCounts expectSameCrossingsAsAskingEverySample(const TopoDS_Face& face, d
 
 TEST(SurfaceTessellationTest, RegionwiseTrimMatchesAskingEverySample)
 {
-    std::vector<TopoDS_Face> faces = {TestSupport::makeOpenSquareFace(0.01)};
+    std::vector<TopoDS_Face> faces = {TestSupport::makeOpenSquareFace(0.01), TestSupport::makeSlantedBandFace(),
+                                      TestSupport::makeFaceInsidePeriodicSpline()};
     for (auto& shape : {TestSupport::makeBoxWithHole(), BRepPrimAPI_MakeSphere(3.0).Shape(),
                         BRepPrimAPI_MakeTorus(4.0, 1.0).Shape(), makeSlantedCylinder()})
     {
         auto shapeFaces = collectFaces(shape);
         faces.insert(faces.end(), shapeFaces.begin(), shapeFaces.end());
     }
-    ASSERT_EQ(faces.size(), 13u); // 1 square, 7 of the box, 1 sphere, 1 torus, 3 of the cylinder
+    ASSERT_EQ(faces.size(), 15u); // 3 single faces, 7 of the box, 1 sphere, 1 torus, 3 of the cylinder
 
     size_t missCount = 0; // not per face: every parameter point of a sphere or a torus lies on it
     for (size_t index = 0; index < faces.size(); ++index)
@@ -674,6 +675,7 @@ TEST(SurfaceTessellationTest, RegionwiseTrimMatchesAskingEverySample)
 TEST(SurfaceTessellationTest, TrimIsAskedOnlyNearTheCurves)
 {
     auto faces = collectFaces(TestSupport::makeBoxWithHole());
+    constexpr int EDGES_WITH_HOLE = 5; // the four sides and the hole's circle
     auto countEdges = [](const TopoDS_Face& face)
     {
         int count = 0;
@@ -683,7 +685,7 @@ TEST(SurfaceTessellationTest, TrimIsAskedOnlyNearTheCurves)
     };
     auto faceWithHole = std::find_if(faces.begin(), faces.end(),
                                      [&countEdges](const TopoDS_Face& face)
-                                     { return countEdges(face) == 5; });
+                                     { return countEdges(face) == EDGES_WITH_HOLE; });
     ASSERT_NE(faceWithHole, faces.end());
 
     Geometry3D::OpenCascadeSurface surface(*faceWithHole);

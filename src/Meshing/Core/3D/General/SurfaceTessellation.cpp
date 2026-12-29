@@ -319,16 +319,17 @@ void classifySamples(const Geometry3D::ISurface3D& surface, SampleGrid& grid)
     { return surface.isUVWithinTrimmedBoundary(grid.u.parameterAt(sample.uColumn), grid.v.parameterAt(sample.vColumn)); };
 
     auto trimCurveBounds = surface.getTrimCurveBounds(grid.u.cellSize(), grid.v.cellSize());
-    auto askedAlone = trimCurveBounds ? findSamplesNear(*trimCurveBounds, grid) :
-                                        std::vector<bool>(grid.points.size(), true);
-    auto visited = askedAlone;
+    // The samples to ask for one by one: all of them if the trim curves are not known.
+    auto nearTrimCurve = trimCurveBounds ? findSamplesNear(*trimCurveBounds, grid) :
+                                           std::vector<bool>(grid.points.size(), true);
+    auto visited = nearTrimCurve;
     for (size_t uColumn = 0; uColumn < grid.u.columns; ++uColumn)
     {
         for (size_t vColumn = 0; vColumn < grid.v.columns; ++vColumn)
         {
             Sample sample{uColumn, vColumn};
             auto index = grid.index(uColumn, vColumn);
-            if (askedAlone[index]) grid.withinTrim[index] = isWithinTrim(sample);
+            if (nearTrimCurve[index]) grid.withinTrim[index] = isWithinTrim(sample);
             if (visited[index]) continue;
 
             auto regionWithinTrim = isWithinTrim(sample);
@@ -357,14 +358,15 @@ std::vector<bool> findSamplesNear(const std::vector<Common::BoundingBox2D>& trim
     return isNear;
 }
 
-// The columns of every cell that [minimum, maximum] touches, and one more on each side: OpenCASCADE
+// The columns of every cell that [minimum, maximum] touches, and a margin on each side: OpenCASCADE
 // classifies against its own polygon of the trim curves, which strays a little from them.
 std::vector<size_t> columnsAround(const SampledDirection& direction, double minimum, double maximum)
 {
+    constexpr std::ptrdiff_t MARGIN = 1;
     auto positionOf = [&direction](double parameter)
     { return (parameter - direction.parameterAt(0)) / direction.cellSize(); };
-    auto first = static_cast<std::ptrdiff_t>(std::ceil(positionOf(minimum))) - 2;
-    auto last = static_cast<std::ptrdiff_t>(std::floor(positionOf(maximum))) + 2;
+    auto first = static_cast<std::ptrdiff_t>(std::ceil(positionOf(minimum))) - 1 - MARGIN;
+    auto last = static_cast<std::ptrdiff_t>(std::floor(positionOf(maximum))) + 1 + MARGIN;
     // One turn of a periodic direction already takes in every column.
     if (direction.periodic) last = std::min(last, first + static_cast<std::ptrdiff_t>(direction.columns) - 1);
 
