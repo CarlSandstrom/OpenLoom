@@ -3,7 +3,9 @@
 #include "Common/Types.h"
 
 #include <cstddef>
+#include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace Geometry3D
@@ -60,6 +62,11 @@ namespace Meshing
  * Every point that lowers the result lies on an edge or inside a surface's
  * trimmed boundary, so the result is never below the true distance. A basin
  * the coarse samples miss can only make it too large.
+ *
+ * Whether a point lies inside a surface's trimmed boundary is slow to find out,
+ * and queries keep asking about the same points of the halved parameter grid,
+ * so each surface remembers the answers. One instance must therefore not be
+ * used from several threads.
  */
 class NonIncidentSurfaceDistance
 {
@@ -93,6 +100,8 @@ public:
         std::vector<std::size_t> edgeIndices;
         Point2D parameterStep;
         std::vector<SurfaceSample> samples; // inside the trimmed boundary only
+        // The answers of isUVWithinTrimmedBoundary so far, by exact (u, v).
+        mutable std::map<std::pair<double, double>, bool> trimAnswersByParameters = {};
     };
 
     NonIncidentSurfaceDistance(const Geometry3D::GeometryCollection3D& geometry,
