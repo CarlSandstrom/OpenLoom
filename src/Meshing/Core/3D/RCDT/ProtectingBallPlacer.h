@@ -74,7 +74,9 @@ struct ProtectingBallBounds
  *  - Repair (refine_balls): two balls that intersect without being
  *    neighbours on a curve are both shrunk to at most their distance / 2.1,
  *    and neighbours that no longer overlap along the curve are repopulated
- *    between; repeated until nothing changes, at most 29 rounds.
+ *    between; repeated until nothing changes, at most 29 rounds. Beyond
+ *    CGAL, a ball covering its neighbour on the curve shrinks to their
+ *    distance, but not below the minimum size.
  *  - Approximation (CGAL's approx_is_too_large): two neighbours whose
  *    chord midpoint lies further than chordDeviationTolerance from the curve
  *    at their mid-arc are shrunk to at most their distance / 2.1 and
@@ -88,7 +90,8 @@ struct ProtectingBallBounds
  *    exactly that size and is not shrunk by a non-neighbour or
  *    the chord check again, so curves touching away from a corner cannot
  *    shrink each other without bound. Balls at the minimum size may overlap
- *    non-neighbours.
+ *    non-neighbours. No ball's radius is below the minimum size, also after
+ *    repair, so no ball at that size hides another (OPE-300).
  *
  * The size function is the spacing of the existing boundary discretization
  * along each curve, at most maximumRadius. Only the enlarged ball of a

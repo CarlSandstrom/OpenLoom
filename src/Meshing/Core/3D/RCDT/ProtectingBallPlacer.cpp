@@ -442,11 +442,12 @@ std::vector<double> chordDeviationShrinkTargets(const std::vector<BallEntry>& ba
 /// start. Returns whether any radius changed.
 ///
 /// CGAL's minimal_size: a ball a non-neighbour would shrink below minimumSize
-/// gets exactly minimumSize instead -- raised, if it was smaller -- and is
-/// not shrunk by a non-neighbour or the chord check again. Without it, two
-/// curves that touch away from a corner shrink each other's balls without
-/// bound and repair never settles (OPE-249). The radius is exact, not merely
-/// floored, so that balls at it all weigh the same and none hides another.
+/// gets exactly minimumSize instead and is not shrunk by a non-neighbour or
+/// the chord check again. Without it, two curves that touch away from a corner
+/// shrink each other's balls without bound and repair never settles (OPE-249).
+/// The radius is exact, not merely floored, so that balls at it all weigh the
+/// same and none hides another. That holds only while no ball is smaller, so
+/// no shrink goes below minimumSize (OPE-300).
 bool shrinkConflictingBalls(const std::vector<BallEntry>& balls,
                             const std::set<std::pair<std::string, std::string>>& neighbours,
                             const std::vector<double>& chordDeviationTarget,
@@ -471,10 +472,11 @@ bool shrinkConflictingBalls(const std::vector<BallEntry>& balls,
                 // following a size function that varies fiftyfold along
                 // a curve can, next to a large corner ball. Shrinking the
                 // larger ball to their distance unhides the smaller and
-                // keeps the two overlapping.
+                // keeps the two overlapping. Closer than minimumSize, both
+                // end at it, and of two equal balls neither hides the other.
                 auto larger = ball0.radius >= ball1.radius ? i : j;
                 if (distance < std::max(ball0.radius, ball1.radius))
-                    newRadius[larger] = std::min(newRadius[larger], distance);
+                    newRadius[larger] = std::min(newRadius[larger], std::max(distance, minimumSize));
                 continue;
             }
             shrinkTarget[i] = std::min(shrinkTarget[i], distance / ProtectingBallPlacer::DISTANCE_DIVISOR);
