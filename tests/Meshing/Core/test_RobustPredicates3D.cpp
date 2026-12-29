@@ -165,7 +165,7 @@ TEST(RobustPredicates3DTest, SegmentCrossesTriangle_ExtremelyLongSegment_StillEx
 // rounding, and the third puts the segments in general position.
 TEST(RobustPredicates3DTest, SegmentCrossesTriangle_MatchesTheExactSigns)
 {
-    const std::array<Triangle, 3> triangles = {
+    std::array<Triangle, 3> triangles = {
         Triangle{Point3D(0.0, 0.0, 0.0), Point3D(1.0, 0.0, 0.0), Point3D(0.0, 1.0, 0.0)},
         Triangle{Point3D(0.0, 0.0, 0.1), Point3D(0.0, 1.0, 0.4), Point3D(1.0, 0.0, 0.8)},
         Triangle{Point3D(-0.13, 0.07, -0.41), Point3D(1.19, 0.23, 0.37), Point3D(0.31, 0.89, 0.11)}};

@@ -40,9 +40,10 @@ bool RobustPredicates3D::segmentCrossesTriangle(const Point3D& segmentStart,
     int certainEdge12 = OrientationDeterminant3D::certainSign(fastEdge12);
     int certainEdge20 = OrientationDeterminant3D::certainSign(fastEdge20);
 
-    // Dual edges often end in the plane of a planar face, where only exact
-    // arithmetic tells the sides apart. Most of them miss the triangle by far,
-    // which the edges show without it (OPE-213).
+    // A crossing needs all three edge signs equal, so two that differ rule it
+    // out. Dual edges often end in the plane of a planar face, where only exact
+    // arithmetic tells the plane sides apart. Most of them miss the triangle by
+    // far, which the edges show without it (OPE-213).
     if (areCertainAndDifferent(certainEdge01, certainEdge12) || areCertainAndDifferent(certainEdge12, certainEdge20) ||
         areCertainAndDifferent(certainEdge20, certainEdge01))
     {
@@ -84,10 +85,10 @@ bool areCertainAndDifferent(int sign0, int sign1)
 }
 
 // The side of the triangle's plane a point of this orientation lies on, a point exactly in the
-// plane counting as on the positive side. A dual edge can end at an orthocenter that lies on a planar face to
-// within rounding -- the exact one may be closer than one ulp -- and every face around it then
-// has a dual edge ending there. Assigning the end one side decides all of them consistently, so
-// exactly the faces whose other end lies opposite are crossed (OPE-214).
+// plane counting as on the positive side. A dual edge can end at an orthocenter that lies on a
+// planar face to within rounding -- the exact one may be closer than one ulp -- and every face
+// around it then has a dual edge ending there. Assigning the end one side decides all of them
+// consistently, so exactly the faces whose other end lies opposite are crossed (OPE-214).
 int halfOpenPlaneSide(int orientationSign)
 {
     return orientationSign < 0 ? -1 : 1;
