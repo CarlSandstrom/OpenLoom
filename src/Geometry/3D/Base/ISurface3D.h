@@ -127,8 +127,9 @@ public:
      * than the extents can get larger boxes.
      *
      * Returns nullopt when the curves are not known, or when the outline has
-     * an opening wider than the extents or does not connect, where the answer
-     * can change away from every curve. That is distinct from an empty list,
+     * an opening wider than the extents or is otherwise one the
+     * implementation cannot classify by, where the answer can change away
+     * from every curve. That is distinct from an empty list,
      * which means there are no trim curves. Default returns nullopt.
      */
     virtual std::optional<std::vector<Common::BoundingBox2D>> getTrimCurveBounds(double maximumUExtent,

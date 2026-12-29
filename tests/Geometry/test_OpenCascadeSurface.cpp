@@ -266,10 +266,13 @@ TEST(OpenCascadeSurfaceTrimCurveBoundsTest, UnknownWhenTheOutlineDoesNotClose)
     EXPECT_FALSE(shortEndEdges.getTrimCurveBounds(MAXIMUM_EXTENT, MAXIMUM_EXTENT).has_value());
 }
 
-// OpenCASCADE cannot walk such an outline and classifies by casting a ray, which can slip through
-// between two sides and go wrong far from every curve.
-TEST(OpenCascadeSurfaceTrimCurveBoundsTest, UnknownWhenTheSidesShareNoVertices)
+// OpenCASCADE makes no polygon of such an outline and classifies by casting a ray, which can go wrong
+// far from every curve.
+TEST(OpenCascadeSurfaceTrimCurveBoundsTest, UnknownWhenThePointsAreClassifiedByRay)
 {
-    Geometry3D::OpenCascadeSurface surface(TestSupport::makeSquareFaceWithUnconnectedSides());
-    EXPECT_FALSE(surface.getTrimCurveBounds(0.3, 0.3).has_value());
+    Geometry3D::OpenCascadeSurface unconnectedSides(TestSupport::makeSquareFaceWithUnconnectedSides());
+    EXPECT_FALSE(unconnectedSides.getTrimCurveBounds(0.3, 0.3).has_value());
+
+    Geometry3D::OpenCascadeSurface slit(TestSupport::makeSquareFaceWithSlit());
+    EXPECT_FALSE(slit.getTrimCurveBounds(0.3, 0.3).has_value());
 }

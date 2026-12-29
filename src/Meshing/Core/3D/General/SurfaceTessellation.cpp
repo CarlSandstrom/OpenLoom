@@ -359,7 +359,8 @@ std::vector<bool> findSamplesNear(const std::vector<Common::BoundingBox2D>& trim
 }
 
 // The columns of every cell that [minimum, maximum] touches, and a margin on each side: OpenCASCADE
-// classifies against its own polygon of the trim curves, which strays a little from them.
+// classifies against its own polygon of the trim curves, which strays a little from them. One column is
+// measured, not proven: leaving it out made no difference on clip-4 and Enclosure (OPE-247).
 std::vector<size_t> columnsAround(const SampledDirection& direction, double minimum, double maximum)
 {
     constexpr std::ptrdiff_t MARGIN = 1;

@@ -67,6 +67,21 @@ TopoDS_Face makeSquareFaceWithUnconnectedSides()
                            BRepBuilderAPI_MakeEdge(gp_Pnt(0.0, 10.0, 0.0), gp_Pnt(0.0, 0.0, 0.0)).Edge()});
 }
 
+TopoDS_Face makeSquareFaceWithSlit()
+{
+    auto start = BRepBuilderAPI_MakeVertex(gp_Pnt(0.73, 1.09, 0.0)).Vertex();
+    auto end = BRepBuilderAPI_MakeVertex(gp_Pnt(3.44, 5.76, 0.0)).Vertex();
+    BRep_Builder builder;
+    TopoDS_Wire slit;
+    builder.MakeWire(slit);
+    builder.Add(slit, BRepBuilderAPI_MakeEdge(start, end).Edge());
+    builder.Add(slit, BRepBuilderAPI_MakeEdge(end, start).Edge());
+
+    auto face = makeOpenSquareFace(0.0);
+    builder.Add(face, slit);
+    return face;
+}
+
 TopoDS_Face makeSlantedBandFace()
 {
     Handle(Geom_Surface) cylinder = new Geom_CylindricalSurface(gp_Ax3(), 1.0);

@@ -7,6 +7,8 @@
 #include <BRep_Tool.hxx>
 #include <BndLib_Add2dCurve.hxx>
 #include <Bnd_Box2d.hxx>
+#include <Geom2dAdaptor_Curve.hxx>
+#include <Geom2dInt_Geom2dCurveTool.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom2d_TrimmedCurve.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
@@ -45,6 +47,7 @@ struct TrimCurve
 template <typename T, typename... Arguments>
 T& getOrCreate(std::unique_ptr<T>& cache, Arguments&&... arguments);
 std::optional<std::vector<TrimCurve>> walkOutline(const TopoDS_Wire& outline, const TopoDS_Face& face);
+bool isTooCoarseForPolygon(const std::vector<TrimCurve>& outline);
 bool leavesOpening(const std::vector<TrimCurve>& outline, double maximumUExtent, double maximumVExtent);
 std::vector<TrimCurve> splitAtPeriod(const TrimCurve& trimCurve);
 void appendBounds(const TrimCurve& trimCurve, double maximumUExtent, double maximumVExtent, int remainingHalvings,
@@ -187,7 +190,11 @@ std::optional<std::vector<Common::BoundingBox2D>> OpenCascadeSurface::getTrimCur
     for (TopExp_Explorer explorer(face, TopAbs_WIRE); explorer.More(); explorer.Next())
     {
         auto outline = walkOutline(TopoDS::Wire(explorer.Current()), face);
-        if (!outline || leavesOpening(*outline, maximumUExtent, maximumVExtent)) return std::nullopt;
+        if (!outline || isTooCoarseForPolygon(*outline) ||
+            leavesOpening(*outline, maximumUExtent, maximumVExtent))
+        {
+            return std::nullopt;
+        }
 
         for (auto& trimCurve : *outline)
         {
@@ -262,6 +269,20 @@ std::optional<std::vector<TrimCurve>> walkOutline(const TopoDS_Wire& outline, co
     }
     if (trimCurves.size() != edgeCount) return std::nullopt;
     return trimCurves;
+}
+
+// Whether the classifier samples too few points on the outline to make a polygon of it, as on a slit
+// of two coincident lines. It then casts a ray for the whole face.
+bool isTooCoarseForPolygon(const std::vector<TrimCurve>& outline)
+{
+    constexpr int MAXIMUM_POINTS_WITHOUT_POLYGON = 3;
+    int pointCount = 1; // consecutive curves share a point
+    for (auto& trimCurve : outline)
+    {
+        Geom2dAdaptor_Curve adaptor(trimCurve.curve, trimCurve.firstParameter, trimCurve.lastParameter);
+        pointCount += Geom2dInt_Geom2dCurveTool::NbSamples(adaptor) - 1;
+    }
+    return pointCount <= MAXIMUM_POINTS_WITHOUT_POLYGON;
 }
 
 // Whether the outline jumps by more than either extent between one curve and the next, the last and

@@ -616,11 +616,13 @@ struct CrossingCounts
 CrossingCounts expectSameCrossingsAsAskingEverySample(const TopoDS_Face& face, double targetCellSize)
 {
     Geometry3D::OpenCascadeSurface surface(face);
-    EXPECT_TRUE(surface.getTrimCurveBounds(targetCellSize, targetCellSize).has_value());
+    TrimQuestionCounter shown(surface, /*hidesTrimCurves=*/false);
+    TrimQuestionCounter hidden(surface, /*hidesTrimCurves=*/true);
     SurfaceTessellation regionwise;
-    regionwise.build(surface, targetCellSize);
+    regionwise.build(shown, targetCellSize);
     SurfaceTessellation samplewise;
-    samplewise.build(TrimQuestionCounter(surface, /*hidesTrimCurves=*/true), targetCellSize);
+    samplewise.build(hidden, targetCellSize);
+    EXPECT_LT(shown.getQuestionCount(), hidden.getQuestionCount()); // some region was filled
 
     constexpr double HALF_LENGTH = 0.1;
     CrossingCounts counts;
