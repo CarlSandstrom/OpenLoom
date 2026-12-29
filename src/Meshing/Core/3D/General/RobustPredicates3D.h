@@ -48,8 +48,7 @@ public:
     /// segment ending there crosses only when its other end is on the
     /// negative side. A segment lying in the plane, or passing through an
     /// edge or a vertex (an edge orientation test landing exactly on 0), is
-    /// not a crossing: returns false. Signs already certain in plain double
-    /// reject most segments before any exact arithmetic.
+    /// not a crossing: returns false.
     ///
     /// Reducing "does this segment cross surface S" to "does it cross any
     /// triangle in a fixed tessellation of S" (SurfaceTessellation) turns a

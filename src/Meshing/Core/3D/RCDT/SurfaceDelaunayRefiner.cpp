@@ -191,9 +191,9 @@ void SurfaceDelaunayRefiner::insert(const Point3D& point,
     std::unordered_map<FaceKey, std::optional<RestrictedFacet>, FaceKeyHash> classifications;
     auto reclassify = [&](const FaceKey& face)
     {
-        auto [classification, isNew] = classifications.try_emplace(face);
-        if (isNew) classification->second = classify(face);
-        replaceClassification(face, classification->second);
+        auto [entry, isNew] = classifications.try_emplace(face);
+        if (isNew) entry->second = classify(face);
+        replaceClassification(face, entry->second);
     };
 
     auto& connectivity = context_->getConnectivity();

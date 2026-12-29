@@ -175,10 +175,11 @@ TEST(RobustPredicates3DTest, SegmentCrossesTriangle_MatchesTheExactSigns)
     {
         for (double y : {-0.5, 0.0, 0.25, 0.5, 1.0})
         {
-            for (double height : {-1.0, 0.0, 1.0})
+            double tiltedPlaneZ = 0.1 + 0.7 * x + 0.3 * y;
+            for (double offset : {-1.0, 0.0, 1.0})
             {
-                points.emplace_back(x, y, height);
-                points.emplace_back(x, y, 0.1 + 0.7 * x + 0.3 * y + height); // height above the tilted triangle
+                points.emplace_back(x, y, offset);
+                points.emplace_back(x, y, tiltedPlaneZ + offset);
             }
         }
     }
@@ -196,7 +197,10 @@ TEST(RobustPredicates3DTest, SegmentCrossesTriangle_MatchesTheExactSigns)
                           expected)
                     << "segment (" << start.transpose() << ") to (" << end.transpose() << "), triangle at ("
                     << triangle[0].transpose() << ")";
-                ++(expected ? crossingCount : missCount);
+                if (expected)
+                    ++crossingCount;
+                else
+                    ++missCount;
             }
         }
     }
