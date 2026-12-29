@@ -472,8 +472,9 @@ bool shrinkConflictingBalls(const std::vector<BallEntry>& balls,
                 // following a size function that varies fiftyfold along
                 // a curve can, next to a large corner ball. Shrinking the
                 // larger ball to their distance unhides the smaller and
-                // keeps the two overlapping. Closer than minimumSize, both
-                // end at it, and of two equal balls neither hides the other.
+                // keeps the two overlapping. When they are closer than
+                // minimumSize, successive rounds bring both down to it, and
+                // of two equal balls neither hides the other.
                 auto larger = ball0.radius >= ball1.radius ? i : j;
                 if (distance < std::max(ball0.radius, ball1.radius))
                     newRadius[larger] = std::min(newRadius[larger], std::max(distance, minimumSize));

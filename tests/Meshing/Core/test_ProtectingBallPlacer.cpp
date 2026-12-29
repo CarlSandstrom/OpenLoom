@@ -443,9 +443,8 @@ TEST(ProtectingBallPlacerTest, MaximumRadiusKeepsTangentCornersWide)
     expectCgalProtectionConditions(protection);
 }
 
-// A notch smaller than the minimum size puts neighbouring corners closer
-// together than that. Shrinking a ball to the distance to its neighbour took
-// it below the minimum size, where a ball at that size hid it (OPE-300).
+// Neighbouring corners closer together than the minimum size: their balls must
+// stay at that size, or a non-neighbour's ball at that size hides them (OPE-300).
 TEST(ProtectingBallPlacerTest, EdgesShorterThanMinimumSizeHideNoBall)
 {
     constexpr double BOX_SIZE = 10.0;
@@ -455,6 +454,7 @@ TEST(ProtectingBallPlacerTest, EdgesShorterThanMinimumSizeHideNoBall)
     for (auto notchSize : {0.004, 0.008, 0.012})
     {
         SCOPED_TRACE("notch size " + std::to_string(notchSize));
+        ASSERT_LT(notchSize, minimumSize);
         auto box = BRepPrimAPI_MakeBox(BOX_SIZE, BOX_SIZE, BOX_SIZE).Shape();
         auto notch = BRepPrimAPI_MakeBox(notchSize, notchSize, notchSize).Shape();
         auto protection = protect(BRepAlgoAPI_Cut(box, notch).Shape(),

@@ -91,7 +91,7 @@ struct ProtectingBallBounds
  *    the chord check again, so curves touching away from a corner cannot
  *    shrink each other without bound. Balls at the minimum size may overlap
  *    non-neighbours. No ball's radius is below the minimum size, also after
- *    repair, so no ball at that size hides another (OPE-300).
+ *    repair (OPE-300).
  *
  * The size function is the spacing of the existing boundary discretization
  * along each curve, at most maximumRadius. Only the enlarged ball of a

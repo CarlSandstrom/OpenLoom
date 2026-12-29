@@ -209,8 +209,8 @@ Placement:
   Beyond CGAL, a neighbour hidden inside a larger ball shrinks the larger one
   to their distance, but not below the minimum size — possible next to a large
   corner ball once the size function varies fast. Two neighbours closer than
-  the minimum size both end at it, and of two equal balls neither hides the
-  other (OPE-300).
+  the minimum size are both brought down to it over successive rounds, and of
+  two equal balls neither hides the other (OPE-300).
 - **Maximum size**: with `maximumElementSize` set, no ball is wider than half of
   it, so overlapping neighbours leave no longer segment. The enlarged ball of a
   G1-tangent corner is exempt (OPE-289). Capping the discretization's spacing
