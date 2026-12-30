@@ -104,6 +104,25 @@ public:
     }
 };
 
+// A flat, fully-trimmed rectangle [0, length] x [0, width] in the z = 0 plane.
+class MockPlanarRectangle : public MockPlanarSurface
+{
+public:
+    MockPlanarRectangle(double length, double width) :
+        MockPlanarSurface(length),
+        width_(width)
+    {
+    }
+
+    Common::BoundingBox2D getParameterBounds() const override
+    {
+        return Common::BoundingBox2D(0.0, MockPlanarSurface::getParameterBounds().getUMax(), 0.0, width_);
+    }
+
+private:
+    double width_;
+};
+
 // Same flat square, but with a circular hole cut out of its center -- mirrors
 // the BoxWithHole scenario that motivated this class (OPE-169).
 class MockPlanarSurfaceWithHole : public MockPlanarSurface
@@ -448,8 +467,8 @@ constexpr double SPIKE_CENTER = 1.7;
 
 TEST(SurfaceTessellationTest, Crosses_CoarseTargetCellSizeMissesNarrowSpike)
 {
-    // targetCellSize = 5.0 on a 10-unit wide surface gives ~3 samples per
-    // direction. The spike (width 0.1) is far narrower than the grid spacing,
+    // targetCellSize = 5.0 on a 10-unit wide surface gives only a few samples
+    // in u. The spike (width 0.1) is far narrower than the grid spacing,
     // so no sample column lands near it and the tessellation looks flat.
     const MockSpikeSurface surface(/*halfRange=*/5.0, /*amplitude=*/10.0, /*spikeWidth=*/0.1, SPIKE_CENTER);
     SurfaceTessellation tessellation;
@@ -462,9 +481,9 @@ TEST(SurfaceTessellationTest, Crosses_CoarseTargetCellSizeMissesNarrowSpike)
 
 TEST(SurfaceTessellationTest, Crosses_FineTargetCellSizeFindsNarrowSpike)
 {
-    // targetCellSize = 0.02 on a 10-unit wide surface gives ~400 samples per
-    // direction (the cap). Spacing of 0.025 per column guarantees a column
-    // lands within the spike's 0.1-unit width at position SPIKE_CENTER.
+    // targetCellSize = 0.02 on a 10-unit wide surface gives at least 500
+    // samples in u, so several columns land within the spike's 0.1-unit width
+    // at position SPIKE_CENTER.
     const MockSpikeSurface surface(/*halfRange=*/5.0, /*amplitude=*/10.0, /*spikeWidth=*/0.1, SPIKE_CENTER);
     SurfaceTessellation tessellation;
     tessellation.build(surface, 0.02);
@@ -474,7 +493,7 @@ TEST(SurfaceTessellationTest, Crosses_FineTargetCellSizeFindsNarrowSpike)
 
 // The band's corners give a diameter of its height, 1.44, which samples a circumference of 628 with
 // 11 columns: an 11-sided prism whose faces sit up to 4 inside the true surface. Sampled for its
-// circumference instead, the cap of 400 columns leaves a sag of about 0.003.
+// circumference instead, the sag is below 0.0001.
 TEST(SurfaceTessellationTest, ClosedBandIsSampledForItsCircumference)
 {
     constexpr double RADIUS = 100.0;
@@ -525,20 +544,25 @@ TEST(SurfaceTessellationTest, Crosses_TrimFollowingTriangulationFindsStripNarrow
 namespace
 {
 
-// Forwards every call to another surface and counts the trim questions. It can hide the trim curves,
-// which makes the tessellation ask about every sample.
-class TrimQuestionCounter : public Geometry3D::ISurface3D
+// Forwards every call to another surface and counts evaluations and trim questions. It can hide the trim
+// curves, which makes the tessellation ask about every sample.
+class CallCountingSurface : public Geometry3D::ISurface3D
 {
 public:
-    TrimQuestionCounter(const Geometry3D::ISurface3D& surface, bool hidesTrimCurves) :
+    CallCountingSurface(const Geometry3D::ISurface3D& surface, bool hidesTrimCurves) :
         surface_(surface),
         hidesTrimCurves_(hidesTrimCurves)
     {
     }
 
-    size_t getQuestionCount() const { return questionCount_; }
+    size_t getTrimQuestionCount() const { return trimQuestionCount_; }
+    size_t getEvaluationCount() const { return evaluationCount_; }
 
-    Point3D getPoint(double u, double v) const override { return surface_.getPoint(u, v); }
+    Point3D getPoint(double u, double v) const override
+    {
+        ++evaluationCount_;
+        return surface_.getPoint(u, v);
+    }
     Geometry3D::SurfaceDerivatives getFirstDerivatives(double u, double v) const override
     {
         return surface_.getFirstDerivatives(u, v);
@@ -566,7 +590,7 @@ public:
 
     bool isUVWithinTrimmedBoundary(double u, double v) const override
     {
-        ++questionCount_;
+        ++trimQuestionCount_;
         return surface_.isUVWithinTrimmedBoundary(u, v);
     }
 
@@ -580,7 +604,8 @@ public:
 private:
     const Geometry3D::ISurface3D& surface_;
     bool hidesTrimCurves_;
-    mutable size_t questionCount_ = 0;
+    mutable size_t trimQuestionCount_ = 0;
+    mutable size_t evaluationCount_ = 0;
 };
 
 std::vector<TopoDS_Face> collectFaces(const TopoDS_Shape& shape)
@@ -649,13 +674,13 @@ struct CrossingCounts
 CrossingCounts expectSameCrossingsAsAskingEverySample(const TopoDS_Face& face, double targetCellSize)
 {
     Geometry3D::OpenCascadeSurface surface(face);
-    TrimQuestionCounter shown(surface, /*hidesTrimCurves=*/false);
-    TrimQuestionCounter hidden(surface, /*hidesTrimCurves=*/true);
+    CallCountingSurface shown(surface, /*hidesTrimCurves=*/false);
+    CallCountingSurface hidden(surface, /*hidesTrimCurves=*/true);
     SurfaceTessellation regionwise;
     regionwise.build(shown, targetCellSize);
     SurfaceTessellation samplewise;
     samplewise.build(hidden, targetCellSize);
-    EXPECT_LT(shown.getQuestionCount(), hidden.getQuestionCount()); // some region was filled
+    EXPECT_LT(shown.getTrimQuestionCount(), hidden.getTrimQuestionCount()); // some region was filled
 
     constexpr double HALF_LENGTH = 0.1;
     CrossingCounts counts;
@@ -724,13 +749,29 @@ TEST(SurfaceTessellationTest, TrimIsAskedOnlyNearTheCurves)
     ASSERT_NE(faceWithHole, faces.end());
 
     Geometry3D::OpenCascadeSurface surface(*faceWithHole);
-    TrimQuestionCounter regionwise(surface, /*hidesTrimCurves=*/false);
-    TrimQuestionCounter samplewise(surface, /*hidesTrimCurves=*/true);
-    constexpr double TARGET_CELL_SIZE = 0.05; // the diagonal of 14.1 gives 283 samples per direction
+    CallCountingSurface regionwise(surface, /*hidesTrimCurves=*/false);
+    CallCountingSurface samplewise(surface, /*hidesTrimCurves=*/true);
+    constexpr double TARGET_CELL_SIZE = 0.05; // the sides of 10 give 200 samples per direction
     SurfaceTessellation tessellation;
     tessellation.build(regionwise, TARGET_CELL_SIZE);
     tessellation.build(samplewise, TARGET_CELL_SIZE);
 
-    EXPECT_GE(samplewise.getQuestionCount(), 200u * 200u);
-    EXPECT_LT(4 * regionwise.getQuestionCount(), samplewise.getQuestionCount());
+    EXPECT_GE(samplewise.getTrimQuestionCount(), 200u * 200u);
+    EXPECT_LT(4 * regionwise.getTrimQuestionCount(), samplewise.getTrimQuestionCount());
+}
+
+// ============================================================================
+// Sample counts
+// ============================================================================
+
+// The length's sample count used for the width too would take over 10,000 evaluations.
+TEST(SurfaceTessellationTest, LongNarrowSurfaceIsSampledPerDirection)
+{
+    MockPlanarRectangle rectangle(100.0, 1.0);
+    CallCountingSurface surface(rectangle, /*hidesTrimCurves=*/false);
+    SurfaceTessellation tessellation;
+    tessellation.build(surface, 1.0);
+
+    EXPECT_LT(surface.getEvaluationCount(), 2000u);
+    EXPECT_TRUE(crosses(tessellation, Point3D(50.3, 0.47, -1.0), Point3D(50.3, 0.47, 1.0)));
 }

@@ -107,13 +107,24 @@ struct Periodicity
     bool inV = false;
 };
 
-SampledDirection sampledDirection(double minimum, double maximum, bool periodic, size_t samplesPerDirection,
-                                  double jitter);
+// The surface's length along each parameter direction.
+struct Extents
+{
+    double u = 0.0;
+    double v = 0.0;
+};
+
+struct SampleCounts
+{
+    size_t u = 0;
+    size_t v = 0;
+};
+
+SampledDirection sampledDirection(double minimum, double maximum, bool periodic, size_t sampleCount, double jitter);
 double estimateDiameter(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds);
-double estimateExtent(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds,
-                      double cornerDiameter);
+Extents estimateExtents(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds);
 double isoLineLength(const Geometry3D::ISurface3D& surface, const Point2D& start, const Point2D& end);
-size_t samplesPerDirectionFor(double extent, double targetCellSize);
+SampleCounts sampleCountsFor(const Extents& extents, double targetCellSize);
 Periodicity detectPeriodicity(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds,
                               double diameter);
 SampleGrid sampleSurface(const Geometry3D::ISurface3D& surface, const SampledDirection& u, const SampledDirection& v);
@@ -139,14 +150,14 @@ void SurfaceTessellation::build(const Geometry3D::ISurface3D& surface, double ta
 
     auto bounds = surface.getParameterBounds();
     auto diameter = estimateDiameter(surface, bounds);
-    auto extent = estimateExtent(surface, bounds, diameter);
-    auto samplesPerDirection = samplesPerDirectionFor(extent, targetCellSize);
-    spdlog::debug("SurfaceTessellation: {} -- corner diameter {}, extent {}, {} samples per direction",
-                  surface.getId(), diameter, extent, samplesPerDirection);
+    auto extents = estimateExtents(surface, bounds);
+    auto sampleCounts = sampleCountsFor(extents, targetCellSize);
+    spdlog::debug("SurfaceTessellation: {} -- corner diameter {}, extents {} x {}, {} x {} samples", surface.getId(),
+                  diameter, extents.u, extents.v, sampleCounts.u, sampleCounts.v);
     auto periodicity = detectPeriodicity(surface, bounds, diameter);
 
-    auto u = sampledDirection(bounds.getUMin(), bounds.getUMax(), periodicity.inU, samplesPerDirection, GRID_JITTER_U);
-    auto v = sampledDirection(bounds.getVMin(), bounds.getVMax(), periodicity.inV, samplesPerDirection, GRID_JITTER_V);
+    auto u = sampledDirection(bounds.getUMin(), bounds.getUMax(), periodicity.inU, sampleCounts.u, GRID_JITTER_U);
+    auto v = sampledDirection(bounds.getVMin(), bounds.getVMax(), periodicity.inV, sampleCounts.v, GRID_JITTER_V);
 
     auto parameterizedTriangles = emitTriangles(sampleSurface(surface, u, v));
     if (auto triangulation = surface.triangulateTrimmedPatch(TRIM_FOLLOWING_DEFLECTION_FACTOR * targetCellSize))
@@ -175,14 +186,13 @@ namespace
 
 // A periodic direction is a closed loop (the last cell wraps back to column 0); a non-periodic one
 // is an open strip with two extra columns just past each end.
-SampledDirection sampledDirection(double minimum, double maximum, bool periodic, size_t samplesPerDirection,
-                                  double jitter)
+SampledDirection sampledDirection(double minimum, double maximum, bool periodic, size_t sampleCount, double jitter)
 {
     SampledDirection direction;
     direction.minimum = minimum;
     direction.maximum = maximum;
     direction.periodic = periodic;
-    direction.columns = periodic ? samplesPerDirection : samplesPerDirection + 2;
+    direction.columns = periodic ? sampleCount : sampleCount + 2;
     direction.cells = periodic ? direction.columns : direction.columns - 1;
     direction.jitter = jitter;
     return direction;
@@ -190,7 +200,7 @@ SampledDirection sampledDirection(double minimum, double maximum, bool periodic,
 
 // Rough characteristic size of the surface's parameter-bounds footprint: the largest distance
 // between the four corners of the parameter rectangle. It collapses on a closed surface, whose
-// corners coincide, so it sets only the periodicity tolerance; estimateExtent sizes the grid.
+// corners coincide, so it sets only the periodicity tolerance; estimateExtents sizes the grid.
 double estimateDiameter(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds)
 {
     std::array<Point3D, 4> corners = {
@@ -209,25 +219,24 @@ double estimateDiameter(const Geometry3D::ISurface3D& surface, const Common::Bou
     return maximumDistance > 0.0 ? maximumDistance : 1.0;
 }
 
-// The length the sampling grid has to resolve: the larger of the corner diameter and the longest
-// of a few iso-lines in each direction. A full cylinder band's corners lie a height apart, but its
-// u-lines run its whole circumference (OPE-254). Lines sit at interior fractions of the other
-// parameter, away from degenerate pole edges, and span the full parameter rectangle as the grid does.
-double estimateExtent(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds,
-                      double cornerDiameter)
+// The lengths the sampling grid has to resolve: the longest of a few iso-lines in each direction. A
+// full cylinder band's corners lie a height apart, but its u-lines run its whole circumference
+// (OPE-254). Lines sit at interior fractions of the other parameter, away from degenerate pole edges,
+// and span the full parameter rectangle as the grid does.
+Extents estimateExtents(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds)
 {
     constexpr int ISO_LINES_PER_DIRECTION = 5;
 
-    double extent = cornerDiameter;
+    Extents extents;
     for (int line = 0; line < ISO_LINES_PER_DIRECTION; ++line)
     {
         auto fraction = (line + 0.5) / ISO_LINES_PER_DIRECTION;
         auto u = bounds.getUMin() + fraction * (bounds.getUMax() - bounds.getUMin());
         auto v = bounds.getVMin() + fraction * (bounds.getVMax() - bounds.getVMin());
-        extent = std::max(extent, isoLineLength(surface, {bounds.getUMin(), v}, {bounds.getUMax(), v}));
-        extent = std::max(extent, isoLineLength(surface, {u, bounds.getVMin()}, {u, bounds.getVMax()}));
+        extents.u = std::max(extents.u, isoLineLength(surface, {bounds.getUMin(), v}, {bounds.getUMax(), v}));
+        extents.v = std::max(extents.v, isoLineLength(surface, {u, bounds.getVMin()}, {u, bounds.getVMax()}));
     }
-    return extent;
+    return extents;
 }
 
 // Chord-polyline length of the surface image of a straight parameter segment. It underestimates
@@ -248,26 +257,34 @@ double isoLineLength(const Geometry3D::ISurface3D& surface, const Point2D& start
     return length;
 }
 
-// Scaled by targetCellSize for every surface shape, flat included: a flat surface's triangles are
-// exact at any resolution, but the jittered grid's edge-coverage gap near the trim boundary is not.
-// A coarse grid leaves a band along a crease that no triangle covers (SaddleSurfaceMesh: 0.10-0.14
-// gaps against a 0.052 floor, producing hundreds of spurious "hole" edges).
-size_t samplesPerDirectionFor(double extent, double targetCellSize)
+// Cells of targetCellSize in both directions, unless that takes more samples than the cap; then both
+// counts shrink by the same factor, so cells stay square.
+SampleCounts sampleCountsFor(const Extents& extents, double targetCellSize)
 {
-    // Bounds memory and cost, which are quadratic in this. Cells coarser than targetCellSize void
-    // WeightedDualRestriction's guarantee that cells of minimumEdgeLength / 2 classify any face down
-    // to the floor, so the cap warns when it binds (OPE-208).
-    constexpr size_t MAXIMUM_SAMPLES_PER_DIRECTION = 400;
+    // Bounds memory and cost, which are proportional to the product of the counts.
+    constexpr size_t MAXIMUM_SAMPLES = 160000;
+    constexpr size_t MINIMUM_SAMPLES_PER_DIRECTION = 2;
 
-    auto computed = static_cast<size_t>(std::ceil(extent / targetCellSize));
-    if (computed > MAXIMUM_SAMPLES_PER_DIRECTION)
+    auto wantedFor = [&](double extent)
+    { return std::max(MINIMUM_SAMPLES_PER_DIRECTION, static_cast<size_t>(std::ceil(extent / targetCellSize))); };
+    SampleCounts wanted{wantedFor(extents.u), wantedFor(extents.v)};
+    if (wanted.u * wanted.v <= MAXIMUM_SAMPLES) return wanted;
+
+    auto reduction = std::sqrt(static_cast<double>(wanted.u) * static_cast<double>(wanted.v) / MAXIMUM_SAMPLES);
+    auto reduced = [reduction](size_t count) { return static_cast<size_t>(static_cast<double>(count) / reduction); };
+    SampleCounts used{reduced(wanted.u), reduced(wanted.v)};
+    if (used.u < MINIMUM_SAMPLES_PER_DIRECTION)
     {
-        spdlog::warn("SurfaceTessellation: sample cap reached -- {} columns wanted for a target cell size of {}, "
-                     "capped at {}, so cells are {} across and classification is no longer guaranteed at that floor",
-                     computed, targetCellSize, MAXIMUM_SAMPLES_PER_DIRECTION,
-                     extent / static_cast<double>(MAXIMUM_SAMPLES_PER_DIRECTION));
+        used = {MINIMUM_SAMPLES_PER_DIRECTION, std::min(wanted.v, MAXIMUM_SAMPLES / MINIMUM_SAMPLES_PER_DIRECTION)};
     }
-    return std::clamp(computed, size_t{2}, MAXIMUM_SAMPLES_PER_DIRECTION);
+    else if (used.v < MINIMUM_SAMPLES_PER_DIRECTION)
+    {
+        used = {std::min(wanted.u, MAXIMUM_SAMPLES / MINIMUM_SAMPLES_PER_DIRECTION), MINIMUM_SAMPLES_PER_DIRECTION};
+    }
+    spdlog::warn("SurfaceTessellation: sample cap reached -- {} x {} samples wanted for a target cell size of {}, "
+                 "{} x {} used, so a crossing of a strongly curved part may be missed",
+                 wanted.u, wanted.v, targetCellSize, used.u, used.v);
+    return used;
 }
 
 // ISurface3D has no periodicity query, so detect it: a periodic direction's two parameter extremes
