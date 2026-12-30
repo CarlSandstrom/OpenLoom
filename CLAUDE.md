@@ -14,6 +14,8 @@ The review step is `/review-code` (coding standards, separation of concerns and 
 
 Tickets live in Plane (project OpenLoom, identifier OPE). If work on a ticket starts outside `/build`, move it to "Building". If the Plane tools are not available, say so instead of skipping the step.
 
+Write ticket descriptions and comments as HTML on one line: no whitespace between block tags (`</p><ul><li>`), and none before a nested list. Plane's editor shows it as an empty paragraph or an empty bullet.
+
 Do not be too verbose when communicating. Keep it brief but do not leave out important information.
 
 ## Build & Run

@@ -41,11 +41,11 @@ If the work is larger than one reviewable change, say so and propose separate ti
 
 ## 4. Write the spec onto the ticket
 
-Keep the ticket's original text and add the spec below it as HTML, under `<h2>Spec</h2>`. Replace an earlier spec section instead of adding a second one. Leave out anything a reader can see from the code. Use exactly these sections, as `<h3>`:
+Keep the ticket's original text and add the spec below it as HTML, under `<h2>Spec</h2>`, with no whitespace between block tags anywhere in the description, the original text included (see `CLAUDE.md`, Version control). Drop the empty paragraphs and bullets that Plane made of such whitespace earlier. Replace an earlier spec section instead of adding a second one. Leave out anything a reader can see from the code. Use exactly these sections, as `<h3>`:
 
 1. **Goal**: why the change is needed and what holds once it is finished.
 2. **Scope**: what changes, and separately what is intentionally left alone.
-3. **Affected paths**: one path under `src/`, `tests/`, `scripts/` or `doc/` per line in `<code>`, files where known, otherwise directories. Later `/spec` runs compare these to avoid conflicts.
+3. **Affected paths**: a `<ul>` with one path under `src/`, `tests/`, `scripts/` or `doc/` per item, in `<code>`, files where known, otherwise directories. Later `/spec` runs compare these to avoid conflicts.
 4. **Design**: current code that matters with real paths and symbols, signatures, data flow, invariants. Give the decisions and the reasons.
 5. **Acceptance criteria**: executable checks only. Each is a command to run or a test to add, with the expected result.
 6. **Required tests**: a `ctest -R` regular expression for the slow tests that must pass besides the ones `scripts/test-affected.sh` picks, or "none". Name `StepRingNarrowerThanTessellationCell` (9 min) or `SettlesAtMinimumSize` (3 min) only if the change is about what they check.
@@ -55,7 +55,7 @@ Keep the ticket's original text and add the spec below it as HTML, under `<h2>Sp
 
 A refactor step must not carry a bug fix or a tolerance change. Never invent requirements, figures or decisions.
 
-Record dependencies as Plane "blocked by" relations, not only in the text. Set the ticket to Needs spec if it is still in Backlog. Read the ticket back once to check that the HTML survived.
+Record dependencies as Plane "blocked by" relations, not only in the text. Set the ticket to Needs spec if it is still in Backlog. Read the ticket back once to check that the HTML survived and has no whitespace between block tags.
 
 ## 5. Approval
 
