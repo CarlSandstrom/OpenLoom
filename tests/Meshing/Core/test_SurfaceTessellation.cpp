@@ -516,9 +516,8 @@ TEST(SurfaceTessellationTest, Crosses_FineTargetCellSizeFindsNarrowSpike)
     EXPECT_TRUE(crosses(tessellation, Point3D(SPIKE_CENTER, 0.5, 8.0), Point3D(SPIKE_CENTER, 0.5, 12.0)));
 }
 
-// The band's corners give a diameter of its height, 1.44, which samples a circumference of 628 with
-// 11 columns: an 11-sided prism whose faces sit up to 4 inside the true surface. Sampled for its
-// circumference instead, the sag is below 0.0001.
+// The band's four parameter corners lie at most its height, 1.44, apart, so they say nothing about its
+// circumference of 628. A grid sized by the circumference sags less than 0.0001.
 TEST(SurfaceTessellationTest, ClosedBandIsSampledForItsCircumference)
 {
     constexpr double RADIUS = 100.0;
@@ -729,9 +728,9 @@ bool isNearTrimmedPatch(const Geometry3D::ISurface3D& surface, const Point2D& uv
     {
         for (int vStep = -REACH; vStep <= REACH; ++vStep)
         {
-            if (surface.isUVWithinTrimmedBoundary(uv.x() + cellSize.x() * uStep / STEPS_PER_CELL,
-                                                  uv.y() + cellSize.y() * vStep / STEPS_PER_CELL))
-                return true;
+            auto u = uv.x() + cellSize.x() * uStep / STEPS_PER_CELL;
+            auto v = uv.y() + cellSize.y() * vStep / STEPS_PER_CELL;
+            if (surface.isUVWithinTrimmedBoundary(u, v)) return true;
         }
     }
     return false;
@@ -744,8 +743,9 @@ CrossingCounts expectCrossingsMatchTrimmedPatch(const TopoDS_Face& face, double 
     Geometry3D::OpenCascadeSurface surface(face);
     CallCountingSurface shown(surface, /*hidesTrimCurves=*/false);
     CallCountingSurface hidden(surface, /*hidesTrimCurves=*/true);
+    SurfaceTessellation samplewise; // only for the number of questions it asks
+    samplewise.build(hidden, targetCellSize);
     SurfaceTessellation tessellation;
-    tessellation.build(hidden, targetCellSize);
     tessellation.build(shown, targetCellSize);
     EXPECT_LT(shown.getTrimQuestionCount(), hidden.getTrimQuestionCount()); // some region was filled
 
@@ -857,4 +857,22 @@ TEST(SurfaceTessellationTest, LongNarrowSurfaceIsSampledPerDirection)
 
     EXPECT_LT(surface.getEvaluationCount(), 2000u);
     EXPECT_TRUE(crosses(tessellation, Point3D(50.3, 0.47, -1.0), Point3D(50.3, 0.47, 1.0)));
+}
+
+// Uncapped, the square would take 4,000,000 samples and the strip 2,000,000. Each sample past the rim
+// takes two evaluations, which in the strip are half of its four columns across.
+TEST(SurfaceTessellationTest, SampleCountIsCappedInTotal)
+{
+    MockPlanarRectangle square(2000.0, 2000.0);
+    CallCountingSurface countedSquare(square, /*hidesTrimCurves=*/false);
+    SurfaceTessellation tessellation;
+    tessellation.build(countedSquare, 1.0);
+    EXPECT_LT(countedSquare.getEvaluationCount(), 200'000u);
+    EXPECT_TRUE(crosses(tessellation, Point3D(1000.3, 700.9, -1.0), Point3D(1000.3, 700.9, 1.0)));
+
+    MockPlanarRectangle strip(1'000'000.0, 1.0);
+    CallCountingSurface countedStrip(strip, /*hidesTrimCurves=*/false);
+    tessellation.build(countedStrip, 1.0);
+    EXPECT_LT(countedStrip.getEvaluationCount(), 500'000u);
+    EXPECT_TRUE(crosses(tessellation, Point3D(500'000.3, 0.47, -1.0), Point3D(500'000.3, 0.47, 1.0)));
 }

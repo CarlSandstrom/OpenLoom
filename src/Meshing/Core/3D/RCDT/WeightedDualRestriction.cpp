@@ -124,10 +124,10 @@ bool touchesBoundingTetrahedron(const FaceKey& face, const MeshData3D& meshData)
     return false;
 }
 
-// The exact crossing of the dual segment with the surface, sought in a bracket around the tessellation's crossing and seeded from its parameters. The
-// centre must stay on the dual line: projecting onto the surface instead moved it sideways
-// into a protecting ball (HexNutChamfered, 0.035 off the line). Falls back to the
-// tessellation's crossing when there is no exact crossing within the bracket.
+// The exact crossing of the dual segment with the surface, sought in a bracket around the tessellation's
+// crossing and seeded from its parameters. The centre must stay on the dual line: projecting onto the
+// surface instead moved it sideways into a protecting ball (HexNutChamfered, 0.035 off the line). Falls
+// back to the tessellation's crossing when there is no exact crossing within the bracket.
 Point3D refineAlongDualSegment(const SurfaceTessellation::Crossing& tessellationCrossing,
                                const Point3D& dualStart,
                                const Point3D& dualEnd,

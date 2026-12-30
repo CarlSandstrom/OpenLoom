@@ -31,9 +31,11 @@ constexpr double GRID_JITTER_U = 0.37;
 constexpr double GRID_JITTER_V = 0.61;
 
 // Where the trim curves are not known, the surface's own trim-following triangulation is added to the
-// grid, at this fraction of the cell as its deflection: the grid alone then misses a face narrower
-// than a cell. The deflection must stay small, or the triangulation's chords sag far more than the grid's and the two disagree
-// about which side of the surface a point lies on, producing excess faces (OPE-257).
+// grid, at this fraction of the cell as its deflection: the grid alone then misses a face narrower than
+// a cell. The deflection must stay small, or the triangulation's chords sag far more than the grid's and
+// the two disagree about which side of the surface a point lies on, producing excess faces (OPE-257). It
+// was measured as a length, 0.015 of the minimum edge length, so this factor follows the cell factor in
+// WeightedDualRestriction.
 constexpr double TRIM_FOLLOWING_DEFLECTION_FACTOR = 0.0075;
 
 // One parameter direction of the sampling grid.
@@ -86,7 +88,7 @@ struct SampleGrid
     SampledDirection v;
     std::vector<Point3D> points;
     std::vector<bool> withinTrim;
-    std::vector<bool> crossedByTrimCurve;
+    std::vector<bool> touchedByTrimCurveBox;
 
     size_t index(size_t uColumn, size_t vColumn) const { return uColumn * v.columns + vColumn; }
 };
@@ -139,17 +141,18 @@ double isoLineLength(const Geometry3D::ISurface3D& surface, const Point2D& start
 SampleCounts sampleCountsFor(const Extents& extents, double targetCellSize);
 Periodicity detectPeriodicity(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds,
                               double diameter);
-SampleGrid sampleSurface(const Geometry3D::ISurface3D& surface, const SampledDirection& u, const SampledDirection& v,
-                         const TrimCurveBounds& trimCurveBounds);
+SampleGrid buildSampleGrid(const Geometry3D::ISurface3D& surface, const SampledDirection& u,
+                           const SampledDirection& v, const TrimCurveBounds& trimCurveBounds);
 Point3D pointContinuedPastRim(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds, double u,
                               double v);
 void classifySamples(const Geometry3D::ISurface3D& surface, const TrimCurveBounds& trimCurveBounds, SampleGrid& grid);
 std::vector<bool> findSamplesNear(const std::vector<Common::BoundingBox2D>& trimCurveBounds, const SampleGrid& grid);
-std::vector<bool> findCellsTouched(const std::vector<Common::BoundingBox2D>& trimCurveBounds, const SampleGrid& grid);
-ColumnRange cellsTouched(const SampledDirection& direction, double minimum, double maximum);
+std::vector<bool> findCellsTouchedByBoxes(const std::vector<Common::BoundingBox2D>& trimCurveBounds,
+                                          const SampleGrid& grid);
+ColumnRange cellRangeTouching(const SampledDirection& direction, double minimum, double maximum);
 std::vector<size_t> columnsIn(const SampledDirection& direction, const ColumnRange& range);
-void mark(const std::vector<size_t>& uColumns, const std::vector<size_t>& vColumns, const SampleGrid& grid,
-          std::vector<bool>& marks);
+void markEveryCombination(const std::vector<size_t>& uColumns, const std::vector<size_t>& vColumns,
+                          const SampleGrid& grid, std::vector<bool>& marks);
 std::vector<Sample> collectRegion(const Sample& start, const SampleGrid& grid, std::vector<bool>& visited);
 ParameterizedTriangles emitTriangles(const SampleGrid& grid);
 void appendTriangulation(const Geometry3D::SurfaceTriangulation& triangulation, ParameterizedTriangles& emitted);
@@ -177,7 +180,7 @@ void SurfaceTessellation::build(const Geometry3D::ISurface3D& surface, double ta
     auto v = sampledDirection(bounds.getVMin(), bounds.getVMax(), periodicity.inV, sampleCounts.v, GRID_JITTER_V);
 
     auto trimCurveBounds = surface.getTrimCurveBounds(u.cellSize(), v.cellSize());
-    auto parameterizedTriangles = emitTriangles(sampleSurface(surface, u, v, trimCurveBounds));
+    auto parameterizedTriangles = emitTriangles(buildSampleGrid(surface, u, v, trimCurveBounds));
     if (!trimCurveBounds)
     {
         auto triangulation = surface.triangulateTrimmedPatch(TRIM_FOLLOWING_DEFLECTION_FACTOR * targetCellSize);
@@ -277,7 +280,7 @@ double isoLineLength(const Geometry3D::ISurface3D& surface, const Point2D& start
 }
 
 // Cells of targetCellSize in both directions, unless that takes more samples than the cap; then both
-// counts shrink by the same factor, so cells stay square.
+// counts shrink by the same factor, so cells stay square, except that neither goes below the minimum.
 SampleCounts sampleCountsFor(const Extents& extents, double targetCellSize)
 {
     // Bounds memory and cost, which are proportional to the product of the counts.
@@ -328,8 +331,8 @@ Periodicity detectPeriodicity(const Geometry3D::ISurface3D& surface, const Commo
     return periodicity;
 }
 
-SampleGrid sampleSurface(const Geometry3D::ISurface3D& surface, const SampledDirection& u, const SampledDirection& v,
-                         const TrimCurveBounds& trimCurveBounds)
+SampleGrid buildSampleGrid(const Geometry3D::ISurface3D& surface, const SampledDirection& u,
+                           const SampledDirection& v, const TrimCurveBounds& trimCurveBounds)
 {
     SampleGrid grid;
     grid.u = u;
@@ -349,7 +352,7 @@ SampleGrid sampleSurface(const Geometry3D::ISurface3D& surface, const SampledDir
         }
     }
     classifySamples(surface, trimCurveBounds, grid);
-    grid.crossedByTrimCurve = trimCurveBounds ? findCellsTouched(*trimCurveBounds, grid) :
+    grid.touchedByTrimCurveBox = trimCurveBounds ? findCellsTouchedByBoxes(*trimCurveBounds, grid) :
                                                 std::vector<bool>(grid.points.size(), false);
     return grid;
 }
@@ -405,32 +408,34 @@ std::vector<bool> findSamplesNear(const std::vector<Common::BoundingBox2D>& trim
     constexpr std::ptrdiff_t MARGIN = 1;
     auto columnsAround = [](const SampledDirection& direction, double minimum, double maximum)
     {
-        auto cells = cellsTouched(direction, minimum, maximum);
+        auto cells = cellRangeTouching(direction, minimum, maximum);
         return columnsIn(direction, {cells.first - MARGIN, cells.last + 1 + MARGIN});
     };
 
     std::vector<bool> isNear(grid.points.size(), false);
     for (auto& box : trimCurveBounds)
     {
-        mark(columnsAround(grid.u, box.getUMin(), box.getUMax()), columnsAround(grid.v, box.getVMin(), box.getVMax()),
-             grid, isNear);
+        markEveryCombination(columnsAround(grid.u, box.getUMin(), box.getUMax()),
+                             columnsAround(grid.v, box.getVMin(), box.getVMax()), grid, isNear);
     }
     return isNear;
 }
 
-std::vector<bool> findCellsTouched(const std::vector<Common::BoundingBox2D>& trimCurveBounds, const SampleGrid& grid)
+std::vector<bool> findCellsTouchedByBoxes(const std::vector<Common::BoundingBox2D>& trimCurveBounds,
+                                          const SampleGrid& grid)
 {
     std::vector<bool> isTouched(grid.points.size(), false);
     for (auto& box : trimCurveBounds)
     {
-        mark(columnsIn(grid.u, cellsTouched(grid.u, box.getUMin(), box.getUMax())),
-             columnsIn(grid.v, cellsTouched(grid.v, box.getVMin(), box.getVMax())), grid, isTouched);
+        markEveryCombination(columnsIn(grid.u, cellRangeTouching(grid.u, box.getUMin(), box.getUMax())),
+                             columnsIn(grid.v, cellRangeTouching(grid.v, box.getVMin(), box.getVMax())), grid,
+                             isTouched);
     }
     return isTouched;
 }
 
 // The cells that [minimum, maximum] touches, boundaries included, each by its lower column.
-ColumnRange cellsTouched(const SampledDirection& direction, double minimum, double maximum)
+ColumnRange cellRangeTouching(const SampledDirection& direction, double minimum, double maximum)
 {
     auto positionOf = [&direction](double parameter)
     { return (parameter - direction.parameterAt(0)) / direction.cellSize(); };
@@ -453,8 +458,8 @@ std::vector<size_t> columnsIn(const SampledDirection& direction, const ColumnRan
     return columns;
 }
 
-void mark(const std::vector<size_t>& uColumns, const std::vector<size_t>& vColumns, const SampleGrid& grid,
-          std::vector<bool>& marks)
+void markEveryCombination(const std::vector<size_t>& uColumns, const std::vector<size_t>& vColumns,
+                          const SampleGrid& grid, std::vector<bool>& marks)
 {
     for (auto uColumn : uColumns)
     {
@@ -515,7 +520,7 @@ ParameterizedTriangles emitTriangles(const SampleGrid& grid)
 
             bool anyCornerWithinTrim = grid.withinTrim[corner00] || grid.withinTrim[corner10] ||
                                        grid.withinTrim[corner01] || grid.withinTrim[corner11];
-            if (!anyCornerWithinTrim && !grid.crossedByTrimCurve[corner00]) continue;
+            if (!anyCornerWithinTrim && !grid.touchedByTrimCurveBox[corner00]) continue;
 
             Point2D parameters00(grid.u.parameterAt(uCell), grid.v.parameterAt(vCell));
             Point2D parameters10(grid.u.parameterAt(uCell + 1), grid.v.parameterAt(vCell));

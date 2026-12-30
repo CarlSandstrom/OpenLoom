@@ -65,8 +65,8 @@ double weightedSquaredSurfaceBallRadius(const FaceKey& face, const RestrictedFac
 class WeightedDualRestriction
 {
 public:
-    /// minimumEdgeLength sizes each surface's tessellation: cells of twice
-    /// it.
+    /// minimumEdgeLength sizes each surface's tessellation cells and the
+    /// search for the exact crossing.
     WeightedDualRestriction(const Geometry3D::GeometryCollection3D& geometry,
                             const Topology3D::Topology3D& topology,
                             double minimumEdgeLength);

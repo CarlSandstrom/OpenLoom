@@ -28,8 +28,8 @@ namespace Meshing
  * evaluated exactly however close to degenerate the input is.
  *
  * Built from the ISurface3D interface alone (getPoint(), getParameterBounds(),
- * isUVWithinTrimmedBoundary(), triangulateTrimmedPatch()), so it works the
- * same for a plane or a NURBS patch and does not tie the mesher to
+ * isUVWithinTrimmedBoundary(), getTrimCurveBounds(),
+ * triangulateTrimmedPatch()), so it works the same for a plane or a NURBS patch and does not tie the mesher to
  * OpenCascade.
  *
  * This class builds the triangles: a UV sampling grid, where to place samples
@@ -49,7 +49,7 @@ public:
     /// to the grid's triangles instead.
     ///
     /// A cell is not clipped to the trim curve, so the tessellation can extend
-    /// up to one cell past the trimmed patch. That is harmless: the caller
+    /// up to two cells past the trimmed patch. That is harmless: the caller
     /// checks that an accepted crossing lies within the true trim boundary.
     void build(const Geometry3D::ISurface3D& surface, double targetCellSize);
 
