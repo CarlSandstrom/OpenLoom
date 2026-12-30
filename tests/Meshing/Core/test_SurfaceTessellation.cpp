@@ -186,6 +186,31 @@ private:
     bool hasTriangulation_;
 };
 
+// The strip with its four sides known as trim curves, and no triangulation.
+class MockStripSurfaceWithTrimCurves : public MockStripSurface
+{
+public:
+    MockStripSurfaceWithTrimCurves(double size, double stripStart) :
+        MockStripSurface(size, stripStart, /*hasTriangulation=*/false),
+        stripStart_(stripStart)
+    {
+    }
+
+    std::optional<std::vector<Common::BoundingBox2D>> getTrimCurveBounds(double /*maximumUExtent*/,
+                                                                         double /*maximumVExtent*/) const override
+    {
+        auto stripEnd = stripStart_ + STRIP_WIDTH;
+        auto vMax = getParameterBounds().getVMax();
+        return std::vector<Common::BoundingBox2D>{{stripStart_, stripStart_, 0.0, vMax},
+                                                  {stripEnd, stripEnd, 0.0, vMax},
+                                                  {stripStart_, stripEnd, 0.0, 0.0},
+                                                  {stripStart_, stripEnd, vMax, vMax}};
+    }
+
+private:
+    double stripStart_;
+};
+
 // A height field with a narrow spike at u=0, much narrower than a coarse
 // tessellation's grid spacing -- mirrors the cylinder's curved lateral
 // surface, where a fixed low-resolution tessellation misses fine mesh-scale
@@ -537,6 +562,22 @@ TEST(SurfaceTessellationTest, Crosses_TrimFollowingTriangulationFindsStripNarrow
     EXPECT_NEAR(crossing->uv.y(), 3.3, 1e-12);
 }
 
+// The cells the strip's sides pass through are kept, although no cell has a corner inside the strip.
+TEST(SurfaceTessellationTest, Crosses_TrimCurvesFindStripNarrowerThanCell)
+{
+    constexpr double STRIP_START = 4.31;
+    MockStripSurfaceWithTrimCurves surface(10.0, STRIP_START);
+    SurfaceTessellation tessellation;
+    tessellation.build(surface, 5.0);
+
+    for (auto y : {0.05, 3.3, 9.95})
+    {
+        Point3D below(STRIP_START + 0.01, y, -1.0);
+        Point3D above(STRIP_START + 0.01, y, 1.0);
+        EXPECT_TRUE(crosses(tessellation, below, above)) << y;
+    }
+}
+
 // ============================================================================
 // Trim classification region by region
 // ============================================================================
@@ -544,8 +585,9 @@ TEST(SurfaceTessellationTest, Crosses_TrimFollowingTriangulationFindsStripNarrow
 namespace
 {
 
-// Forwards every call to another surface and counts evaluations and trim questions. It can hide the trim
-// curves, which makes the tessellation ask about every sample.
+// Forwards every call to another surface, counts evaluations, trim questions and triangulations, and
+// remembers the cell size it was asked for trim curves at. It can hide the trim curves, which makes the
+// tessellation ask about every sample.
 class CallCountingSurface : public Geometry3D::ISurface3D
 {
 public:
@@ -557,6 +599,8 @@ public:
 
     size_t getTrimQuestionCount() const { return trimQuestionCount_; }
     size_t getEvaluationCount() const { return evaluationCount_; }
+    size_t getTriangulationCount() const { return triangulationCount_; }
+    Point2D getParameterCellSize() const { return parameterCellSize_; }
 
     Point3D getPoint(double u, double v) const override
     {
@@ -585,6 +629,7 @@ public:
     }
     std::optional<Geometry3D::SurfaceTriangulation> triangulateTrimmedPatch(double deflection) const override
     {
+        ++triangulationCount_;
         return surface_.triangulateTrimmedPatch(deflection);
     }
 
@@ -597,6 +642,7 @@ public:
     std::optional<std::vector<Common::BoundingBox2D>> getTrimCurveBounds(double maximumUExtent,
                                                                          double maximumVExtent) const override
     {
+        parameterCellSize_ = {maximumUExtent, maximumVExtent};
         if (hidesTrimCurves_) return std::nullopt;
         return surface_.getTrimCurveBounds(maximumUExtent, maximumVExtent);
     }
@@ -606,6 +652,8 @@ private:
     bool hidesTrimCurves_;
     mutable size_t trimQuestionCount_ = 0;
     mutable size_t evaluationCount_ = 0;
+    mutable size_t triangulationCount_ = 0;
+    mutable Point2D parameterCellSize_ = Point2D::Zero();
 };
 
 std::vector<TopoDS_Face> collectFaces(const TopoDS_Shape& shape)
@@ -670,16 +718,35 @@ struct CrossingCounts
     size_t misses = 0;
 };
 
-// The tessellation with regions filled in has the same crossings as the one asked sample by sample.
-CrossingCounts expectSameCrossingsAsAskingEverySample(const TopoDS_Face& face, double targetCellSize)
+// Whether some point at most two cells from uv in each direction lies within the trim.
+bool isNearTrimmedPatch(const Geometry3D::ISurface3D& surface, const Point2D& uv, const Point2D& cellSize)
+{
+    constexpr int STEPS_PER_CELL = 4;
+    constexpr int REACH = 2 * STEPS_PER_CELL;
+
+    if (surface.isUVWithinTrimmedBoundary(uv.x(), uv.y())) return true;
+    for (int uStep = -REACH; uStep <= REACH; ++uStep)
+    {
+        for (int vStep = -REACH; vStep <= REACH; ++vStep)
+        {
+            if (surface.isUVWithinTrimmedBoundary(uv.x() + cellSize.x() * uStep / STEPS_PER_CELL,
+                                                  uv.y() + cellSize.y() * vStep / STEPS_PER_CELL))
+                return true;
+        }
+    }
+    return false;
+}
+
+// Every probe point within the trim is found, no crossing lies far from the patch, and fewer trim
+// questions are asked than when the trim curves are not known.
+CrossingCounts expectCrossingsMatchTrimmedPatch(const TopoDS_Face& face, double targetCellSize)
 {
     Geometry3D::OpenCascadeSurface surface(face);
     CallCountingSurface shown(surface, /*hidesTrimCurves=*/false);
     CallCountingSurface hidden(surface, /*hidesTrimCurves=*/true);
-    SurfaceTessellation regionwise;
-    regionwise.build(shown, targetCellSize);
-    SurfaceTessellation samplewise;
-    samplewise.build(hidden, targetCellSize);
+    SurfaceTessellation tessellation;
+    tessellation.build(hidden, targetCellSize);
+    tessellation.build(shown, targetCellSize);
     EXPECT_LT(shown.getTrimQuestionCount(), hidden.getTrimQuestionCount()); // some region was filled
 
     constexpr double HALF_LENGTH = 0.1;
@@ -690,23 +757,26 @@ CrossingCounts expectSameCrossingsAsAskingEverySample(const TopoDS_Face& face, d
         if (!normal) continue; // a pole
 
         auto point = surface.getPoint(parameters.x(), parameters.y());
-        Point3D start = point - HALF_LENGTH * *normal;
-        Point3D end = point + HALF_LENGTH * *normal;
-        auto actual = regionwise.findCrossingNearest(start, end, point);
-        auto expected = samplewise.findCrossingNearest(start, end, point);
+        auto crossing =
+            tessellation.findCrossingNearest(point - HALF_LENGTH * *normal, point + HALF_LENGTH * *normal, point);
+        ++(crossing ? counts.crossings : counts.misses);
 
-        EXPECT_EQ(actual.has_value(), expected.has_value()) << parameters.transpose();
-        ++(expected ? counts.crossings : counts.misses);
-        if (!actual || !expected) continue;
-        EXPECT_EQ(actual->point, expected->point) << parameters.transpose();
-        EXPECT_EQ(actual->uv, expected->uv) << parameters.transpose();
+        if (crossing)
+        {
+            EXPECT_TRUE(isNearTrimmedPatch(surface, crossing->uv, shown.getParameterCellSize()))
+                << parameters.transpose() << " crossed at " << crossing->uv.transpose();
+        }
+        else
+        {
+            EXPECT_FALSE(surface.isUVWithinTrimmedBoundary(parameters.x(), parameters.y())) << parameters.transpose();
+        }
     }
     return counts;
 }
 
 } // namespace
 
-TEST(SurfaceTessellationTest, RegionwiseTrimMatchesAskingEverySample)
+TEST(SurfaceTessellationTest, CrossingsMatchTrimmedPatch)
 {
     std::vector<TopoDS_Face> faces = {TestSupport::makeOpenSquareFace(0.01), TestSupport::makeSlantedBandFace(),
                                       TestSupport::makeFaceInsidePeriodicSpline()};
@@ -724,12 +794,25 @@ TEST(SurfaceTessellationTest, RegionwiseTrimMatchesAskingEverySample)
         for (auto targetCellSize : {0.7, 0.25})
         {
             SCOPED_TRACE("face " + std::to_string(index) + ", cell size " + std::to_string(targetCellSize));
-            auto counts = expectSameCrossingsAsAskingEverySample(faces[index], targetCellSize);
+            auto counts = expectCrossingsMatchTrimmedPatch(faces[index], targetCellSize);
             EXPECT_GT(counts.crossings, 0u);
             missCount += counts.misses;
         }
     }
     EXPECT_GT(missCount, 0u);
+}
+
+TEST(SurfaceTessellationTest, TriangulationIsAskedForOnlyWhenTrimCurvesAreUnknown)
+{
+    MockStripSurfaceWithTrimCurves strip(10.0, 4.31);
+    CallCountingSurface shown(strip, /*hidesTrimCurves=*/false);
+    CallCountingSurface hidden(strip, /*hidesTrimCurves=*/true);
+    SurfaceTessellation tessellation;
+    tessellation.build(shown, 5.0);
+    tessellation.build(hidden, 5.0);
+
+    EXPECT_EQ(shown.getTriangulationCount(), 0u);
+    EXPECT_EQ(hidden.getTriangulationCount(), 1u);
 }
 
 TEST(SurfaceTessellationTest, TrimIsAskedOnlyNearTheCurves)

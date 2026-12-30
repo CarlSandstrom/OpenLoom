@@ -30,9 +30,9 @@ namespace
 constexpr double GRID_JITTER_U = 0.37;
 constexpr double GRID_JITTER_V = 0.61;
 
-// The surface's own trim-following triangulation is added to the grid, at this fraction of the
-// cell as its deflection: the grid alone misses a face narrower than a cell. The deflection must
-// stay small, or the triangulation's chords sag far more than the grid's and the two disagree
+// Where the trim curves are not known, the surface's own trim-following triangulation is added to the
+// grid, at this fraction of the cell as its deflection: the grid alone then misses a face narrower
+// than a cell. The deflection must stay small, or the triangulation's chords sag far more than the grid's and the two disagree
 // about which side of the surface a point lies on, producing excess faces (OPE-257).
 constexpr double TRIM_FOLLOWING_DEFLECTION_FACTOR = 0.03;
 
@@ -75,16 +75,28 @@ struct SampledDirection
     }
 };
 
-// The sampled points of the whole UV grid and which of them lie within the surface's trim
-// boundary, both in row-major (u column, v column) order.
+using TrimCurveBounds = std::optional<std::vector<Common::BoundingBox2D>>; // nullopt: the curves are not known
+
+// The sampled points of the whole UV grid, which of them lie within the surface's trim boundary, and
+// which cells a trim curve may pass through, all in row-major (u column, v column) order. A cell has
+// the index of the sample at its lower corner.
 struct SampleGrid
 {
     SampledDirection u;
     SampledDirection v;
     std::vector<Point3D> points;
     std::vector<bool> withinTrim;
+    std::vector<bool> crossedByTrimCurve;
 
     size_t index(size_t uColumn, size_t vColumn) const { return uColumn * v.columns + vColumn; }
+};
+
+// Consecutive columns of one direction, both ends included, by position counted from column 0. A
+// position off the grid stands for the column it wraps to in a periodic direction.
+struct ColumnRange
+{
+    std::ptrdiff_t first = 0;
+    std::ptrdiff_t last = 0;
 };
 
 // One sample of the grid, by its two columns.
@@ -127,12 +139,17 @@ double isoLineLength(const Geometry3D::ISurface3D& surface, const Point2D& start
 SampleCounts sampleCountsFor(const Extents& extents, double targetCellSize);
 Periodicity detectPeriodicity(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds,
                               double diameter);
-SampleGrid sampleSurface(const Geometry3D::ISurface3D& surface, const SampledDirection& u, const SampledDirection& v);
+SampleGrid sampleSurface(const Geometry3D::ISurface3D& surface, const SampledDirection& u, const SampledDirection& v,
+                         const TrimCurveBounds& trimCurveBounds);
 Point3D pointContinuedPastRim(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds, double u,
                               double v);
-void classifySamples(const Geometry3D::ISurface3D& surface, SampleGrid& grid);
+void classifySamples(const Geometry3D::ISurface3D& surface, const TrimCurveBounds& trimCurveBounds, SampleGrid& grid);
 std::vector<bool> findSamplesNear(const std::vector<Common::BoundingBox2D>& trimCurveBounds, const SampleGrid& grid);
-std::vector<size_t> columnsAround(const SampledDirection& direction, double minimum, double maximum);
+std::vector<bool> findCellsTouched(const std::vector<Common::BoundingBox2D>& trimCurveBounds, const SampleGrid& grid);
+ColumnRange cellsTouched(const SampledDirection& direction, double minimum, double maximum);
+std::vector<size_t> columnsIn(const SampledDirection& direction, const ColumnRange& range);
+void mark(const std::vector<size_t>& uColumns, const std::vector<size_t>& vColumns, const SampleGrid& grid,
+          std::vector<bool>& marks);
 std::vector<Sample> collectRegion(const Sample& start, const SampleGrid& grid, std::vector<bool>& visited);
 ParameterizedTriangles emitTriangles(const SampleGrid& grid);
 void appendTriangulation(const Geometry3D::SurfaceTriangulation& triangulation, ParameterizedTriangles& emitted);
@@ -159,10 +176,12 @@ void SurfaceTessellation::build(const Geometry3D::ISurface3D& surface, double ta
     auto u = sampledDirection(bounds.getUMin(), bounds.getUMax(), periodicity.inU, sampleCounts.u, GRID_JITTER_U);
     auto v = sampledDirection(bounds.getVMin(), bounds.getVMax(), periodicity.inV, sampleCounts.v, GRID_JITTER_V);
 
-    auto parameterizedTriangles = emitTriangles(sampleSurface(surface, u, v));
-    if (auto triangulation = surface.triangulateTrimmedPatch(TRIM_FOLLOWING_DEFLECTION_FACTOR * targetCellSize))
+    auto trimCurveBounds = surface.getTrimCurveBounds(u.cellSize(), v.cellSize());
+    auto parameterizedTriangles = emitTriangles(sampleSurface(surface, u, v, trimCurveBounds));
+    if (!trimCurveBounds)
     {
-        appendTriangulation(*triangulation, parameterizedTriangles);
+        auto triangulation = surface.triangulateTrimmedPatch(TRIM_FOLLOWING_DEFLECTION_FACTOR * targetCellSize);
+        if (triangulation) appendTriangulation(*triangulation, parameterizedTriangles);
     }
     triangles_.build(parameterizedTriangles.triangles);
     triangleParameters_ = std::move(parameterizedTriangles.parameters);
@@ -309,7 +328,8 @@ Periodicity detectPeriodicity(const Geometry3D::ISurface3D& surface, const Commo
     return periodicity;
 }
 
-SampleGrid sampleSurface(const Geometry3D::ISurface3D& surface, const SampledDirection& u, const SampledDirection& v)
+SampleGrid sampleSurface(const Geometry3D::ISurface3D& surface, const SampledDirection& u, const SampledDirection& v,
+                         const TrimCurveBounds& trimCurveBounds)
 {
     SampleGrid grid;
     grid.u = u;
@@ -328,7 +348,9 @@ SampleGrid sampleSurface(const Geometry3D::ISurface3D& surface, const SampledDir
                 pointContinuedPastRim(surface, bounds, uParameter, vParameter);
         }
     }
-    classifySamples(surface, grid);
+    classifySamples(surface, trimCurveBounds, grid);
+    grid.crossedByTrimCurve = trimCurveBounds ? findCellsTouched(*trimCurveBounds, grid) :
+                                                std::vector<bool>(grid.points.size(), false);
     return grid;
 }
 
@@ -347,12 +369,11 @@ Point3D pointContinuedPastRim(const Geometry3D::ISurface3D& surface, const Commo
 
 // Only the samples near a trim curve are asked for one by one. No trim curve passes between two
 // neighbours among the rest, so a connected region of them has one answer.
-void classifySamples(const Geometry3D::ISurface3D& surface, SampleGrid& grid)
+void classifySamples(const Geometry3D::ISurface3D& surface, const TrimCurveBounds& trimCurveBounds, SampleGrid& grid)
 {
     auto isWithinTrim = [&surface, &grid](const Sample& sample)
     { return surface.isUVWithinTrimmedBoundary(grid.u.parameterAt(sample.uColumn), grid.v.parameterAt(sample.vColumn)); };
 
-    auto trimCurveBounds = surface.getTrimCurveBounds(grid.u.cellSize(), grid.v.cellSize());
     // The samples to ask for one by one: all of them if the trim curves are not known.
     auto nearTrimCurve = trimCurveBounds ? findSamplesNear(*trimCurveBounds, grid) :
                                            std::vector<bool>(grid.points.size(), true);
@@ -375,42 +396,73 @@ void classifySamples(const Geometry3D::ISurface3D& surface, SampleGrid& grid)
     }
 }
 
+// The samples at the corners of every cell a trim curve's box touches, and a margin of samples around
+// them: OpenCASCADE classifies against its own polygon of the trim curves, which strays a little from
+// them. One column is measured, not proven: leaving it out made no difference on clip-4 and Enclosure
+// (OPE-247).
 std::vector<bool> findSamplesNear(const std::vector<Common::BoundingBox2D>& trimCurveBounds, const SampleGrid& grid)
 {
+    constexpr std::ptrdiff_t MARGIN = 1;
+    auto columnsAround = [](const SampledDirection& direction, double minimum, double maximum)
+    {
+        auto cells = cellsTouched(direction, minimum, maximum);
+        return columnsIn(direction, {cells.first - MARGIN, cells.last + 1 + MARGIN});
+    };
+
     std::vector<bool> isNear(grid.points.size(), false);
     for (auto& box : trimCurveBounds)
     {
-        auto vColumns = columnsAround(grid.v, box.getVMin(), box.getVMax());
-        for (auto uColumn : columnsAround(grid.u, box.getUMin(), box.getUMax()))
-        {
-            for (auto vColumn : vColumns)
-            {
-                isNear[grid.index(uColumn, vColumn)] = true;
-            }
-        }
+        mark(columnsAround(grid.u, box.getUMin(), box.getUMax()), columnsAround(grid.v, box.getVMin(), box.getVMax()),
+             grid, isNear);
     }
     return isNear;
 }
 
-// The columns of every cell that [minimum, maximum] touches, and a margin on each side: OpenCASCADE
-// classifies against its own polygon of the trim curves, which strays a little from them. One column is
-// measured, not proven: leaving it out made no difference on clip-4 and Enclosure (OPE-247).
-std::vector<size_t> columnsAround(const SampledDirection& direction, double minimum, double maximum)
+std::vector<bool> findCellsTouched(const std::vector<Common::BoundingBox2D>& trimCurveBounds, const SampleGrid& grid)
 {
-    constexpr std::ptrdiff_t MARGIN = 1;
+    std::vector<bool> isTouched(grid.points.size(), false);
+    for (auto& box : trimCurveBounds)
+    {
+        mark(columnsIn(grid.u, cellsTouched(grid.u, box.getUMin(), box.getUMax())),
+             columnsIn(grid.v, cellsTouched(grid.v, box.getVMin(), box.getVMax())), grid, isTouched);
+    }
+    return isTouched;
+}
+
+// The cells that [minimum, maximum] touches, boundaries included, each by its lower column.
+ColumnRange cellsTouched(const SampledDirection& direction, double minimum, double maximum)
+{
     auto positionOf = [&direction](double parameter)
     { return (parameter - direction.parameterAt(0)) / direction.cellSize(); };
-    auto first = static_cast<std::ptrdiff_t>(std::ceil(positionOf(minimum))) - 1 - MARGIN;
-    auto last = static_cast<std::ptrdiff_t>(std::floor(positionOf(maximum))) + 1 + MARGIN;
+    return {static_cast<std::ptrdiff_t>(std::ceil(positionOf(minimum))) - 1,
+            static_cast<std::ptrdiff_t>(std::floor(positionOf(maximum)))};
+}
+
+// The columns of the range that are on the grid, wrapped around in a periodic direction.
+std::vector<size_t> columnsIn(const SampledDirection& direction, const ColumnRange& range)
+{
+    auto last = range.last;
     // One turn of a periodic direction already takes in every column.
-    if (direction.periodic) last = std::min(last, first + static_cast<std::ptrdiff_t>(direction.columns) - 1);
+    if (direction.periodic) last = std::min(last, range.first + static_cast<std::ptrdiff_t>(direction.columns) - 1);
 
     std::vector<size_t> columns;
-    for (auto position = first; position <= last; ++position)
+    for (auto position = range.first; position <= last; ++position)
     {
         if (auto column = direction.columnAt(position)) columns.push_back(*column);
     }
     return columns;
+}
+
+void mark(const std::vector<size_t>& uColumns, const std::vector<size_t>& vColumns, const SampleGrid& grid,
+          std::vector<bool>& marks)
+{
+    for (auto uColumn : uColumns)
+    {
+        for (auto vColumn : vColumns)
+        {
+            marks[grid.index(uColumn, vColumn)] = true;
+        }
+    }
 }
 
 // The unvisited samples connected to start through unvisited grid neighbours, start included. Marks
@@ -442,8 +494,9 @@ std::vector<Sample> collectRegion(const Sample& start, const SampleGrid& grid, s
 // (column `columns`, one period on from column 0), so interpolating across it stays continuous.
 //
 // A cell is kept if ANY corner is within the trim: requiring all four shrinks the tessellation
-// inward by up to a cell and opens gaps near ordinary edges. Over-including is safe, because
-// WeightedDualRestriction accepts a crossing only within the true trimmed patch.
+// inward by up to a cell and opens gaps near ordinary edges. A cell a trim curve passes through is kept
+// too: a part of the face narrower than a cell can miss every corner (OPE-257). Over-including is safe,
+// because WeightedDualRestriction accepts a crossing only within the true trimmed patch.
 ParameterizedTriangles emitTriangles(const SampleGrid& grid)
 {
     ParameterizedTriangles emitted;
@@ -462,7 +515,7 @@ ParameterizedTriangles emitTriangles(const SampleGrid& grid)
 
             bool anyCornerWithinTrim = grid.withinTrim[corner00] || grid.withinTrim[corner10] ||
                                        grid.withinTrim[corner01] || grid.withinTrim[corner11];
-            if (!anyCornerWithinTrim) continue;
+            if (!anyCornerWithinTrim && !grid.crossedByTrimCurve[corner00]) continue;
 
             Point2D parameters00(grid.u.parameterAt(uCell), grid.v.parameterAt(vCell));
             Point2D parameters10(grid.u.parameterAt(uCell + 1), grid.v.parameterAt(vCell));
