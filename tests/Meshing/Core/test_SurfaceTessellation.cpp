@@ -85,6 +85,25 @@ private:
     double planeZ_;
 };
 
+// The plane within its parameter bounds and far off it outside them, as a spline extrapolated past its
+// domain can be.
+class MockSurfaceStrayingPastBounds : public MockPlanarSurface
+{
+public:
+    using MockPlanarSurface::MockPlanarSurface;
+
+    Point3D getPoint(double u, double v) const override
+    {
+        constexpr double STRAY_DISTANCE = 100.0;
+        auto point = MockPlanarSurface::getPoint(u, v);
+        auto bounds = getParameterBounds();
+        auto isWithinBounds = u >= bounds.getUMin() && u <= bounds.getUMax() && v >= bounds.getVMin() &&
+                              v <= bounds.getVMax();
+        if (!isWithinBounds) point.z() += STRAY_DISTANCE;
+        return point;
+    }
+};
+
 // Same flat square, but with a circular hole cut out of its center -- mirrors
 // the BoxWithHole scenario that motivated this class (OPE-169).
 class MockPlanarSurfaceWithHole : public MockPlanarSurface
@@ -343,6 +362,20 @@ TEST(SurfaceTessellationTest, Crosses_JustInsideEachSide_ReturnsTrue)
 
     for (const auto& [x, y] : {std::pair{0.05, 4.7}, std::pair{9.95, 4.7}, std::pair{5.3, 0.05}, std::pair{5.3, 9.95}})
         EXPECT_TRUE(crosses(tessellation, Point3D(x, y, -1.0), Point3D(x, y, 1.0))) << x << ", " << y;
+}
+
+// The grid's outermost samples lie past the parameter bounds, where the surface's own points are no
+// guide to the patch.
+TEST(SurfaceTessellationTest, Crosses_JustInsideEachSideOfSurfaceStrayingPastBounds_ReturnsTrue)
+{
+    MockSurfaceStrayingPastBounds surface(10.0);
+    SurfaceTessellation tessellation;
+    tessellation.build(surface, 1.0);
+
+    for (auto& [x, y] : {std::pair{0.05, 4.7}, std::pair{9.95, 4.7}, std::pair{5.3, 0.05}, std::pair{5.3, 9.95}})
+    {
+        EXPECT_TRUE(crosses(tessellation, Point3D(x, y, -1.0), Point3D(x, y, 1.0))) << x << ", " << y;
+    }
 }
 
 TEST(SurfaceTessellationTest, Crosses_OutsideParameterBounds_ReturnsFalse)

@@ -117,6 +117,8 @@ size_t samplesPerDirectionFor(double extent, double targetCellSize);
 Periodicity detectPeriodicity(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds,
                               double diameter);
 SampleGrid sampleSurface(const Geometry3D::ISurface3D& surface, const SampledDirection& u, const SampledDirection& v);
+Point3D pointContinuedPastRim(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds, double u,
+                              double v);
 void classifySamples(const Geometry3D::ISurface3D& surface, SampleGrid& grid);
 std::vector<bool> findSamplesNear(const std::vector<Common::BoundingBox2D>& trimCurveBounds, const SampleGrid& grid);
 std::vector<size_t> columnsAround(const SampledDirection& direction, double minimum, double maximum);
@@ -298,17 +300,32 @@ SampleGrid sampleSurface(const Geometry3D::ISurface3D& surface, const SampledDir
     grid.points.resize(u.columns * v.columns);
     grid.withinTrim.resize(u.columns * v.columns);
 
+    auto bounds = surface.getParameterBounds();
     for (size_t uColumn = 0; uColumn < u.columns; ++uColumn)
     {
         double uParameter = u.parameterAt(uColumn);
         for (size_t vColumn = 0; vColumn < v.columns; ++vColumn)
         {
             double vParameter = v.parameterAt(vColumn);
-            grid.points[grid.index(uColumn, vColumn)] = surface.getPoint(uParameter, vParameter);
+            grid.points[grid.index(uColumn, vColumn)] =
+                pointContinuedPastRim(surface, bounds, uParameter, vParameter);
         }
     }
     classifySamples(surface, grid);
     return grid;
+}
+
+// The surface's point at (u, v), or, past the parameter bounds, the point reflection through the rim
+// of the one as far inside. That continues the surface along its tangent; evaluating it there would not,
+// because a spline past its domain is an extrapolated polynomial that soon strays far from it.
+Point3D pointContinuedPastRim(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds, double u,
+                              double v)
+{
+    auto rimU = std::clamp(u, bounds.getUMin(), bounds.getUMax());
+    auto rimV = std::clamp(v, bounds.getVMin(), bounds.getVMax());
+    if (rimU == u && rimV == v) return surface.getPoint(u, v);
+
+    return 2.0 * surface.getPoint(rimU, rimV) - surface.getPoint(2.0 * rimU - u, 2.0 * rimV - v);
 }
 
 // Only the samples near a trim curve are asked for one by one. No trim curve passes between two
