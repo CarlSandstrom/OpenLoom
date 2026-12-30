@@ -33,21 +33,20 @@ namespace Meshing
  * OpenCascade.
  *
  * This class builds the triangles: a UV sampling grid, where to place samples
- * and which cells to emit, plus the surface's own triangulation. The triangles are held in a TriangleSoupIndex, which
- * knows nothing about surfaces and answers the crossing query.
+ * and which cells to emit. The triangles are held in a TriangleSoupIndex,
+ * which knows nothing about surfaces and answers the crossing query.
  */
 class SurfaceTessellation
 {
 public:
     /// Builds a tessellation of surface's trimmed patch. Its UV grid has
-    /// triangle edges at most targetCellSize long, for flat surfaces too: the jittered
-    /// grid's coverage gap near the trim boundary needs the resolution even
-    /// where the triangles themselves are exact. The sample count per
-    /// direction is capped to bound cost, and the cap warns when it binds.
+    /// cells about targetCellSize long in each direction. The total sample
+    /// count is capped to bound cost, and the cap warns when it binds.
     ///
-    /// The surface's own trim-following triangulation, where it has one, is
-    /// added to the grid's triangles, so a face narrower than a cell is still
-    /// covered.
+    /// Every cell a trim curve passes through is included, so a face narrower
+    /// than a cell is still covered. Where the surface does not know its trim
+    /// curves, its own trim-following triangulation, if it has one, is added
+    /// to the grid's triangles instead.
     ///
     /// A cell is not clipped to the trim curve, so the tessellation can extend
     /// up to one cell past the trimmed patch. That is harmless: the caller

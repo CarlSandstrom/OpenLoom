@@ -310,7 +310,7 @@ surface **along the dual segment**, so it stays on the dual line; projecting it
 onto the surface instead moved it sideways into a protecting ball. The refinement
 solves segment = S(u, v) by Newton's method in (t, u, v), seeded with the
 parameters the tessellation interpolates at its own crossing, within a bracket of
-a few tessellation cells. It used to bisect on the signed distance, and each
+one minimum edge length to each side. It used to bisect on the signed distance, and each
 bisection step was a global CAD point projection: on a Bezier surface that was
 95% of the run (SaddleSurfaceMesh 15.4 s → 0.9 s, OPE-212). The two agree to the
 bisection's own resolution (≤ 2.6e-10 on every model).
@@ -331,14 +331,23 @@ is exact at any degeneracy.
 
 Built entirely from the `ISurface3D` interface every backend already implements,
 so it works identically for a plane and a NURBS patch and does not tie RCDT to
-OpenCASCADE. Built once per surface at cells of half the minimum edge length and
-never rebuilt. Cells are not clipped to the exact trim curve, so the
+OpenCASCADE. Built once per surface at cells of twice the minimum edge length and
+never rebuilt. The two directions get their own sample counts, from the longest
+iso-line in each, with a cap of 160,000 on the product; where it binds, cells
+grow but stay square, and a warning says so (OPE-211). Cells are not clipped to the exact trim curve, so the
 tessellation may overshoot by up to one cell — harmless, because the crossing
 is checked against the true trim. What it must not have is a **gap**: the grid
 used to start a fraction of a cell inside the minimum parameter edge, leaving an
 uncovered band exactly where creases are, and every crossing the dense saddle
 missed lay in it. The grid now starts before the minimum and ends past the
-maximum.
+maximum. A sample past the rim is the point reflection, through the rim, of the
+one as far inside: a spline evaluated past its domain is an extrapolated
+polynomial that strays off the surface (OPE-211).
+
+A face can also be narrower than a cell, and then no cell corner lies in it. So
+every cell that a trim curve passes through is kept as well. Only where the trim
+curves are not known is the surface's own trim-following triangulation added to
+the grid instead (OPE-257).
 
 Which grid samples lie inside the trim is asked of the CAD kernel, sample by
 sample only near the trim curves. `ISurface3D::getTrimCurveBounds` gives boxes

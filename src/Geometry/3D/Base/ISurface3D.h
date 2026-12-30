@@ -120,7 +120,8 @@ public:
      * Those are the trim curves and, in a periodic direction, their copies a
      * whole number of periods away. An implementation may classify against an
      * approximation of its curves, so a caller should keep some distance from
-     * a box before it takes one point's answer for another's.
+     * a box before it takes one point's answer for another's. Every part of
+     * the patch too narrow to contain a sample point lies next to a box.
      *
      * Each box is at most maximumUExtent wide in u or at most maximumVExtent
      * in v; it may be long in the other direction. Only a curve far longer
@@ -137,7 +138,8 @@ public:
 
     /**
      * @brief A triangulation of the trimmed patch whose triangles deviate
-     * from the surface by at most deflection, following the trim curves.
+     * from the surface by at most deflection, following the trim curves. It
+     * shows where the patch lies when getTrimCurveBounds() returns nullopt.
      *
      * Returns nullopt when the surface cannot provide one. Default returns
      * nullopt: surfaces with no trim concept of their own (e.g. simple
