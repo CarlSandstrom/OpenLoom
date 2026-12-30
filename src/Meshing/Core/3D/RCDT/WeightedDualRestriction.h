@@ -65,7 +65,7 @@ double weightedSquaredSurfaceBallRadius(const FaceKey& face, const RestrictedFac
 class WeightedDualRestriction
 {
 public:
-    /// minimumEdgeLength sizes each surface's tessellation: cells of half of
+    /// minimumEdgeLength sizes each surface's tessellation: cells of twice
     /// it.
     WeightedDualRestriction(const Geometry3D::GeometryCollection3D& geometry,
                             const Topology3D::Topology3D& topology,
@@ -80,7 +80,7 @@ public:
 
 private:
     const Geometry3D::GeometryCollection3D* geometry_;
-    double cellSize_;
+    double bracketHalfWidth_; // of the search for the exact crossing
     std::unordered_map<std::string, SurfaceTessellation> surfaceTessellations_;
 
     // The dual segments' ends, reused while a tetrahedron is unchanged: faces are

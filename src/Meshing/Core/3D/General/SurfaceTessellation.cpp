@@ -34,7 +34,7 @@ constexpr double GRID_JITTER_V = 0.61;
 // grid, at this fraction of the cell as its deflection: the grid alone then misses a face narrower
 // than a cell. The deflection must stay small, or the triangulation's chords sag far more than the grid's and the two disagree
 // about which side of the surface a point lies on, producing excess faces (OPE-257).
-constexpr double TRIM_FOLLOWING_DEFLECTION_FACTOR = 0.03;
+constexpr double TRIM_FOLLOWING_DEFLECTION_FACTOR = 0.0075;
 
 // One parameter direction of the sampling grid.
 struct SampledDirection
