@@ -344,11 +344,6 @@ maximum. A sample past the rim is the point reflection, through the rim, of the
 one as far inside: a spline evaluated past its domain is an extrapolated
 polynomial that strays off the surface (OPE-211).
 
-A face can also be narrower than a cell, and then no cell corner lies in it. So
-every cell that a trim curve passes through is kept as well. Only where the trim
-curves are not known is the surface's own trim-following triangulation added to
-the grid instead (OPE-257).
-
 Which grid samples lie inside the trim is asked of the CAD kernel, sample by
 sample only near the trim curves. `ISurface3D::getTrimCurveBounds` gives boxes
 no larger than a cell over those curves (long and thin along an axis-parallel
@@ -367,19 +362,24 @@ An outline that crosses itself is not detected: the kernel can then answer
 inconsistently within one region, and the whole region takes the answer of its
 first sample (OPE-247).
 
-The grid alone cannot see a face narrower than a cell: the 0.02 step ring of
-`SteppedCylinderSurfaceMesh 10.02`, sampled over its whole 28-wide parameter
-square at cells of 0.17, got no triangles and left 1,500 faces missing. So each
-surface also contributes its own triangulation, which follows the trim curves
-(`ISurface3D::triangulateTrimmedPatch`; OpenCASCADE's BRepMesh on a copy of the
-face, so the CAD shape is never written to), and its triangles are added to the
-grid's. Neither replaces the other. BRepMesh alone splits a planar face into a
-few triangles whose edges lie on symmetry lines, where dual edges cross exactly
-— the touch the grid's jitter exists to avoid — and left faces missing on three
-models. The triangulation's deflection is 0.03 of a cell: at 0.1 its chords
-and the grid's disagreed about which side of the surface a sliver's centre lay
-on, and gave excess faces. A surface without a triangulation, or one BRepMesh
-fails on (with a warning), uses the grid alone (OPE-257).
+Cells with a corner inside the trim cannot show a face narrower than a cell: the
+0.02 step ring of `SteppedCylinderSurfaceMesh 10.02`, sampled over its whole
+28-wide parameter square at cells of 0.17, got no triangles and left 1,500 faces
+missing. So the grid also keeps every cell that a box of the trim curves touches
+(OPE-211). A cell kept without need is harmless on its own, because the crossing
+is checked against the true trim.
+
+Where the trim curves are not known, the surface contributes its own
+triangulation instead, which follows them (`ISurface3D::triangulateTrimmedPatch`;
+OpenCASCADE's BRepMesh on a copy of the face, so the CAD shape is never written
+to), and its triangles are added to the grid's. It cannot replace the grid:
+BRepMesh splits a planar face into a few triangles whose edges lie on symmetry
+lines, where dual edges cross exactly — the touch the grid's jitter exists to
+avoid — and left faces missing on three models. Its deflection is 0.015 of the
+minimum edge length, whatever the cell size: at 0.05 its chords and the grid's
+disagreed about which side of the surface a sliver's centre lay on, and gave
+excess faces (OPE-257). It was once added to every surface, and took minutes on
+some faces of real parts.
 
 ### Triangle soup index
 `Core/3D/General/TriangleSoupIndex`
