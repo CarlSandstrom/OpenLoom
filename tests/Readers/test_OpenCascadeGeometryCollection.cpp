@@ -14,6 +14,8 @@ using Readers::OpenCascadeGeometryCollection;
 namespace
 {
 
+constexpr size_t FACES_PER_BOX = 6;
+
 TopoDS_Shape makeBox()
 {
     return BRepPrimAPI_MakeBox(1.0, 2.0, 3.0).Shape();
@@ -28,7 +30,7 @@ TEST(OpenCascadeGeometryCollectionTest, FindsEachShapeUnderItsOwnIdInEitherOrien
 
     ASSERT_EQ(collection.getVertexMap().size(), 8);
     ASSERT_EQ(collection.getEdgeMap().size(), 12);
-    ASSERT_EQ(collection.getFaceMap().size(), 6);
+    ASSERT_EQ(collection.getFaceMap().size(), FACES_PER_BOX);
     ASSERT_EQ(collection.getSolidMap().size(), 1);
 
     for (auto& [id, vertex] : collection.getVertexMap())
@@ -65,17 +67,18 @@ TEST(OpenCascadeGeometryCollectionTest, FaceListedTwiceIsFoundUnderItsAlphabetic
     OpenCascadeGeometryCollection collection(compound);
 
     auto& faces = collection.getFaceMap();
-    ASSERT_EQ(faces.size(), 12);
-    for (int i = 0; i < 6; ++i)
+    ASSERT_EQ(faces.size(), 2 * FACES_PER_BOX);
+    for (size_t i = 0; i < FACES_PER_BOX; ++i)
     {
         auto id0 = "face_" + std::to_string(i);
-        auto id1 = "face_" + std::to_string(i + 6);
+        auto id1 = "face_" + std::to_string(i + FACES_PER_BOX);
         ASSERT_TRUE(faces.at(id0).IsSame(faces.at(id1)));
 
         auto alphabeticallyFirstId = std::min(id0, id1);
         EXPECT_EQ(collection.findSurfaceId(faces.at(id0)), alphabeticallyFirstId);
         EXPECT_EQ(collection.findSurfaceId(faces.at(id1)), alphabeticallyFirstId);
     }
+    // The order is alphabetical, not numerical.
     EXPECT_EQ(collection.findSurfaceId(faces.at("face_4")), "face_10");
 }
 
@@ -90,5 +93,12 @@ TEST(OpenCascadeGeometryCollectionTest, ShapesOutsideTheModelHaveNoId)
     EXPECT_EQ(collection.findEdgeId(otherCollection.getEdgeMap().at("edge_0")), std::nullopt);
     EXPECT_EQ(collection.findSurfaceId(otherCollection.getFaceMap().at("face_0")), std::nullopt);
     EXPECT_EQ(collection.findVolumeId(otherCollection.getSolidMap().at("solid_0")), std::nullopt);
+}
+
+TEST(OpenCascadeGeometryCollectionTest, NullVertexHasNoId)
+{
+    auto box = makeBox();
+    OpenCascadeGeometryCollection collection(box);
+
     EXPECT_EQ(collection.findVertexId(TopoDS_Vertex()), std::nullopt);
 }
