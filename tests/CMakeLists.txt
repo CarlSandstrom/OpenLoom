@@ -87,6 +87,7 @@ set(TEST_SOURCES
     Topology/test_CompositeTopologyBuilder.cpp
     
     # Reader tests
+    Readers/test_OpenCascadeGeometryCollection.cpp
     Readers/test_StepReader2D.cpp
     Readers/test_StepReader3D.cpp
 
