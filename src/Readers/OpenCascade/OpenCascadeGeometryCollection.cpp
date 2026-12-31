@@ -9,7 +9,7 @@ using namespace Readers;
 namespace
 {
 template <typename Shape>
-ShapeToIdMap invert(const std::map<std::string, Shape>& shapeMap);
+ShapeToIdMap mapShapesToFirstId(const std::map<std::string, Shape>& idToShapeMap);
 std::optional<std::string> findId(const ShapeToIdMap& shapeToIdMap, const TopoDS_Shape& shape);
 } // namespace
 
@@ -107,22 +107,22 @@ void OpenCascadeGeometryCollection::buildMaps()
         solidCount++;
     }
 
-    vertexToIdMap_ = invert(vertexMap_);
-    edgeToIdMap_ = invert(edgeMap_);
-    faceToIdMap_ = invert(faceMap_);
-    solidToIdMap_ = invert(solidMap_);
+    vertexToIdMap_ = mapShapesToFirstId(vertexMap_);
+    edgeToIdMap_ = mapShapesToFirstId(edgeMap_);
+    faceToIdMap_ = mapShapesToFirstId(faceMap_);
+    solidToIdMap_ = mapShapesToFirstId(solidMap_);
 }
 
 namespace
 {
 
 template <typename Shape>
-ShapeToIdMap invert(const std::map<std::string, Shape>& shapeMap)
+ShapeToIdMap mapShapesToFirstId(const std::map<std::string, Shape>& idToShapeMap)
 {
     ShapeToIdMap shapeToIdMap;
     // A face or solid shared by several parents is listed once for each; emplace
     // keeps the first of its ids in the map's alphabetical order.
-    for (const auto& [id, shape] : shapeMap)
+    for (auto& [id, shape] : idToShapeMap)
         shapeToIdMap.emplace(shape, id);
     return shapeToIdMap;
 }
