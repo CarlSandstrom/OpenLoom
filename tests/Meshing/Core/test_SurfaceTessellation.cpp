@@ -785,10 +785,12 @@ std::vector<Point2D> collectParameterPoints(const TopoDS_Face& face, const Commo
     return points;
 }
 
-struct CrossingCounts
+struct ProbeCounts
 {
     size_t crossings = 0;
     size_t misses = 0;
+    size_t trimQuestions = 0;
+    size_t trimQuestionsSampleBySample = 0; // asked when the trim curves are not known
 };
 
 // Whether some point at most two cells from uv in each direction lies within the trim.
@@ -810,9 +812,10 @@ bool isNearTrimmedPatch(const Geometry3D::ISurface3D& surface, const Point2D& uv
     return false;
 }
 
-// Every probe point within the trim is found, no crossing lies far from the patch, and fewer trim
-// questions are asked than when the trim curves are not known.
-CrossingCounts expectCrossingsMatchTrimmedPatch(const TopoDS_Face& face, double targetCellSize)
+// Every probe point within the trim is found, no crossing lies far from the patch, and never more
+// trim questions are asked than when the trim curves are not known. They can be equally many: every sample
+// of a small face can lie near a trim curve.
+ProbeCounts expectCrossingsMatchTrimmedPatch(const TopoDS_Face& face, double targetCellSize)
 {
     Geometry3D::OpenCascadeSurface surface(face);
     CallCountingSurface shown(surface, /*hidesTrimCurves=*/false);
@@ -821,10 +824,12 @@ CrossingCounts expectCrossingsMatchTrimmedPatch(const TopoDS_Face& face, double 
     samplewise.build(hidden, targetCellSize);
     SurfaceTessellation tessellation;
     tessellation.build(shown, targetCellSize);
-    EXPECT_LT(shown.getTrimQuestionCount(), hidden.getTrimQuestionCount()); // some region was filled
+    EXPECT_LE(shown.getTrimQuestionCount(), hidden.getTrimQuestionCount());
 
     constexpr double HALF_LENGTH = 0.1;
-    CrossingCounts counts;
+    ProbeCounts counts;
+    counts.trimQuestions = shown.getTrimQuestionCount();
+    counts.trimQuestionsSampleBySample = hidden.getTrimQuestionCount();
     for (auto& parameters : collectParameterPoints(face, surface.getParameterBounds()))
     {
         auto normal = surface.getNormal(parameters.x(), parameters.y());
@@ -863,7 +868,10 @@ TEST(SurfaceTessellationTest, CrossingsMatchTrimmedPatch)
     }
     ASSERT_EQ(faces.size(), 15u); // 3 single faces, 7 of the box, 1 sphere, 1 torus, 3 of the cylinder
 
-    size_t missCount = 0; // not per face: every parameter point of a sphere or a torus lies on it
+    // Not per face: every parameter point of a sphere or a torus lies on it.
+    size_t missCount = 0;
+    size_t trimQuestionCount = 0;
+    size_t trimQuestionCountSampleBySample = 0;
     for (size_t index = 0; index < faces.size(); ++index)
     {
         for (auto targetCellSize : {0.7, 0.25})
@@ -872,9 +880,12 @@ TEST(SurfaceTessellationTest, CrossingsMatchTrimmedPatch)
             auto counts = expectCrossingsMatchTrimmedPatch(faces[index], targetCellSize);
             EXPECT_GT(counts.crossings, 0u);
             missCount += counts.misses;
+            trimQuestionCount += counts.trimQuestions;
+            trimQuestionCountSampleBySample += counts.trimQuestionsSampleBySample;
         }
     }
     EXPECT_GT(missCount, 0u);
+    EXPECT_LT(trimQuestionCount, trimQuestionCountSampleBySample); // some region was filled
 }
 
 TEST(SurfaceTessellationTest, TriangulationIsAskedForOnlyWhenTrimCurvesAreUnknown)

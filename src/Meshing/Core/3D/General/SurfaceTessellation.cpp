@@ -19,7 +19,7 @@ namespace Meshing
 namespace
 {
 
-// Every sample is shifted by a non-simple fraction of a cell. An evenly spaced grid lands on the
+// Every sample is shifted by a fraction of a cell. An evenly spaced grid lands on the
 // round-number coordinates CAD geometry favours (a box face's centre, a hole's centre), and a
 // segment crossing exactly at a grid vertex is rejected by segmentCrossesTriangle as touching
 // rather than crossing (OPE-169).
@@ -27,8 +27,12 @@ namespace
 // U and V get different jitter: with equal jitter every cell diagonal falls on u_local == v_local,
 // and a point with u == v (e.g. the circumcenter of a right triangle with legs on the axes) would
 // sit exactly on a diagonal edge.
-constexpr double GRID_JITTER_U = 0.37;
-constexpr double GRID_JITTER_V = 0.61;
+//
+// Both are long decimals because cell sizes are often round, being a side's own length over a count:
+// 0.37 and 0.61 of a round cell still put grid lines on round coordinates (OPE-302). Nothing else is
+// special about the values.
+constexpr double GRID_JITTER_U = 0.38196601125;
+constexpr double GRID_JITTER_V = 0.61414213562;
 
 // Where the trim curves are not known, the surface's own trim-following triangulation is added to the
 // grid, at this fraction of the cell as its deflection: the grid alone then misses a face narrower than
