@@ -6,6 +6,13 @@
 
 using namespace Readers;
 
+namespace
+{
+template <typename Shape>
+ShapeToIdMap mapShapesToFirstId(const std::map<std::string, Shape>& idToShapeMap);
+std::optional<std::string> findId(const ShapeToIdMap& shapeToIdMap, const TopoDS_Shape& shape);
+} // namespace
+
 OpenCascadeGeometryCollection::OpenCascadeGeometryCollection(const TopoDS_Shape& shape) :
     shape_(shape)
 {
@@ -34,50 +41,22 @@ const std::map<std::string, TopoDS_Solid>& OpenCascadeGeometryCollection::getSol
 
 std::optional<std::string> OpenCascadeGeometryCollection::findVertexId(const TopoDS_Vertex& vertex) const
 {
-    for (const auto& [id, vertexValue] : vertexMap_)
-    {
-        if (vertex.IsSame(vertexValue))
-        {
-            return id;
-        }
-    }
-    return std::nullopt;
+    return findId(vertexToIdMap_, vertex);
 }
 
 std::optional<std::string> OpenCascadeGeometryCollection::findEdgeId(const TopoDS_Edge& edge) const
 {
-    for (const auto& [id, edgeValue] : edgeMap_)
-    {
-        if (edge.IsSame(edgeValue))
-        {
-            return id;
-        }
-    }
-    return std::nullopt;
+    return findId(edgeToIdMap_, edge);
 }
 
 std::optional<std::string> OpenCascadeGeometryCollection::findSurfaceId(const TopoDS_Face& face) const
 {
-    for (const auto& [id, faceValue] : faceMap_)
-    {
-        if (face.IsSame(faceValue))
-        {
-            return id;
-        }
-    }
-    return std::nullopt;
+    return findId(faceToIdMap_, face);
 }
 
 std::optional<std::string> OpenCascadeGeometryCollection::findVolumeId(const TopoDS_Solid& solid) const
 {
-    for (const auto& [id, solidValue] : solidMap_)
-    {
-        if (solid.IsSame(solidValue))
-        {
-            return id;
-        }
-    }
-    return std::nullopt;
+    return findId(solidToIdMap_, solid);
 }
 
 void OpenCascadeGeometryCollection::buildMaps()
@@ -127,4 +106,32 @@ void OpenCascadeGeometryCollection::buildMaps()
         solidExplorer.Next();
         solidCount++;
     }
+
+    vertexToIdMap_ = mapShapesToFirstId(vertexMap_);
+    edgeToIdMap_ = mapShapesToFirstId(edgeMap_);
+    faceToIdMap_ = mapShapesToFirstId(faceMap_);
+    solidToIdMap_ = mapShapesToFirstId(solidMap_);
 }
+
+namespace
+{
+
+template <typename Shape>
+ShapeToIdMap mapShapesToFirstId(const std::map<std::string, Shape>& idToShapeMap)
+{
+    ShapeToIdMap shapeToIdMap;
+    // A face or solid shared by several parents is listed once for each; emplace
+    // keeps the first of its ids in the map's alphabetical order.
+    for (auto& [id, shape] : idToShapeMap)
+        shapeToIdMap.emplace(shape, id);
+    return shapeToIdMap;
+}
+
+std::optional<std::string> findId(const ShapeToIdMap& shapeToIdMap, const TopoDS_Shape& shape)
+{
+    auto iterator = shapeToIdMap.find(shape);
+    if (iterator == shapeToIdMap.end()) return std::nullopt;
+    return iterator->second;
+}
+
+} // namespace

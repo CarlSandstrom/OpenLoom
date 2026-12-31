@@ -190,6 +190,9 @@ void TopoDS_ShapeConverter::createSurfaces()
 
 void TopoDS_ShapeConverter::createEdges()
 {
+    TopTools_IndexedDataMapOfShapeListOfShape edgeToFacesMap;
+    TopExp::MapShapesAndAncestors(shape_, TopAbs_EDGE, TopAbs_FACE, edgeToFacesMap);
+
     for (auto& [id, edge] : openCascadeGeometryCollection_->getEdgeMap())
     {
         // Get start and end vertices
@@ -204,9 +207,6 @@ void TopoDS_ShapeConverter::createEdges()
 
         // Find adjacent surfaces
         std::vector<std::string> adjacentSurfaceIds;
-        TopTools_IndexedDataMapOfShapeListOfShape edgeToFacesMap;
-        TopExp::MapShapesAndAncestors(shape_, TopAbs_EDGE, TopAbs_FACE, edgeToFacesMap);
-
         if (edgeToFacesMap.Contains(edge))
         {
             const TopTools_ListOfShape& facesOnEdge = edgeToFacesMap.FindFromKey(edge);
@@ -262,13 +262,15 @@ void TopoDS_ShapeConverter::createEdges()
 
 void TopoDS_ShapeConverter::createCorners()
 {
+    TopTools_IndexedDataMapOfShapeListOfShape vertexToEdgesMap;
+    TopExp::MapShapesAndAncestors(shape_, TopAbs_VERTEX, TopAbs_EDGE, vertexToEdgesMap);
+    TopTools_IndexedDataMapOfShapeListOfShape vertexToFacesMap;
+    TopExp::MapShapesAndAncestors(shape_, TopAbs_VERTEX, TopAbs_FACE, vertexToFacesMap);
+
     for (auto& [id, vertex] : openCascadeGeometryCollection_->getVertexMap())
     {
         // Find connected edges
         std::set<std::string> connectedEdgeIds;
-        TopTools_IndexedDataMapOfShapeListOfShape vertexToEdgesMap;
-        TopExp::MapShapesAndAncestors(shape_, TopAbs_VERTEX, TopAbs_EDGE, vertexToEdgesMap);
-
         if (vertexToEdgesMap.Contains(vertex))
         {
             const TopTools_ListOfShape& edgesOnVertex = vertexToEdgesMap.FindFromKey(vertex);
@@ -285,9 +287,6 @@ void TopoDS_ShapeConverter::createCorners()
 
         // Find connected surfaces
         std::set<std::string> connectedSurfaceIds;
-        TopTools_IndexedDataMapOfShapeListOfShape vertexToFacesMap;
-        TopExp::MapShapesAndAncestors(shape_, TopAbs_VERTEX, TopAbs_FACE, vertexToFacesMap);
-
         if (vertexToFacesMap.Contains(vertex))
         {
             const TopTools_ListOfShape& facesOnVertex = vertexToFacesMap.FindFromKey(vertex);
