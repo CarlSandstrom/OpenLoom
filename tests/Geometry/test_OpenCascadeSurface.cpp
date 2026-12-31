@@ -38,13 +38,12 @@ namespace
 {
 
 constexpr double TOLERANCE = 1e-9;
+constexpr double FULL_TURN = 2.0 * std::numbers::pi;
 
 TopoDS_Face makePlanarFace()
 {
     return BRepBuilderAPI_MakeFace(gp_Pln(gp_Ax3()), -1.0, 1.0, -1.0, 1.0).Face();
 }
-
-constexpr double FULL_TURN = 2.0 * std::numbers::pi;
 
 TopoDS_Face makeCylindricalFace(double radius, double uMax = FULL_TURN)
 {
@@ -60,7 +59,7 @@ TopoDS_Face makeSphericalFace(double radius)
 {
     return BRepBuilderAPI_MakeFace(gp_Sphere(gp_Ax3(), radius),
                                    0.0,
-                                   2.0 * std::numbers::pi,
+                                   FULL_TURN,
                                    -std::numbers::pi / 2.0,
                                    std::numbers::pi / 2.0)
         .Face();
@@ -108,11 +107,13 @@ bool contains(const Common::BoundingBox2D& box, const gp_Pnt2d& point)
            point.Y() >= box.getVMin() - TOLERANCE && point.Y() <= box.getVMax() + TOLERANCE;
 }
 
-// Cuts a hole beside the seam at u = 0 into the face. The poles of the hole's spline reach past the
-// seam, but the hole does not.
+// Cuts a hole beside the seam at u = 0 into the face. The hole's edge runs across the end of its
+// spline's period at 1. The poles of the spline reach past the seam, but the hole does not.
 void addHoleBesideSeam(TopoDS_Face& face)
 {
-    auto spline = TestSupport::makePeriodicSpline(gp_Pnt2d(0.5, 0.5), 0.52, 0.3);
+    constexpr double CENTRE_U = 0.5;
+    constexpr double POLE_RADIUS_U = 0.52;
+    auto spline = TestSupport::makePeriodicSpline(gp_Pnt2d(CENTRE_U, 0.5), POLE_RADIUS_U, 0.3);
     BRep_Builder().Add(face, makeSplineWire(BRep_Tool::Surface(face), spline, 0.9, 1.9));
 }
 

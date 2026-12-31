@@ -32,6 +32,7 @@
 #include <gp_Vec.hxx>
 #include <spdlog/spdlog.h>
 #include <sstream>
+#include <tuple>
 #include <utility>
 
 namespace
@@ -49,7 +50,7 @@ template <typename T, typename... Arguments>
 T& getOrCreate(std::unique_ptr<T>& cache, Arguments&&... arguments);
 Common::BoundingBox2D computeParameterBounds(const TopoDS_Face& face, const BRepAdaptor_Surface& surface);
 Common::BoundingBox2D computeWideningLimits(const TopoDS_Face& face, const BRepAdaptor_Surface& surface);
-bool coversFullTurn(double firstParameter, double lastParameter, double period);
+std::pair<double, double> computePeriodicWideningLimits(double firstParameter, double lastParameter, double period);
 Common::BoundingBox2D clampTo(const Common::BoundingBox2D& limits, const Common::BoundingBox2D& box);
 Common::BoundingBox2D widenToCover(const Common::BoundingBox2D& bounds, const Common::BoundingBox2D& box);
 std::optional<TrimCurve> findTrimCurve(const TopoDS_Edge& edge, const TopoDS_Face& face);
@@ -287,25 +288,28 @@ Common::BoundingBox2D computeWideningLimits(const TopoDS_Face& face, const BRepA
     BRep_Tool::Surface(face)->Bounds(uMin, uMax, vMin, vMax);
     if (surface.IsUPeriodic())
     {
-        auto coversTurn = coversFullTurn(surface.FirstUParameter(), surface.LastUParameter(), surface.UPeriod());
-        uMin = coversTurn ? surface.FirstUParameter() : -Precision::Infinite();
-        uMax = coversTurn ? surface.LastUParameter() : Precision::Infinite();
+        std::tie(uMin, uMax) =
+            computePeriodicWideningLimits(surface.FirstUParameter(), surface.LastUParameter(), surface.UPeriod());
     }
     if (surface.IsVPeriodic())
     {
-        auto coversTurn = coversFullTurn(surface.FirstVParameter(), surface.LastVParameter(), surface.VPeriod());
-        vMin = coversTurn ? surface.FirstVParameter() : -Precision::Infinite();
-        vMax = coversTurn ? surface.LastVParameter() : Precision::Infinite();
+        std::tie(vMin, vMax) =
+            computePeriodicWideningLimits(surface.FirstVParameter(), surface.LastVParameter(), surface.VPeriod());
     }
     return Common::BoundingBox2D(uMin, uMax, vMin, vMax);
 }
 
-// A turn from a CAD file can be short by a rounding error and still close. The limit is looser than any
-// such error; the cost is that a sliver of the turn this narrow is never covered.
-bool coversFullTurn(double firstParameter, double lastParameter, double period)
+// A full turn keeps its bounds; anything less may widen freely. A turn from a CAD file can be short by a
+// rounding error and still close. The tolerated gap is wider than any such error; the cost is that a gap
+// this narrow is never covered.
+std::pair<double, double> computePeriodicWideningLimits(double firstParameter, double lastParameter, double period)
 {
     constexpr double MAXIMUM_MISSING_FRACTION = 1e-4;
-    return lastParameter - firstParameter >= (1.0 - MAXIMUM_MISSING_FRACTION) * period;
+    if (lastParameter - firstParameter >= (1.0 - MAXIMUM_MISSING_FRACTION) * period)
+    {
+        return {firstParameter, lastParameter};
+    }
+    return {-Precision::Infinite(), Precision::Infinite()};
 }
 
 Common::BoundingBox2D clampTo(const Common::BoundingBox2D& limits, const Common::BoundingBox2D& box)
