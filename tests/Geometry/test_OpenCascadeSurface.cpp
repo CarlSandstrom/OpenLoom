@@ -44,11 +44,13 @@ TopoDS_Face makePlanarFace()
     return BRepBuilderAPI_MakeFace(gp_Pln(gp_Ax3()), -1.0, 1.0, -1.0, 1.0).Face();
 }
 
-TopoDS_Face makeCylindricalFace(double radius)
+constexpr double FULL_TURN = 2.0 * std::numbers::pi;
+
+TopoDS_Face makeCylindricalFace(double radius, double uMax = FULL_TURN)
 {
     return BRepBuilderAPI_MakeFace(gp_Cylinder(gp_Ax3(), radius),
                                    0.0,
-                                   2.0 * std::numbers::pi,
+                                   uMax,
                                    0.0,
                                    1.0)
         .Face();
@@ -104,6 +106,14 @@ bool contains(const Common::BoundingBox2D& box, const gp_Pnt2d& point)
 {
     return point.X() >= box.getUMin() - TOLERANCE && point.X() <= box.getUMax() + TOLERANCE &&
            point.Y() >= box.getVMin() - TOLERANCE && point.Y() <= box.getVMax() + TOLERANCE;
+}
+
+// Cuts a hole beside the seam at u = 0 into the face. The poles of the hole's spline reach past the
+// seam, but the hole does not.
+void addHoleBesideSeam(TopoDS_Face& face)
+{
+    auto spline = TestSupport::makePeriodicSpline(gp_Pnt2d(0.5, 0.5), 0.52, 0.3);
+    BRep_Builder().Add(face, makeSplineWire(BRep_Tool::Surface(face), spline, 0.9, 1.9));
 }
 
 // Points along every trim curve of the face, in its parameter plane.
@@ -349,18 +359,28 @@ TEST(OpenCascadeSurfaceParameterBoundsTest, StayInsideTheDomainOfABezierPatch)
     EXPECT_LE(bounds.getVMax(), 1.0);
 }
 
-// The poles of the hole's spline reach past the seam, but the hole does not.
 TEST(OpenCascadeSurfaceParameterBoundsTest, KeepAFullTurnWithAHoleBesideTheSeam)
 {
-    constexpr double FULL_TURN = 2.0 * std::numbers::pi;
     auto face = makeCylindricalFace(2.5);
-    auto spline = TestSupport::makePeriodicSpline(gp_Pnt2d(0.5, 0.5), 0.52, 0.3);
-    BRep_Builder().Add(face, makeSplineWire(BRep_Tool::Surface(face), spline, 0.9, 1.9));
+    addHoleBesideSeam(face);
 
     auto bounds = Geometry3D::OpenCascadeSurface(face).getParameterBounds();
 
     EXPECT_NEAR(bounds.getUMin(), 0.0, TOLERANCE);
     EXPECT_NEAR(bounds.getUMax(), FULL_TURN, TOLERANCE);
+}
+
+// A turn read from a CAD file with eight digits: the face still closes, so its bounds must stay.
+TEST(OpenCascadeSurfaceParameterBoundsTest, KeepANearlyFullTurnWithAHoleBesideTheSeam)
+{
+    constexpr double NEARLY_FULL_TURN = FULL_TURN - 7e-9;
+    auto face = makeCylindricalFace(2.5, NEARLY_FULL_TURN);
+    addHoleBesideSeam(face);
+
+    auto bounds = Geometry3D::OpenCascadeSurface(face).getParameterBounds();
+
+    EXPECT_NEAR(bounds.getUMin(), 0.0, TOLERANCE);
+    EXPECT_NEAR(bounds.getUMax(), NEARLY_FULL_TURN, TOLERANCE);
 }
 
 TEST(OpenCascadeSurfaceTrimCurveBoundsTest, BoxesCoverTheTrimCurves)
