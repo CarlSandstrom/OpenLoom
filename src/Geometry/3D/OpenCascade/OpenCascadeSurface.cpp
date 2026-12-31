@@ -21,6 +21,7 @@
 #include <TopExp_Explorer.hxx>
 #include <TopLoc_Location.hxx>
 #include <TopoDS.hxx>
+#include <TopoDS_Edge.hxx>
 #include <TopoDS_Shape.hxx>
 #include <TopoDS_Wire.hxx>
 #include <algorithm>
@@ -31,6 +32,7 @@
 #include <gp_Vec.hxx>
 #include <spdlog/spdlog.h>
 #include <sstream>
+#include <tuple>
 #include <utility>
 
 namespace
@@ -46,10 +48,17 @@ struct TrimCurve
 
 template <typename T, typename... Arguments>
 T& getOrCreate(std::unique_ptr<T>& cache, Arguments&&... arguments);
+Common::BoundingBox2D computeParameterBounds(const TopoDS_Face& face, const BRepAdaptor_Surface& surface);
+Common::BoundingBox2D computeWideningLimits(const TopoDS_Face& face, const BRepAdaptor_Surface& surface);
+std::pair<double, double> computePeriodicWideningLimits(double firstParameter, double lastParameter, double period);
+Common::BoundingBox2D clampTo(const Common::BoundingBox2D& limits, const Common::BoundingBox2D& box);
+Common::BoundingBox2D widenToCover(const Common::BoundingBox2D& bounds, const Common::BoundingBox2D& box);
+std::optional<TrimCurve> findTrimCurve(const TopoDS_Edge& edge, const TopoDS_Face& face);
 std::optional<std::vector<TrimCurve>> walkOutline(const TopoDS_Wire& outline, const TopoDS_Face& face);
 bool isTooCoarseForPolygon(const std::vector<TrimCurve>& outline);
 bool leavesOpening(const std::vector<TrimCurve>& outline, double maximumUExtent, double maximumVExtent);
 std::vector<TrimCurve> splitAtPeriod(const TrimCurve& trimCurve);
+Common::BoundingBox2D computeBoundingBox(const TrimCurve& trimCurve);
 void appendBounds(const TrimCurve& trimCurve, double maximumUExtent, double maximumVExtent, int remainingHalvings,
                   std::vector<Common::BoundingBox2D>& bounds);
 std::vector<Common::BoundingBox2D> addPeriodicCopies(const std::vector<Common::BoundingBox2D>& boxes,
@@ -124,9 +133,8 @@ SurfaceDerivatives OpenCascadeSurface::getFirstDerivatives(double u, double v) c
 
 Common::BoundingBox2D OpenCascadeSurface::getParameterBounds() const
 {
-    auto& adaptor = getOrCreate(surfaceAdaptor_, face_);
-    return Common::BoundingBox2D(adaptor.FirstUParameter(), adaptor.LastUParameter(),
-                                 adaptor.FirstVParameter(), adaptor.LastVParameter());
+    if (!parameterBounds_) parameterBounds_ = computeParameterBounds(face_, getOrCreate(surfaceAdaptor_, face_));
+    return *parameterBounds_;
 }
 
 std::optional<double> OpenCascadeSurface::getGap(const Meshing::Point3D& point) const
@@ -242,24 +250,110 @@ T& getOrCreate(std::unique_ptr<T>& cache, Arguments&&... arguments)
     return *cache;
 }
 
-// The trim curves in the order the outline runs through them. Nullopt when an edge has no curve in the
-// parameter plane, or an unbounded one, or when the edges do not connect into one walk: the classifier
-// then casts a ray instead of using the outline, and the ray can slip through between two edges.
+// The adaptor's bounds, widened to cover the trim curves that leave the first period of their spline:
+// the adaptor misses part of those. The adaptor bounds every other curve by the same box as here, so
+// such a curve widens nothing.
+Common::BoundingBox2D computeParameterBounds(const TopoDS_Face& face, const BRepAdaptor_Surface& surface)
+{
+    Common::BoundingBox2D bounds(surface.FirstUParameter(), surface.LastUParameter(), surface.FirstVParameter(),
+                                 surface.LastVParameter());
+    auto limits = computeWideningLimits(face, surface);
+
+    for (TopExp_Explorer explorer(face, TopAbs_EDGE); explorer.More(); explorer.Next())
+    {
+        // Without a trim curve there is nothing to widen for.
+        auto trimCurve = findTrimCurve(TopoDS::Edge(explorer.Current()), face);
+        if (!trimCurve) continue;
+
+        for (auto& piece : splitAtPeriod(*trimCurve))
+        {
+            // A range that passes the period by a rounding error leaves a piece without length, whose
+            // box can still be as wide as a whole knot span.
+            if (piece.lastParameter - piece.firstParameter <= Precision::PConfusion()) continue;
+            bounds = widenToCover(bounds, clampTo(limits, computeBoundingBox(piece)));
+        }
+    }
+    return bounds;
+}
+
+// How far the parameter bounds may be widened. The box of a spline holds its poles, which can lie
+// where the untrimmed surface does not exist, or past a full turn that the adaptor's bounds already
+// cover: wider bounds would then hide that the turn closes.
+Common::BoundingBox2D computeWideningLimits(const TopoDS_Face& face, const BRepAdaptor_Surface& surface)
+{
+    double uMin = 0.0;
+    double uMax = 0.0;
+    double vMin = 0.0;
+    double vMax = 0.0;
+    BRep_Tool::Surface(face)->Bounds(uMin, uMax, vMin, vMax);
+    if (surface.IsUPeriodic())
+    {
+        std::tie(uMin, uMax) =
+            computePeriodicWideningLimits(surface.FirstUParameter(), surface.LastUParameter(), surface.UPeriod());
+    }
+    if (surface.IsVPeriodic())
+    {
+        std::tie(vMin, vMax) =
+            computePeriodicWideningLimits(surface.FirstVParameter(), surface.LastVParameter(), surface.VPeriod());
+    }
+    return Common::BoundingBox2D(uMin, uMax, vMin, vMax);
+}
+
+// A full turn keeps its bounds; anything less may widen freely. A turn from a CAD file can be short by a
+// rounding error and still close. The tolerated gap is wider than any such error; the cost is that a gap
+// this narrow is never covered.
+std::pair<double, double> computePeriodicWideningLimits(double firstParameter, double lastParameter, double period)
+{
+    constexpr double MAXIMUM_MISSING_FRACTION = 1e-4;
+    if (lastParameter - firstParameter >= (1.0 - MAXIMUM_MISSING_FRACTION) * period)
+    {
+        return {firstParameter, lastParameter};
+    }
+    return {-Precision::Infinite(), Precision::Infinite()};
+}
+
+Common::BoundingBox2D clampTo(const Common::BoundingBox2D& limits, const Common::BoundingBox2D& box)
+{
+    return Common::BoundingBox2D(std::max(box.getUMin(), limits.getUMin()), std::min(box.getUMax(), limits.getUMax()),
+                                 std::max(box.getVMin(), limits.getVMin()), std::min(box.getVMax(), limits.getVMax()));
+}
+
+// Moves only the sides the box passes by more than a rounding error.
+Common::BoundingBox2D widenToCover(const Common::BoundingBox2D& bounds, const Common::BoundingBox2D& box)
+{
+    auto tolerance = Precision::PConfusion();
+    return Common::BoundingBox2D(
+        box.getUMin() < bounds.getUMin() - tolerance ? box.getUMin() : bounds.getUMin(),
+        box.getUMax() > bounds.getUMax() + tolerance ? box.getUMax() : bounds.getUMax(),
+        box.getVMin() < bounds.getVMin() - tolerance ? box.getVMin() : bounds.getVMin(),
+        box.getVMax() > bounds.getVMax() + tolerance ? box.getVMax() : bounds.getVMax());
+}
+
+// Nullopt when the edge has no curve in the parameter plane, or an unbounded one.
+std::optional<TrimCurve> findTrimCurve(const TopoDS_Edge& edge, const TopoDS_Face& face)
+{
+    TrimCurve trimCurve;
+    trimCurve.curve = BRep_Tool::CurveOnSurface(edge, face, trimCurve.firstParameter, trimCurve.lastParameter);
+    trimCurve.isReversed = edge.Orientation() == TopAbs_REVERSED;
+    if (trimCurve.curve.IsNull() || Precision::IsInfinite(trimCurve.firstParameter) ||
+        Precision::IsInfinite(trimCurve.lastParameter))
+    {
+        return std::nullopt;
+    }
+    return trimCurve;
+}
+
+// The trim curves in the order the outline runs through them. Nullopt when an edge has no usable trim
+// curve, or when the edges do not connect into one walk: the classifier then casts a ray instead of
+// using the outline, and the ray can slip through between two edges.
 std::optional<std::vector<TrimCurve>> walkOutline(const TopoDS_Wire& outline, const TopoDS_Face& face)
 {
     std::vector<TrimCurve> trimCurves;
     for (BRepTools_WireExplorer explorer(outline, face); explorer.More(); explorer.Next())
     {
-        TrimCurve trimCurve;
-        trimCurve.curve = BRep_Tool::CurveOnSurface(explorer.Current(), face, trimCurve.firstParameter,
-                                                    trimCurve.lastParameter);
-        trimCurve.isReversed = explorer.Current().Orientation() == TopAbs_REVERSED;
-        if (trimCurve.curve.IsNull() || Precision::IsInfinite(trimCurve.firstParameter) ||
-            Precision::IsInfinite(trimCurve.lastParameter))
-        {
-            return std::nullopt;
-        }
-        trimCurves.push_back(trimCurve);
+        auto trimCurve = findTrimCurve(explorer.Current(), face);
+        if (!trimCurve) return std::nullopt;
+        trimCurves.push_back(*trimCurve);
     }
 
     size_t edgeCount = 0;
@@ -321,10 +415,8 @@ std::vector<TrimCurve> splitAtPeriod(const TrimCurve& trimCurve)
     return {{curve, first, periodEnd, trimCurve.isReversed}, {curve, periodStart, last - period, trimCurve.isReversed}};
 }
 
-// Halves the curve only while its box is too large in both directions: a long, thin box along an
-// axis-parallel line is as tight as its halves together.
-void appendBounds(const TrimCurve& trimCurve, double maximumUExtent, double maximumVExtent, int remainingHalvings,
-                  std::vector<Common::BoundingBox2D>& bounds)
+// A periodic curve must lie within its first period; splitAtPeriod() makes such pieces.
+Common::BoundingBox2D computeBoundingBox(const TrimCurve& trimCurve)
 {
     Bnd_Box2d box;
     BndLib_Add2dCurve::Add(trimCurve.curve, trimCurve.firstParameter, trimCurve.lastParameter, 0.0, box);
@@ -333,10 +425,19 @@ void appendBounds(const TrimCurve& trimCurve, double maximumUExtent, double maxi
     double uMax = 0.0;
     double vMax = 0.0;
     box.Get(uMin, vMin, uMax, vMax);
+    return Common::BoundingBox2D(uMin, uMax, vMin, vMax);
+}
 
-    if (remainingHalvings == 0 || uMax - uMin <= maximumUExtent || vMax - vMin <= maximumVExtent)
+// Halves the curve only while its box is too large in both directions: a long, thin box along an
+// axis-parallel line is as tight as its halves together.
+void appendBounds(const TrimCurve& trimCurve, double maximumUExtent, double maximumVExtent, int remainingHalvings,
+                  std::vector<Common::BoundingBox2D>& bounds)
+{
+    auto box = computeBoundingBox(trimCurve);
+    if (remainingHalvings == 0 || box.getUMax() - box.getUMin() <= maximumUExtent ||
+        box.getVMax() - box.getVMin() <= maximumVExtent)
     {
-        bounds.emplace_back(uMin, uMax, vMin, vMax);
+        bounds.push_back(box);
         return;
     }
     auto middle = 0.5 * (trimCurve.firstParameter + trimCurve.lastParameter);
