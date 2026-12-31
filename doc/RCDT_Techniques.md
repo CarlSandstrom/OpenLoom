@@ -336,9 +336,13 @@ so it works identically for a plane and a NURBS patch and does not tie RCDT to
 OpenCASCADE. Built once per surface at cells of twice the minimum edge length and
 never rebuilt. The two directions get their own sample counts, from the longest
 iso-line in each, with a cap of 160,000 on the product; where it binds, cells
-grow but stay square, and a warning says so (OPE-211). A periodic direction gets
-at least 8 samples: with 2, a circle shorter than two cells becomes a flat sheet
-and none of its wall is found (OPE-302). Cells are not clipped to the exact trim curve, so the
+grow but stay square, and a warning says so (OPE-211). Each direction
+also gets at least 16 samples per full turn of the surface along it, summed over
+the angles between successive chords of the iso-lines. A small wall that turns far
+would otherwise become a few flat sheets, which miss the wall, and the samples past
+its rims would lie over the wall across the gap. The rule needs no closed direction:
+a keyhole's wall turning 350 degrees lost faces with 2 samples, and still with 8 per
+turn (OPE-302). Cells are not clipped to the exact trim curve, so the
 tessellation may overshoot by up to one cell — harmless, because every crossing
 is tried and checked against the true trim. What it must not have is a **gap**: the grid
 used to start a fraction of a cell inside the minimum parameter edge, leaving an
