@@ -14,14 +14,12 @@
 #include <Geom_Plane.hxx>
 #include <Poly_Triangulation.hxx>
 #include <Precision.hxx>
-#include <TColStd_Array1OfInteger.hxx>
-#include <TColStd_Array1OfReal.hxx>
-#include <TColgp_Array1OfPnt2d.hxx>
 #include <TColgp_Array2OfPnt.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopLoc_Location.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
+#include <TopoDS_Face.hxx>
 #include <TopoDS_Wire.hxx>
 #include <algorithm>
 #include <array>
@@ -77,40 +75,28 @@ TopoDS_Face makeAnnulusFace(double innerRadius, double outerRadius)
     return faceMaker.Face();
 }
 
-// The closed periodic B-spline of period [0, 1] whose poles lie on an ellipse.
-Handle(Geom2d_BSplineCurve) makePeriodicSpline(const gp_Pnt2d& centre, double uRadius, double vRadius)
+// A wire of one edge, which follows the spline over the given range. Its ends need not meet.
+TopoDS_Wire makeSplineWire(const Handle(Geom_Surface)& surface, const Handle(Geom2d_BSplineCurve)& spline,
+                           double firstParameter, double lastParameter)
 {
-    constexpr int POLE_COUNT = 8;
-    TColgp_Array1OfPnt2d poles(1, POLE_COUNT);
-    TColStd_Array1OfReal knots(1, POLE_COUNT + 1);
-    TColStd_Array1OfInteger multiplicities(1, POLE_COUNT + 1);
-    multiplicities.Init(1);
-    for (int pole = 0; pole < POLE_COUNT; ++pole)
-    {
-        auto angle = 2.0 * std::numbers::pi * pole / POLE_COUNT;
-        poles.SetValue(pole + 1, gp_Pnt2d(centre.X() + uRadius * std::cos(angle), centre.Y() + vRadius * std::sin(angle)));
-    }
-    for (int knot = 0; knot <= POLE_COUNT; ++knot)
-    {
-        knots.SetValue(knot + 1, static_cast<double>(knot) / POLE_COUNT);
-    }
-    return new Geom2d_BSplineCurve(poles, knots, multiplicities, 3, /*Periodic=*/true);
+    // BRepBuilderAPI_MakeEdge would shift the range into the first period, so it gets a placeholder.
+    TopoDS_Edge edge = BRepBuilderAPI_MakeEdge(spline, surface, 0.25, 0.75);
+    TopoDS_Wire wire;
+    BRep_Builder builder;
+    builder.Range(edge, firstParameter, lastParameter);
+    builder.MakeWire(wire);
+    builder.Add(wire, edge);
+    return wire;
 }
 
-// A face of the surface with one edge, which follows the spline over the given range. The outline need
-// not close.
+// A face of the surface whose only edge follows the spline over the given range.
 TopoDS_Face makeFaceWithSplineEdge(const Handle(Geom_Surface)& surface, const Handle(Geom2d_BSplineCurve)& spline,
                                    double firstParameter, double lastParameter)
 {
-    TopoDS_Edge edge = BRepBuilderAPI_MakeEdge(spline, surface, 0.25, 0.75);
-    TopoDS_Wire wire;
     TopoDS_Face face;
     BRep_Builder builder;
-    builder.Range(edge, firstParameter, lastParameter); // BRepBuilderAPI_MakeEdge would shift the range
-    builder.MakeWire(wire);
-    builder.Add(wire, edge);
     builder.MakeFace(face, surface, Precision::Confusion());
-    builder.Add(face, wire);
+    builder.Add(face, makeSplineWire(surface, spline, firstParameter, lastParameter));
     return face;
 }
 
@@ -320,7 +306,7 @@ TEST(OpenCascadeSurfaceParameterBoundsTest, CoverTheTrimCurves)
 TEST(OpenCascadeSurfaceParameterBoundsTest, CoverATrimCurveOutsideTheFirstPeriod)
 {
     Handle(Geom_Surface) plane = new Geom_Plane(gp_Ax3());
-    auto spline = makePeriodicSpline(gp_Pnt2d(0.0, 0.0), 6.0, 4.0);
+    auto spline = TestSupport::makePeriodicSpline(gp_Pnt2d(0.0, 0.0), 6.0, 4.0);
 
     expectParameterBoundsCoverTrimCurves(makeFaceWithSplineEdge(plane, spline, 1.0, 1.4));
     expectParameterBoundsCoverTrimCurves(makeFaceWithSplineEdge(plane, spline, -0.3, 0.0));
@@ -329,7 +315,7 @@ TEST(OpenCascadeSurfaceParameterBoundsTest, CoverATrimCurveOutsideTheFirstPeriod
 TEST(OpenCascadeSurfaceParameterBoundsTest, IgnoreARoundingErrorPastThePeriod)
 {
     Handle(Geom_Surface) plane = new Geom_Plane(gp_Ax3());
-    auto spline = makePeriodicSpline(gp_Pnt2d(0.0, 0.0), 6.0, 4.0);
+    auto spline = TestSupport::makePeriodicSpline(gp_Pnt2d(0.0, 0.0), 6.0, 4.0);
 
     auto exact = Geometry3D::OpenCascadeSurface(makeFaceWithSplineEdge(plane, spline, 0.6, 1.0)).getParameterBounds();
     auto rounded =
@@ -350,7 +336,9 @@ TEST(OpenCascadeSurfaceParameterBoundsTest, StayInsideTheDomainOfABezierPatch)
     poles.SetValue(2, 1, gp_Pnt(1.0, 0.0, 0.0));
     poles.SetValue(2, 2, gp_Pnt(1.0, 1.0, 1.0));
     Handle(Geom_Surface) patch = new Geom_BezierSurface(poles);
-    auto face = makeFaceWithSplineEdge(patch, makePeriodicSpline(gp_Pnt2d(0.5, 0.5), 0.54, 0.54), 0.7, 1.7);
+    constexpr double POLE_RADIUS = 0.54; // the spline itself comes no further than 0.49 from its centre
+    auto spline = TestSupport::makePeriodicSpline(gp_Pnt2d(0.5, 0.5), POLE_RADIUS, POLE_RADIUS);
+    auto face = makeFaceWithSplineEdge(patch, spline, 0.7, 1.7);
 
     auto bounds = Geometry3D::OpenCascadeSurface(face).getParameterBounds();
 
@@ -359,6 +347,20 @@ TEST(OpenCascadeSurfaceParameterBoundsTest, StayInsideTheDomainOfABezierPatch)
     EXPECT_LE(bounds.getUMax(), 1.0);
     EXPECT_GE(bounds.getVMin(), 0.0);
     EXPECT_LE(bounds.getVMax(), 1.0);
+}
+
+// The poles of the hole's spline reach past the seam, but the hole does not.
+TEST(OpenCascadeSurfaceParameterBoundsTest, KeepAFullTurnWithAHoleBesideTheSeam)
+{
+    constexpr double FULL_TURN = 2.0 * std::numbers::pi;
+    auto face = makeCylindricalFace(2.5);
+    auto spline = TestSupport::makePeriodicSpline(gp_Pnt2d(0.5, 0.5), 0.52, 0.3);
+    BRep_Builder().Add(face, makeSplineWire(BRep_Tool::Surface(face), spline, 0.9, 1.9));
+
+    auto bounds = Geometry3D::OpenCascadeSurface(face).getParameterBounds();
+
+    EXPECT_NEAR(bounds.getUMin(), 0.0, TOLERANCE);
+    EXPECT_NEAR(bounds.getUMax(), FULL_TURN, TOLERANCE);
 }
 
 TEST(OpenCascadeSurfaceTrimCurveBoundsTest, BoxesCoverTheTrimCurves)

@@ -50,8 +50,8 @@ private:
     // on first use and reused. Each is expensive to construct and the surface
     // is queried thousands of times during tessellation and classification:
     // ShapeAnalysis_Surface builds an internal extrema grid on first use, and
-    // BRepTopAdaptor_FClass2d and the bounds walk every edge and pcurve of the
-    // face, so rebuilding any of them per call dominates the runtime.
+    // BRepTopAdaptor_FClass2d and the bounds walk every edge and trim curve of
+    // the face, so rebuilding any of them per call dominates the runtime.
     TopoDS_Face face_;
     mutable std::unique_ptr<BRepAdaptor_Surface> surfaceAdaptor_;
     mutable std::unique_ptr<ShapeAnalysis_Surface> surfaceAnalyzer_;

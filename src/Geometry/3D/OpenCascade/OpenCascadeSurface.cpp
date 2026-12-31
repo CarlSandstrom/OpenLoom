@@ -48,7 +48,9 @@ struct TrimCurve
 template <typename T, typename... Arguments>
 T& getOrCreate(std::unique_ptr<T>& cache, Arguments&&... arguments);
 Common::BoundingBox2D computeParameterBounds(const TopoDS_Face& face, const BRepAdaptor_Surface& surface);
-Common::BoundingBox2D findDomain(const TopoDS_Face& face, const BRepAdaptor_Surface& surface);
+Common::BoundingBox2D computeWideningLimits(const TopoDS_Face& face, const BRepAdaptor_Surface& surface);
+Common::BoundingBox2D clampTo(const Common::BoundingBox2D& limits, const Common::BoundingBox2D& box);
+Common::BoundingBox2D widenToCover(const Common::BoundingBox2D& bounds, const Common::BoundingBox2D& box);
 std::optional<TrimCurve> findTrimCurve(const TopoDS_Edge& edge, const TopoDS_Face& face);
 std::optional<std::vector<TrimCurve>> walkOutline(const TopoDS_Wire& outline, const TopoDS_Face& face);
 bool isTooCoarseForPolygon(const std::vector<TrimCurve>& outline);
@@ -247,18 +249,17 @@ T& getOrCreate(std::unique_ptr<T>& cache, Arguments&&... arguments)
 }
 
 // The adaptor's bounds, widened to cover the trim curves that leave the first period of their spline:
-// the adaptor misses part of those. Bounds that are already right come out unchanged.
+// the adaptor misses part of those. The adaptor bounds every other curve by the same box as here, so
+// such a curve widens nothing.
 Common::BoundingBox2D computeParameterBounds(const TopoDS_Face& face, const BRepAdaptor_Surface& surface)
 {
-    auto tolerance = Precision::PConfusion();
-    auto domain = findDomain(face, surface);
-    auto uMin = surface.FirstUParameter();
-    auto uMax = surface.LastUParameter();
-    auto vMin = surface.FirstVParameter();
-    auto vMax = surface.LastVParameter();
+    Common::BoundingBox2D bounds(surface.FirstUParameter(), surface.LastUParameter(), surface.FirstVParameter(),
+                                 surface.LastVParameter());
+    auto limits = computeWideningLimits(face, surface);
 
     for (TopExp_Explorer explorer(face, TopAbs_EDGE); explorer.More(); explorer.Next())
     {
+        // Without a trim curve there is nothing to widen for.
         auto trimCurve = findTrimCurve(TopoDS::Edge(explorer.Current()), face);
         if (!trimCurve) continue;
 
@@ -266,25 +267,17 @@ Common::BoundingBox2D computeParameterBounds(const TopoDS_Face& face, const BRep
         {
             // A range that passes the period by a rounding error leaves a piece without length, whose
             // box can still be as wide as a whole knot span.
-            if (piece.lastParameter - piece.firstParameter <= tolerance) continue;
-
-            // The box holds the poles of a spline, which can lie where the surface does not exist.
-            auto box = computeBoundingBox(piece);
-            auto pieceUMin = std::max(box.getUMin(), domain.getUMin());
-            auto pieceUMax = std::min(box.getUMax(), domain.getUMax());
-            auto pieceVMin = std::max(box.getVMin(), domain.getVMin());
-            auto pieceVMax = std::min(box.getVMax(), domain.getVMax());
-            if (pieceUMin < uMin - tolerance) uMin = pieceUMin;
-            if (pieceUMax > uMax + tolerance) uMax = pieceUMax;
-            if (pieceVMin < vMin - tolerance) vMin = pieceVMin;
-            if (pieceVMax > vMax + tolerance) vMax = pieceVMax;
+            if (piece.lastParameter - piece.firstParameter <= Precision::PConfusion()) continue;
+            bounds = widenToCover(bounds, clampTo(limits, computeBoundingBox(piece)));
         }
     }
-    return Common::BoundingBox2D(uMin, uMax, vMin, vMax);
+    return bounds;
 }
 
-// Where the face's untrimmed surface can be evaluated: everywhere in a periodic direction.
-Common::BoundingBox2D findDomain(const TopoDS_Face& face, const BRepAdaptor_Surface& surface)
+// How far the parameter bounds may be widened. The box of a spline holds its poles, which can lie
+// where the untrimmed surface does not exist, or past a full turn that the adaptor's bounds already
+// cover: wider bounds would then hide that the turn closes.
+Common::BoundingBox2D computeWideningLimits(const TopoDS_Face& face, const BRepAdaptor_Surface& surface)
 {
     double uMin = 0.0;
     double uMax = 0.0;
@@ -293,15 +286,36 @@ Common::BoundingBox2D findDomain(const TopoDS_Face& face, const BRepAdaptor_Surf
     BRep_Tool::Surface(face)->Bounds(uMin, uMax, vMin, vMax);
     if (surface.IsUPeriodic())
     {
-        uMin = -Precision::Infinite();
-        uMax = Precision::Infinite();
+        auto coversTurn = surface.LastUParameter() - surface.FirstUParameter() >=
+                          surface.UPeriod() - Precision::PConfusion();
+        uMin = coversTurn ? surface.FirstUParameter() : -Precision::Infinite();
+        uMax = coversTurn ? surface.LastUParameter() : Precision::Infinite();
     }
     if (surface.IsVPeriodic())
     {
-        vMin = -Precision::Infinite();
-        vMax = Precision::Infinite();
+        auto coversTurn = surface.LastVParameter() - surface.FirstVParameter() >=
+                          surface.VPeriod() - Precision::PConfusion();
+        vMin = coversTurn ? surface.FirstVParameter() : -Precision::Infinite();
+        vMax = coversTurn ? surface.LastVParameter() : Precision::Infinite();
     }
     return Common::BoundingBox2D(uMin, uMax, vMin, vMax);
+}
+
+Common::BoundingBox2D clampTo(const Common::BoundingBox2D& limits, const Common::BoundingBox2D& box)
+{
+    return Common::BoundingBox2D(std::max(box.getUMin(), limits.getUMin()), std::min(box.getUMax(), limits.getUMax()),
+                                 std::max(box.getVMin(), limits.getVMin()), std::min(box.getVMax(), limits.getVMax()));
+}
+
+// Moves only the sides the box passes by more than a rounding error.
+Common::BoundingBox2D widenToCover(const Common::BoundingBox2D& bounds, const Common::BoundingBox2D& box)
+{
+    auto tolerance = Precision::PConfusion();
+    return Common::BoundingBox2D(
+        box.getUMin() < bounds.getUMin() - tolerance ? box.getUMin() : bounds.getUMin(),
+        box.getUMax() > bounds.getUMax() + tolerance ? box.getUMax() : bounds.getUMax(),
+        box.getVMin() < bounds.getVMin() - tolerance ? box.getVMin() : bounds.getVMin(),
+        box.getVMax() > bounds.getVMax() + tolerance ? box.getVMax() : bounds.getVMax());
 }
 
 // Nullopt when the edge has no curve in the parameter plane, or an unbounded one.

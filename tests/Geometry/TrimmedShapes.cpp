@@ -10,14 +10,15 @@
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRep_Builder.hxx>
 #include <GCE2d_MakeSegment.hxx>
+#include <Geom2d_BSplineCurve.hxx>
 #include <Geom2d_TrimmedCurve.hxx>
-#include <Geom_BSplineCurve.hxx>
+#include <GeomAPI.hxx>
 #include <Geom_CylindricalSurface.hxx>
 #include <Geom_Plane.hxx>
 #include <Precision.hxx>
 #include <TColStd_Array1OfInteger.hxx>
 #include <TColStd_Array1OfReal.hxx>
-#include <TColgp_Array1OfPnt.hxx>
+#include <TColgp_Array1OfPnt2d.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Vertex.hxx>
 #include <TopoDS_Wire.hxx>
@@ -97,23 +98,28 @@ TopoDS_Face makeSlantedBandFace()
     return face;
 }
 
-TopoDS_Face makeFaceInsidePeriodicSpline()
+Handle(Geom2d_BSplineCurve) makePeriodicSpline(const gp_Pnt2d& centre, double uRadius, double vRadius)
 {
     constexpr int POLE_COUNT = 8;
-    TColgp_Array1OfPnt poles(1, POLE_COUNT);
+    TColgp_Array1OfPnt2d poles(1, POLE_COUNT);
     TColStd_Array1OfReal knots(1, POLE_COUNT + 1);
     TColStd_Array1OfInteger multiplicities(1, POLE_COUNT + 1);
     multiplicities.Init(1);
     for (int pole = 0; pole < POLE_COUNT; ++pole)
     {
         auto angle = 2.0 * std::numbers::pi * pole / POLE_COUNT;
-        poles.SetValue(pole + 1, gp_Pnt(6.0 * std::cos(angle), 4.0 * std::sin(angle), 0.0));
+        poles.SetValue(pole + 1, gp_Pnt2d(centre.X() + uRadius * std::cos(angle), centre.Y() + vRadius * std::sin(angle)));
     }
     for (int knot = 0; knot <= POLE_COUNT; ++knot)
     {
         knots.SetValue(knot + 1, static_cast<double>(knot) / POLE_COUNT);
     }
-    Handle(Geom_BSplineCurve) spline = new Geom_BSplineCurve(poles, knots, multiplicities, 3, /*Periodic=*/true);
+    return new Geom2d_BSplineCurve(poles, knots, multiplicities, 3, /*Periodic=*/true);
+}
+
+TopoDS_Face makeFaceInsidePeriodicSpline()
+{
+    auto spline = GeomAPI::To3d(makePeriodicSpline(gp_Pnt2d(0.0, 0.0), 6.0, 4.0), gp_Pln());
 
     constexpr double SPLIT0 = 0.2;
     constexpr double SPLIT1 = 0.7;
