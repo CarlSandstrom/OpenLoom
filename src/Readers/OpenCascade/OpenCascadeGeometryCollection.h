@@ -1,5 +1,6 @@
 #pragma once
 
+#include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
@@ -8,9 +9,14 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <unordered_map>
 
 namespace Readers
 {
+
+/// Finds a shape's id whatever the shape's orientation.
+/// The hasher is also the equality, since std::equal_to would compare orientations.
+using ShapeToIdMap = std::unordered_map<TopoDS_Shape, std::string, TopTools_ShapeMapHasher, TopTools_ShapeMapHasher>;
 
 class OpenCascadeGeometryCollection
 {
@@ -39,6 +45,11 @@ private:
     std::map<std::string, TopoDS_Edge> edgeMap_;
     std::map<std::string, TopoDS_Face> faceMap_;
     std::map<std::string, TopoDS_Solid> solidMap_;
+
+    ShapeToIdMap vertexToIdMap_;
+    ShapeToIdMap edgeToIdMap_;
+    ShapeToIdMap faceToIdMap_;
+    ShapeToIdMap solidToIdMap_;
 };
 
 } // namespace Readers
