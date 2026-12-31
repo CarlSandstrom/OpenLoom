@@ -540,6 +540,39 @@ TEST(SurfaceTessellationTest, ClosedBandIsSampledForItsCircumference)
     }
 }
 
+// Circles shorter than a few cells, down to a sixth of one, still get a loop of samples around them.
+TEST(SurfaceTessellationTest, Crosses_WallOfCylinderSmallerThanCell_ReturnsTrue)
+{
+    constexpr double TARGET_CELL_SIZE = 2.0;
+    constexpr double HEIGHT = 3.0;
+    constexpr int ANGLE_COUNT = 72;
+    constexpr int HEIGHT_COUNT = 10;
+    constexpr double HALF_LENGTH_OVER_RADIUS = 0.1;
+
+    for (auto radius : {0.05, 0.3, 0.6, 1.0})
+    {
+        MockCylinderBand surface(radius, HEIGHT);
+        SurfaceTessellation tessellation;
+        tessellation.build(surface, TARGET_CELL_SIZE);
+
+        int found = 0;
+        for (int angleIndex = 0; angleIndex < ANGLE_COUNT; ++angleIndex)
+        {
+            for (int heightIndex = 0; heightIndex < HEIGHT_COUNT; ++heightIndex)
+            {
+                auto angle = 2.0 * M_PI * angleIndex / ANGLE_COUNT;
+                auto height = HEIGHT * (heightIndex + 0.5) / HEIGHT_COUNT;
+                auto inner = surface.getPoint(angle, height);
+                auto outer = inner;
+                inner.head<2>() *= 1.0 - HALF_LENGTH_OVER_RADIUS;
+                outer.head<2>() *= 1.0 + HALF_LENGTH_OVER_RADIUS;
+                if (crosses(tessellation, inner, outer)) ++found;
+            }
+        }
+        EXPECT_EQ(found, ANGLE_COUNT * HEIGHT_COUNT) << "radius " << radius;
+    }
+}
+
 // A cell of 5 on a 10-wide plane leaves the 0.02 strip between grid columns: the grid alone has no
 // triangle there, and the surface's own triangulation is what covers it.
 TEST(SurfaceTessellationTest, Crosses_TrimFollowingTriangulationFindsStripNarrowerThanCell)

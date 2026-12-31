@@ -138,7 +138,7 @@ SampledDirection sampledDirection(double minimum, double maximum, bool periodic,
 double estimateDiameter(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds);
 Extents estimateExtents(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds);
 double isoLineLength(const Geometry3D::ISurface3D& surface, const Point2D& start, const Point2D& end);
-SampleCounts sampleCountsFor(const Extents& extents, double targetCellSize);
+SampleCounts sampleCountsFor(const Extents& extents, const Periodicity& periodicity, double targetCellSize);
 Periodicity detectPeriodicity(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds,
                               double diameter);
 SampleGrid buildSampleGrid(const Geometry3D::ISurface3D& surface, const SampledDirection& u,
@@ -171,10 +171,10 @@ void SurfaceTessellation::build(const Geometry3D::ISurface3D& surface, double ta
     auto bounds = surface.getParameterBounds();
     auto diameter = estimateDiameter(surface, bounds);
     auto extents = estimateExtents(surface, bounds);
-    auto sampleCounts = sampleCountsFor(extents, targetCellSize);
+    auto periodicity = detectPeriodicity(surface, bounds, diameter);
+    auto sampleCounts = sampleCountsFor(extents, periodicity, targetCellSize);
     spdlog::debug("SurfaceTessellation: {} -- corner diameter {}, extents {} x {}, {} x {} samples", surface.getId(),
                   diameter, extents.u, extents.v, sampleCounts.u, sampleCounts.v);
-    auto periodicity = detectPeriodicity(surface, bounds, diameter);
 
     auto u = sampledDirection(bounds.getUMin(), bounds.getUMax(), periodicity.inU, sampleCounts.u, GRID_JITTER_U);
     auto v = sampledDirection(bounds.getVMin(), bounds.getVMax(), periodicity.inV, sampleCounts.v, GRID_JITTER_V);
@@ -280,28 +280,33 @@ double isoLineLength(const Geometry3D::ISurface3D& surface, const Point2D& start
 }
 
 // Cells of targetCellSize in both directions, unless that takes more samples than the cap; then both
-// counts shrink by the same factor, so cells stay square, except that neither goes below the minimum.
-SampleCounts sampleCountsFor(const Extents& extents, double targetCellSize)
+// counts shrink by the same factor, so cells stay square, except that neither goes below its minimum.
+SampleCounts sampleCountsFor(const Extents& extents, const Periodicity& periodicity, double targetCellSize)
 {
     // Bounds memory and cost, which are proportional to the product of the counts.
     constexpr size_t MAXIMUM_SAMPLES = 160000;
-    constexpr size_t MINIMUM_SAMPLES_PER_DIRECTION = 2;
+    constexpr size_t MINIMUM_SAMPLES = 2;
+    // A closed loop of too few samples lies far inside a small circle: measured on full cylinders, 2 miss
+    // the whole wall, 4 part of it and 6 nothing (OPE-302).
+    constexpr size_t MINIMUM_PERIODIC_SAMPLES = 8;
 
-    auto wantedFor = [&](double extent)
-    { return std::max(MINIMUM_SAMPLES_PER_DIRECTION, static_cast<size_t>(std::ceil(extent / targetCellSize))); };
-    SampleCounts wanted{wantedFor(extents.u), wantedFor(extents.v)};
+    SampleCounts minimum{periodicity.inU ? MINIMUM_PERIODIC_SAMPLES : MINIMUM_SAMPLES,
+                         periodicity.inV ? MINIMUM_PERIODIC_SAMPLES : MINIMUM_SAMPLES};
+    auto samplesAlong = [targetCellSize](double extent)
+    { return static_cast<size_t>(std::ceil(extent / targetCellSize)); };
+    SampleCounts wanted{std::max(minimum.u, samplesAlong(extents.u)), std::max(minimum.v, samplesAlong(extents.v))};
     if (wanted.u * wanted.v <= MAXIMUM_SAMPLES) return wanted;
 
     auto reduction = std::sqrt(static_cast<double>(wanted.u) * static_cast<double>(wanted.v) / MAXIMUM_SAMPLES);
     auto reduced = [reduction](size_t count) { return static_cast<size_t>(static_cast<double>(count) / reduction); };
     SampleCounts used{reduced(wanted.u), reduced(wanted.v)};
-    if (used.u < MINIMUM_SAMPLES_PER_DIRECTION)
+    if (used.u < minimum.u)
     {
-        used = {MINIMUM_SAMPLES_PER_DIRECTION, std::min(wanted.v, MAXIMUM_SAMPLES / MINIMUM_SAMPLES_PER_DIRECTION)};
+        used = {minimum.u, std::min(wanted.v, MAXIMUM_SAMPLES / minimum.u)};
     }
-    else if (used.v < MINIMUM_SAMPLES_PER_DIRECTION)
+    else if (used.v < minimum.v)
     {
-        used = {std::min(wanted.u, MAXIMUM_SAMPLES / MINIMUM_SAMPLES_PER_DIRECTION), MINIMUM_SAMPLES_PER_DIRECTION};
+        used = {std::min(wanted.u, MAXIMUM_SAMPLES / minimum.v), minimum.v};
     }
     spdlog::warn("SurfaceTessellation: sample cap reached -- {} x {} samples wanted for a target cell size of {}, "
                  "{} x {} used, so a crossing of a strongly curved part may be missed",
