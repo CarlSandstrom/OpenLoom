@@ -344,17 +344,17 @@ private:
 } // namespace
 
 // ============================================================================
-// build() + findCrossingNearest()
+// build() + findCrossings()
 // ============================================================================
 
 namespace
 {
 // Whether segment (a, b) crosses the tessellation, asked the way the mesher
-// asks it: through findCrossingNearest, whose cells-along-the-segment walk is
+// asks it: through findCrossings, whose cells-along-the-segment walk is
 // the coverage these tests are about.
 bool crosses(const SurfaceTessellation& tessellation, const Point3D& a, const Point3D& b)
 {
-    return tessellation.findCrossingNearest(a, b, a).has_value();
+    return !tessellation.findCrossings(a, b, a).empty();
 }
 
 std::vector<TopoDS_Face> collectFaces(const TopoDS_Shape& shape)
@@ -380,18 +380,18 @@ TEST(SurfaceTessellationTest, Crosses_StraddlingSegment_ReturnsTrue)
 // On a plane parameterized by (x, y), linear interpolation across the crossed
 // triangle is exact, so the crossing's parameters are its own x and y: the
 // seed findSurfaceCrossing() needs.
-TEST(SurfaceTessellationTest, FindCrossingNearest_ReportsSurfaceParametersOfCrossing)
+TEST(SurfaceTessellationTest, FindCrossings_ReportsSurfaceParametersOfCrossing)
 {
     const MockPlanarSurface surface(10.0);
     SurfaceTessellation tessellation;
     tessellation.build(surface, 1.0);
 
-    const auto crossing = tessellation.findCrossingNearest(Point3D(5.3, 4.7, -1.0), Point3D(5.3, 4.7, 1.0),
-                                                           Point3D(5.3, 4.7, -1.0));
+    auto crossings = tessellation.findCrossings(Point3D(5.3, 4.7, -1.0), Point3D(5.3, 4.7, 1.0),
+                                                Point3D(5.3, 4.7, -1.0));
 
-    ASSERT_TRUE(crossing.has_value());
-    EXPECT_NEAR(crossing->uv.x(), 5.3, 1e-12);
-    EXPECT_NEAR(crossing->uv.y(), 4.7, 1e-12);
+    ASSERT_EQ(crossings.size(), 1u);
+    EXPECT_NEAR(crossings.front().uv.x(), 5.3, 1e-12);
+    EXPECT_NEAR(crossings.front().uv.y(), 4.7, 1e-12);
 }
 
 TEST(SurfaceTessellationTest, Crosses_BothEndpointsSameSide_ReturnsFalse)
@@ -543,10 +543,10 @@ TEST(SurfaceTessellationTest, ClosedBandIsSampledForItsCircumference)
         Point3D inner = 99.0 * direction + Point3D(0.0, 0.0, 0.72);
         Point3D outer = 101.0 * direction + Point3D(0.0, 0.0, 0.72);
 
-        auto crossing = tessellation.findCrossingNearest(inner, outer, inner);
+        auto crossings = tessellation.findCrossings(inner, outer, inner);
 
-        ASSERT_TRUE(crossing.has_value()) << "angle " << angle;
-        EXPECT_NEAR(std::hypot(crossing->point.x(), crossing->point.y()), RADIUS, 0.01) << "angle " << angle;
+        ASSERT_FALSE(crossings.empty()) << "angle " << angle;
+        EXPECT_NEAR(std::hypot(crossings.front().point.x(), crossings.front().point.y()), RADIUS, 0.01) << "angle " << angle;
     }
 }
 
@@ -638,11 +638,11 @@ TEST(SurfaceTessellationTest, Crosses_TrimFollowingTriangulationFindsStripNarrow
 
     SurfaceTessellation withTriangulation;
     withTriangulation.build(MockStripSurface(10.0, STRIP_START, /*hasTriangulation=*/true), 5.0);
-    auto crossing = withTriangulation.findCrossingNearest(below, above, below);
+    auto crossings = withTriangulation.findCrossings(below, above, below);
 
-    ASSERT_TRUE(crossing.has_value());
-    EXPECT_NEAR(crossing->uv.x(), STRIP_START + 0.01, 1e-12);
-    EXPECT_NEAR(crossing->uv.y(), 3.3, 1e-12);
+    ASSERT_FALSE(crossings.empty());
+    EXPECT_NEAR(crossings.front().uv.x(), STRIP_START + 0.01, 1e-12);
+    EXPECT_NEAR(crossings.front().uv.y(), 3.3, 1e-12);
 }
 
 // The cells the strip's sides pass through are kept, although no cell has a corner inside the strip.
@@ -831,14 +831,15 @@ CrossingCounts expectCrossingsMatchTrimmedPatch(const TopoDS_Face& face, double 
         if (!normal) continue; // a pole
 
         auto point = surface.getPoint(parameters.x(), parameters.y());
-        auto crossing =
-            tessellation.findCrossingNearest(point - HALF_LENGTH * *normal, point + HALF_LENGTH * *normal, point);
-        ++(crossing ? counts.crossings : counts.misses);
+        auto crossings =
+            tessellation.findCrossings(point - HALF_LENGTH * *normal, point + HALF_LENGTH * *normal, point);
+        ++(crossings.empty() ? counts.misses : counts.crossings);
 
-        if (crossing)
+        if (!crossings.empty())
         {
-            EXPECT_TRUE(isNearTrimmedPatch(surface, crossing->uv, shown.getParameterCellSize()))
-                << parameters.transpose() << " crossed at " << crossing->uv.transpose();
+            auto& nearestUV = crossings.front().uv;
+            EXPECT_TRUE(isNearTrimmedPatch(surface, nearestUV, shown.getParameterCellSize()))
+                << parameters.transpose() << " crossed at " << nearestUV.transpose();
         }
         else
         {

@@ -4,7 +4,6 @@
 #include "Meshing/Core/3D/General/TriangleSoupIndex.h"
 
 #include <array>
-#include <optional>
 #include <vector>
 
 namespace Geometry3D
@@ -49,8 +48,9 @@ public:
     /// to the grid's triangles instead.
     ///
     /// A cell is not clipped to the trim curve, so the tessellation can extend
-    /// up to two cells past the trimmed patch. That is harmless: the caller
-    /// checks that an accepted crossing lies within the true trim boundary.
+    /// up to two cells past the trimmed patch. The caller has to check that a
+    /// crossing lies within the true trim boundary, and try the next one if
+    /// it does not.
     void build(const Geometry3D::ISurface3D& surface, double targetCellSize);
 
     /// A crossing of the tessellation and the surface parameters there,
@@ -63,12 +63,12 @@ public:
         Point2D uv;
     };
 
-    /// Where the segment crosses this tessellation, nearest to target; see
-    /// TriangleSoupIndex::findCrossingNearest(). The point lies on the
+    /// Everywhere the segment crosses this tessellation, nearest to target
+    /// first; see TriangleSoupIndex::findCrossings(). The points lie on the
     /// tessellation, not exactly on the surface.
-    std::optional<Crossing> findCrossingNearest(const Point3D& segmentStart,
-                                                const Point3D& segmentEnd,
-                                                const Point3D& target) const;
+    std::vector<Crossing> findCrossings(const Point3D& segmentStart,
+                                        const Point3D& segmentEnd,
+                                        const Point3D& target) const;
 
 private:
     TriangleSoupIndex triangles_;

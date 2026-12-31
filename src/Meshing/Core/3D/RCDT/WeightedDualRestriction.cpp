@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdint>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -81,8 +82,9 @@ std::optional<RestrictedFacet> WeightedDualRestriction::restrict(const FaceKey& 
     auto faceCenter = ElementGeometry3D(meshData).computeOrthocenter(TriangleElement(face.nodeIds));
     if (!dualStart || !dualEnd || !faceCenter) return std::nullopt;
 
-    // Each surface's crossing nearest the face, tried nearest first. The first
-    // one lying within its surface's trimmed patch wins.
+    // Every crossing of every surface, tried nearest the face first. The first one
+    // lying within its surface's trimmed patch wins. Trying only each surface's
+    // nearest would let one just outside the trim hide a valid one behind it.
     struct SurfaceCrossing
     {
         double squaredDistance;
@@ -92,13 +94,16 @@ std::optional<RestrictedFacet> WeightedDualRestriction::restrict(const FaceKey& 
     std::vector<SurfaceCrossing> crossings;
     for (auto& [surfaceId, tessellation] : surfaceTessellations_)
     {
-        if (auto crossing = tessellation.findCrossingNearest(*dualStart, *dualEnd, *faceCenter))
+        for (auto& crossing : tessellation.findCrossings(*dualStart, *dualEnd, *faceCenter))
         {
-            crossings.push_back({(crossing->point - *faceCenter).squaredNorm(), &surfaceId, *crossing});
+            crossings.push_back({(crossing.point - *faceCenter).squaredNorm(), &surfaceId, crossing});
         }
     }
-    std::sort(crossings.begin(), crossings.end(), [](const auto& left, const auto& right)
-              { return left.squaredDistance < right.squaredDistance; });
+    // Stable and by surface id among equally near ones, so that the order does not
+    // depend on the map's.
+    std::stable_sort(crossings.begin(), crossings.end(), [](const auto& left, const auto& right)
+                     { return std::tie(left.squaredDistance, *left.surfaceId) <
+                              std::tie(right.squaredDistance, *right.surfaceId); });
 
     for (auto& candidate : crossings)
     {

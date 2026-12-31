@@ -58,7 +58,7 @@ bool anyTriangleCrossed(const std::vector<TriangleSoupIndex::Triangle>& triangle
 // triangle the segment crosses. Segments almost parallel to a cell boundary
 // plane, lying on it or a few ulps either side, are where a cell walk decides
 // its next cell from nearly cancelling floating-point parameters.
-TEST(TriangleSoupIndexTest, FindCrossingNearest_SegmentAlongCellBoundaries_FindsEveryCrossing)
+TEST(TriangleSoupIndexTest, FindCrossings_SegmentAlongCellBoundaries_FindsEveryCrossing)
 {
     auto triangles = slantedSquare();
     TriangleSoupIndex index;
@@ -86,10 +86,10 @@ TEST(TriangleSoupIndexTest, FindCrossingNearest_SegmentAlongCellBoundaries_Finds
                         continue;
 
                     ++checked;
-                    auto crossing = index.findCrossingNearest(a, b, a);
-                    ASSERT_TRUE(crossing.has_value()) << "y " << y << " z " << z << " drifts " << yDrift << " " << zDrift;
-                    EXPECT_NEAR(crossing->point.y(), y, 1e-9);
-                    EXPECT_NEAR(crossing->point.z(), z, 1e-9);
+                    auto crossings = index.findCrossings(a, b, a);
+                    ASSERT_FALSE(crossings.empty()) << "y " << y << " z " << z << " drifts " << yDrift << " " << zDrift;
+                    EXPECT_NEAR(crossings.front().point.y(), y, 1e-9);
+                    EXPECT_NEAR(crossings.front().point.z(), z, 1e-9);
                 }
 
     EXPECT_GT(checked, 1000);
@@ -99,7 +99,7 @@ TEST(TriangleSoupIndexTest, FindCrossingNearest_SegmentAlongCellBoundaries_Finds
 // along the normal differ by an ulp or two. The grid must not cut that sliver
 // of extent into cells narrower than the rounding of the coordinates
 // themselves, or a walk entering from far away lands in the wrong cell.
-TEST(TriangleSoupIndexTest, FindCrossingNearest_SoupFlatUpToRounding_FindsCrossing)
+TEST(TriangleSoupIndexTest, FindCrossings_SoupFlatUpToRounding_FindsCrossing)
 {
     // The bounds, triangle count and segments are modelled on a HexNutSurfaceMesh
     // side face (OPE-226). The vertices are not that face's, so this does not
@@ -141,13 +141,13 @@ TEST(TriangleSoupIndexTest, FindCrossingNearest_SoupFlatUpToRounding_FindsCrossi
     for (auto& [a, b] : segments)
     {
         ASSERT_TRUE(anyTriangleCrossed(triangles, a, b));
-        auto crossing = index.findCrossingNearest(a, b, a);
-        ASSERT_TRUE(crossing.has_value()) << "segment ending at y " << b.y();
-        EXPECT_NEAR(crossing->point.x(), planeX, 1e-9);
+        auto crossings = index.findCrossings(a, b, a);
+        ASSERT_FALSE(crossings.empty()) << "segment ending at y " << b.y();
+        EXPECT_NEAR(crossings.front().point.x(), planeX, 1e-9);
     }
 }
 
-TEST(TriangleSoupIndexTest, FindCrossingNearest_FlatSoup_FindsCrossing)
+TEST(TriangleSoupIndexTest, FindCrossings_FlatSoup_FindsCrossing)
 {
     std::vector<TriangleSoupIndex::Triangle> triangles = {
         {Point3D(0.0, 0.0, 0.0), Point3D(1.0, 0.0, 0.0), Point3D(0.0, 1.0, 0.0)},
@@ -155,20 +155,51 @@ TEST(TriangleSoupIndexTest, FindCrossingNearest_FlatSoup_FindsCrossing)
     TriangleSoupIndex index;
     index.build(triangles);
 
-    auto crossing = index.findCrossingNearest(Point3D(0.3, 0.6, -1.0), Point3D(0.3, 0.6, 2.0), Point3D(0.3, 0.6, -1.0));
+    auto crossings = index.findCrossings(Point3D(0.3, 0.6, -1.0), Point3D(0.3, 0.6, 2.0), Point3D(0.3, 0.6, -1.0));
 
-    ASSERT_TRUE(crossing.has_value());
-    EXPECT_NEAR(crossing->point.x(), 0.3, 1e-12);
-    EXPECT_NEAR(crossing->point.y(), 0.6, 1e-12);
-    EXPECT_NEAR(crossing->point.z(), 0.0, 1e-12);
+    ASSERT_FALSE(crossings.empty());
+    EXPECT_NEAR(crossings.front().point.x(), 0.3, 1e-12);
+    EXPECT_NEAR(crossings.front().point.y(), 0.6, 1e-12);
+    EXPECT_NEAR(crossings.front().point.z(), 0.0, 1e-12);
 }
 
-TEST(TriangleSoupIndexTest, FindCrossingNearest_SegmentMissingSoup_ReturnsNothing)
+TEST(TriangleSoupIndexTest, FindCrossings_SegmentMissingSoup_ReturnsNothing)
 {
     TriangleSoupIndex index;
     index.build(slantedSquare());
 
-    auto crossing = index.findCrossingNearest(Point3D(-10.0, 10.0, 0.0), Point3D(10.0, 10.0, 0.0), Point3D(0.0, 10.0, 0.0));
+    auto crossings = index.findCrossings(Point3D(-10.0, 10.0, 0.0), Point3D(10.0, 10.0, 0.0), Point3D(0.0, 10.0, 0.0));
 
-    EXPECT_FALSE(crossing.has_value());
+    EXPECT_TRUE(crossings.empty());
+}
+
+// Triangles far larger than the grid's cells, so the segment meets each of them in several.
+TEST(TriangleSoupIndexTest, FindCrossings_SegmentThroughSeveralTriangles_ReturnsEachOnceNearestToTargetFirst)
+{
+    std::vector<TriangleSoupIndex::Triangle> triangles;
+    for (auto z : {3.0, 0.0, 2.0, 1.0})
+    {
+        // Slanted, so that the triangle spans cells along the segment too.
+        triangles.push_back({Point3D(0.0, 0.0, z - 1.0), Point3D(4.0, 0.0, z + 1.0), Point3D(2.0, 4.0, z)});
+    }
+    TriangleSoupIndex index;
+    index.build(triangles);
+
+    // At x = 2 the triangles lie at their z.
+    Point3D a(2.0, 1.3, -5.0);
+    Point3D b(2.0, 1.3, 5.0);
+    auto triangleOrder = [&](double targetZ)
+    {
+        std::vector<size_t> order;
+        for (auto& crossing : index.findCrossings(a, b, Point3D(2.0, 1.3, targetZ)))
+        {
+            order.push_back(crossing.triangleIndex);
+        }
+        return order;
+    };
+
+    EXPECT_EQ(triangleOrder(-5.0), (std::vector<size_t>{1, 3, 2, 0}));
+    EXPECT_EQ(triangleOrder(5.0), (std::vector<size_t>{0, 2, 3, 1}));
+    EXPECT_EQ(triangleOrder(1.75), (std::vector<size_t>{2, 3, 0, 1}));
+    EXPECT_EQ(triangleOrder(1.5), (std::vector<size_t>{2, 3, 0, 1})); // equally near in pairs
 }

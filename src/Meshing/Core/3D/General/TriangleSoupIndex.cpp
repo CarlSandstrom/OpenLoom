@@ -20,6 +20,7 @@ constexpr double TOLERANCE_FRACTION = 1e-9;
 
 bool boundsOverlap(const Point3D& aMin, const Point3D& aMax, const Point3D& bMin, const Point3D& bMax);
 size_t gridResolutionFor(size_t triangleCount);
+Point3D crossingPoint(const Point3D& a, const Point3D& b, const TriangleSoupIndex::Triangle& vertices);
 std::array<double, 3> barycentricWeightsOf(const Point3D& point, const TriangleSoupIndex::Triangle& vertices);
 } // namespace
 
@@ -79,47 +80,43 @@ void TriangleSoupIndex::build(const std::vector<Triangle>& triangles)
     }
 }
 
-// A triangle registered in more than one visited cell is tested more than once;
-// the duplicate test is harmless (it finds the same crossing point again, so
-// the nearest one is unaffected).
-std::optional<TriangleSoupIndex::Crossing> TriangleSoupIndex::findCrossingNearest(const Point3D& a,
-                                                                                  const Point3D& b,
-                                                                                  const Point3D& target) const
+std::vector<TriangleSoupIndex::Crossing> TriangleSoupIndex::findCrossings(const Point3D& a,
+                                                                          const Point3D& b,
+                                                                          const Point3D& target) const
+{
+    std::vector<Crossing> crossings;
+    for (auto triangleIndex : trianglesNearSegment(a, b))
+    {
+        auto& vertices = triangles_[triangleIndex].vertices;
+        if (!RobustPredicates3D::segmentCrossesTriangle(a, b, vertices[0], vertices[1], vertices[2]))
+            continue;
+        auto point = crossingPoint(a, b, vertices);
+        crossings.push_back({point, triangleIndex, barycentricWeightsOf(point, vertices)});
+    }
+    std::stable_sort(crossings.begin(), crossings.end(), [&target](const Crossing& left, const Crossing& right)
+                     { return (left.point - target).squaredNorm() < (right.point - target).squaredNorm(); });
+    return crossings;
+}
+
+std::vector<size_t> TriangleSoupIndex::trianglesNearSegment(const Point3D& a, const Point3D& b) const
 {
     Point3D boundsMin = a.cwiseMin(b);
     Point3D boundsMax = a.cwiseMax(b);
-    Point3D direction = b - a;
 
-    std::optional<Crossing> nearest;
-    double nearestSquaredDistance = 0.0;
+    std::vector<size_t> triangleIndices;
     for (auto cell : cellsAlongSegment(a, b))
+    {
         for (auto triangleIndex : cells_[cell])
         {
             auto& triangle = triangles_[triangleIndex];
-            if (!boundsOverlap(boundsMin, boundsMax, triangle.boundsMin, triangle.boundsMax))
-                continue;
-            auto& vertices = triangle.vertices;
-            if (!RobustPredicates3D::segmentCrossesTriangle(a, b, vertices[0], vertices[1], vertices[2]))
-                continue;
-            // The ends' signed distances to the triangle's plane (scaled by the normal's
-            // length). The predicate put them on opposite sides, so their difference adds
-            // magnitudes instead of cancelling; rounding can still push the ratio an ulp
-            // outside [0, 1], and both are exactly 0 only when both ends lie within
-            // rounding of the plane.
-            Point3D normal = (vertices[1] - vertices[0]).cross(vertices[2] - vertices[0]);
-            double distanceA = normal.dot(a - vertices[0]);
-            double distanceB = normal.dot(b - vertices[0]);
-            double difference = distanceA - distanceB;
-            double parameter = difference == 0.0 ? 0.0 : std::clamp(distanceA / difference, 0.0, 1.0);
-            Point3D crossing = a + parameter * direction;
-            double squaredDistance = (crossing - target).squaredNorm();
-            if (!nearest || squaredDistance < nearestSquaredDistance)
-            {
-                nearest = Crossing{crossing, triangleIndex, barycentricWeightsOf(crossing, vertices)};
-                nearestSquaredDistance = squaredDistance;
-            }
+            if (boundsOverlap(boundsMin, boundsMax, triangle.boundsMin, triangle.boundsMax))
+                triangleIndices.push_back(triangleIndex);
         }
-    return nearest;
+    }
+    // A triangle is registered in every cell it overlaps, so it can appear more than once.
+    std::sort(triangleIndices.begin(), triangleIndices.end());
+    triangleIndices.erase(std::unique(triangleIndices.begin(), triangleIndices.end()), triangleIndices.end());
+    return triangleIndices;
 }
 
 // Within the tolerance, the walk is the exact traversal of a segment lying
@@ -219,10 +216,26 @@ namespace
 
 // Whether two axis-aligned boxes [aMin, aMax] and [bMin, bMax] overlap in all
 // 3 axes. A necessary (not sufficient) condition for the shapes they bound to
-// actually intersect -- see findCrossingNearest().
+// actually intersect -- see findCrossings().
 bool boundsOverlap(const Point3D& aMin, const Point3D& aMax, const Point3D& bMin, const Point3D& bMax)
 {
     return (aMin.array() <= bMax.array()).all() && (bMin.array() <= aMax.array()).all();
+}
+
+// Where segment (a, b), known to cross the triangle, meets its plane.
+Point3D crossingPoint(const Point3D& a, const Point3D& b, const TriangleSoupIndex::Triangle& vertices)
+{
+    // The ends' signed distances to the triangle's plane (scaled by the normal's
+    // length). The predicate put them on opposite sides, so their difference adds
+    // magnitudes instead of cancelling; rounding can still push the ratio an ulp
+    // outside [0, 1], and both are exactly 0 only when both ends lie within
+    // rounding of the plane.
+    Point3D normal = (vertices[1] - vertices[0]).cross(vertices[2] - vertices[0]);
+    double distanceA = normal.dot(a - vertices[0]);
+    double distanceB = normal.dot(b - vertices[0]);
+    double difference = distanceA - distanceB;
+    double parameter = difference == 0.0 ? 0.0 : std::clamp(distanceA / difference, 0.0, 1.0);
+    return a + parameter * (b - a);
 }
 
 // Weights of point, taken to lie in the triangle's plane, against its three

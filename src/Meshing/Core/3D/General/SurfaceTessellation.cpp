@@ -201,17 +201,19 @@ void SurfaceTessellation::build(const Geometry3D::ISurface3D& surface, double ta
     triangleParameters_ = std::move(parameterizedTriangles.parameters);
 }
 
-std::optional<SurfaceTessellation::Crossing> SurfaceTessellation::findCrossingNearest(const Point3D& segmentStart,
-                                                                                      const Point3D& segmentEnd,
-                                                                                      const Point3D& target) const
+std::vector<SurfaceTessellation::Crossing> SurfaceTessellation::findCrossings(const Point3D& segmentStart,
+                                                                              const Point3D& segmentEnd,
+                                                                              const Point3D& target) const
 {
-    auto crossing = triangles_.findCrossingNearest(segmentStart, segmentEnd, target);
-    if (!crossing) return std::nullopt;
-
-    auto& parameters = triangleParameters_[crossing->triangleIndex];
-    auto& weights = crossing->barycentricWeights;
-    Point2D uv = weights[0] * parameters[0] + weights[1] * parameters[1] + weights[2] * parameters[2];
-    return Crossing{crossing->point, uv};
+    std::vector<Crossing> crossings;
+    for (auto& crossing : triangles_.findCrossings(segmentStart, segmentEnd, target))
+    {
+        auto& parameters = triangleParameters_[crossing.triangleIndex];
+        auto& weights = crossing.barycentricWeights;
+        Point2D uv = weights[0] * parameters[0] + weights[1] * parameters[1] + weights[2] * parameters[2];
+        crossings.push_back({crossing.point, uv});
+    }
+    return crossings;
 }
 
 namespace
@@ -544,7 +546,7 @@ std::vector<Sample> collectRegion(const Sample& start, const SampleGrid& grid, s
 // A cell is kept if ANY corner is within the trim: requiring all four shrinks the tessellation
 // inward by up to a cell and opens gaps near ordinary edges. A cell a trim curve passes through is kept
 // too: a part of the face narrower than a cell can miss every corner (OPE-257). Over-including is safe,
-// because WeightedDualRestriction accepts a crossing only within the true trimmed patch.
+// because WeightedDualRestriction tries every crossing and accepts one only within the true trimmed patch.
 ParameterizedTriangles emitTriangles(const SampleGrid& grid)
 {
     ParameterizedTriangles emitted;
