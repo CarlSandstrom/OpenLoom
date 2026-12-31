@@ -40,8 +40,9 @@ class SurfaceTessellation
 {
 public:
     /// Builds a tessellation of surface's trimmed patch. Its UV grid has
-    /// cells about targetCellSize long in each direction. The total sample
-    /// count is capped to bound cost, and the cap warns when it binds.
+    /// cells about targetCellSize long in each direction, shorter where the
+    /// surface turns too far for that. The total sample count is capped to
+    /// bound cost, and the cap warns when it binds.
     ///
     /// Every cell a trim curve passes through is included, so a face narrower
     /// than a cell is still covered. Where the surface does not know its trim
