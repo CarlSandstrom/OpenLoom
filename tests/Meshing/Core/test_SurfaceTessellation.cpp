@@ -356,6 +356,16 @@ bool crosses(const SurfaceTessellation& tessellation, const Point3D& a, const Po
 {
     return tessellation.findCrossingNearest(a, b, a).has_value();
 }
+
+std::vector<TopoDS_Face> collectFaces(const TopoDS_Shape& shape)
+{
+    std::vector<TopoDS_Face> faces;
+    for (TopExp_Explorer explorer(shape, TopAbs_FACE); explorer.More(); explorer.Next())
+    {
+        faces.push_back(TopoDS::Face(explorer.Current()));
+    }
+    return faces;
+}
 } // namespace
 
 TEST(SurfaceTessellationTest, Crosses_StraddlingSegment_ReturnsTrue)
@@ -573,6 +583,47 @@ TEST(SurfaceTessellationTest, Crosses_WallOfCylinderSmallerThanCell_ReturnsTrue)
     }
 }
 
+// The grid's rows past a sphere's pole must neither lay a sheet above the pole nor leave a hole in it.
+TEST(SurfaceTessellationTest, Crosses_AroundPoleOfSphere_OnlyWhereTheSphereIs)
+{
+    constexpr double RADIUS = 2.0;
+    auto faces = collectFaces(BRepPrimAPI_MakeSphere(RADIUS).Shape());
+    ASSERT_EQ(faces.size(), 1u);
+    Geometry3D::OpenCascadeSurface surface(faces.front());
+
+    for (auto targetCellSize : {0.5, 2.0})
+    {
+        SCOPED_TRACE("cell size " + std::to_string(targetCellSize));
+        SurfaceTessellation tessellation;
+        tessellation.build(surface, targetCellSize);
+
+        constexpr int DIRECTION_COUNT = 36;
+        for (auto heightAbovePole : {0.02, 0.05, 0.1, 0.2})
+        {
+            for (int index = 0; index < DIRECTION_COUNT; ++index)
+            {
+                auto angle = M_PI * index / DIRECTION_COUNT;
+                Point3D halfSegment(RADIUS * std::cos(angle), RADIUS * std::sin(angle), 0.0);
+                Point3D middle(0.0, 0.0, RADIUS + heightAbovePole);
+                EXPECT_FALSE(crosses(tessellation, middle - halfSegment, middle + halfSegment))
+                    << heightAbovePole << " above the pole, angle " << angle;
+            }
+        }
+
+        constexpr int STEPS_FROM_AXIS = 4; // 81 points, the one on the axis included
+        constexpr double STEP = 0.05;
+        for (int xStep = -STEPS_FROM_AXIS; xStep <= STEPS_FROM_AXIS; ++xStep)
+        {
+            for (int yStep = -STEPS_FROM_AXIS; yStep <= STEPS_FROM_AXIS; ++yStep)
+            {
+                Point3D below(STEP * xStep, STEP * yStep, 0.5 * RADIUS);
+                Point3D above(STEP * xStep, STEP * yStep, 1.5 * RADIUS);
+                EXPECT_TRUE(crosses(tessellation, below, above)) << below.transpose();
+            }
+        }
+    }
+}
+
 // A cell of 5 on a 10-wide plane leaves the 0.02 strip between grid columns: the grid alone has no
 // triangle there, and the surface's own triangulation is what covers it.
 TEST(SurfaceTessellationTest, Crosses_TrimFollowingTriangulationFindsStripNarrowerThanCell)
@@ -687,16 +738,6 @@ private:
     mutable size_t triangulationCount_ = 0;
     mutable Point2D parameterCellSize_ = Point2D::Zero();
 };
-
-std::vector<TopoDS_Face> collectFaces(const TopoDS_Shape& shape)
-{
-    std::vector<TopoDS_Face> faces;
-    for (TopExp_Explorer explorer(shape, TopAbs_FACE); explorer.More(); explorer.Next())
-    {
-        faces.push_back(TopoDS::Face(explorer.Current()));
-    }
-    return faces;
-}
 
 // A cylinder of radius 2 about the z axis, from z = 0 up to a slanted plane.
 TopoDS_Shape makeSlantedCylinder()

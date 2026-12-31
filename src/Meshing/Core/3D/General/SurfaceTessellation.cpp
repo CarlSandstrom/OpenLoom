@@ -128,6 +128,15 @@ struct Extents
     double v = 0.0;
 };
 
+// The point each rim collapses to, for a rim that is a single point (a sphere's pole, a cone's apex).
+struct Poles
+{
+    std::optional<Point3D> atUMin;
+    std::optional<Point3D> atUMax;
+    std::optional<Point3D> atVMin;
+    std::optional<Point3D> atVMax;
+};
+
 struct SampleCounts
 {
     size_t u = 0;
@@ -141,10 +150,11 @@ double isoLineLength(const Geometry3D::ISurface3D& surface, const Point2D& start
 SampleCounts sampleCountsFor(const Extents& extents, const Periodicity& periodicity, double targetCellSize);
 Periodicity detectPeriodicity(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds,
                               double diameter);
-SampleGrid buildSampleGrid(const Geometry3D::ISurface3D& surface, const SampledDirection& u,
+Poles findPoles(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds, double diameter);
+SampleGrid buildSampleGrid(const Geometry3D::ISurface3D& surface, const Poles& poles, const SampledDirection& u,
                            const SampledDirection& v, const TrimCurveBounds& trimCurveBounds);
-Point3D pointContinuedPastRim(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds, double u,
-                              double v);
+Point3D pointContinuedPastRim(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds,
+                              const Poles& poles, double u, double v);
 void classifySamples(const Geometry3D::ISurface3D& surface, const TrimCurveBounds& trimCurveBounds, SampleGrid& grid);
 std::vector<bool> findSamplesNear(const std::vector<Common::BoundingBox2D>& trimCurveBounds, const SampleGrid& grid);
 std::vector<bool> findCellsTouchedByBoxes(const std::vector<Common::BoundingBox2D>& trimCurveBounds,
@@ -179,8 +189,9 @@ void SurfaceTessellation::build(const Geometry3D::ISurface3D& surface, double ta
     auto u = sampledDirection(bounds.getUMin(), bounds.getUMax(), periodicity.inU, sampleCounts.u, GRID_JITTER_U);
     auto v = sampledDirection(bounds.getVMin(), bounds.getVMax(), periodicity.inV, sampleCounts.v, GRID_JITTER_V);
 
+    auto poles = findPoles(surface, bounds, diameter);
     auto trimCurveBounds = surface.getTrimCurveBounds(u.cellSize(), v.cellSize());
-    auto parameterizedTriangles = emitTriangles(buildSampleGrid(surface, u, v, trimCurveBounds));
+    auto parameterizedTriangles = emitTriangles(buildSampleGrid(surface, poles, u, v, trimCurveBounds));
     if (!trimCurveBounds)
     {
         auto triangulation = surface.triangulateTrimmedPatch(TRIM_FOLLOWING_DEFLECTION_FACTOR * targetCellSize);
@@ -336,7 +347,28 @@ Periodicity detectPeriodicity(const Geometry3D::ISurface3D& surface, const Commo
     return periodicity;
 }
 
-SampleGrid buildSampleGrid(const Geometry3D::ISurface3D& surface, const SampledDirection& u,
+// A rim is a pole when its iso-line has no length. Each pole is evaluated once, so that every sample
+// placed on it is the same point to the last bit: evaluated per column they differ by rounding, which
+// leaves a hole along the axis.
+Poles findPoles(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds, double diameter)
+{
+    constexpr double POLE_RELATIVE_TOLERANCE = 1e-6;
+
+    auto poleBetween = [&](const Point2D& start, const Point2D& end) -> std::optional<Point3D>
+    {
+        if (isoLineLength(surface, start, end) >= POLE_RELATIVE_TOLERANCE * diameter) return std::nullopt;
+        return surface.getPoint(start.x(), start.y());
+    };
+
+    Point2D corner00(bounds.getUMin(), bounds.getVMin());
+    Point2D corner10(bounds.getUMax(), bounds.getVMin());
+    Point2D corner01(bounds.getUMin(), bounds.getVMax());
+    Point2D corner11(bounds.getUMax(), bounds.getVMax());
+    return {poleBetween(corner00, corner01), poleBetween(corner10, corner11), poleBetween(corner00, corner10),
+            poleBetween(corner01, corner11)};
+}
+
+SampleGrid buildSampleGrid(const Geometry3D::ISurface3D& surface, const Poles& poles, const SampledDirection& u,
                            const SampledDirection& v, const TrimCurveBounds& trimCurveBounds)
 {
     SampleGrid grid;
@@ -353,7 +385,7 @@ SampleGrid buildSampleGrid(const Geometry3D::ISurface3D& surface, const SampledD
         {
             double vParameter = v.parameterAt(vColumn);
             grid.points[grid.index(uColumn, vColumn)] =
-                pointContinuedPastRim(surface, bounds, uParameter, vParameter);
+                pointContinuedPastRim(surface, bounds, poles, uParameter, vParameter);
         }
     }
     classifySamples(surface, trimCurveBounds, grid);
@@ -364,10 +396,16 @@ SampleGrid buildSampleGrid(const Geometry3D::ISurface3D& surface, const SampledD
 
 // The surface's point at (u, v), or, past the parameter bounds, the point reflection through the rim
 // of the one as far inside. That continues the surface along its tangent; evaluating it there would not,
-// because a spline past its domain is an extrapolated polynomial that soon strays far from it.
-Point3D pointContinuedPastRim(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds, double u,
-                              double v)
+// because a spline past its domain is an extrapolated polynomial that soon strays far from it. Past a pole
+// it is the pole itself: the surface ends there, and a reflection would lay a sheet above it.
+Point3D pointContinuedPastRim(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds,
+                              const Poles& poles, double u, double v)
 {
+    if (u < bounds.getUMin() && poles.atUMin) return *poles.atUMin;
+    if (u > bounds.getUMax() && poles.atUMax) return *poles.atUMax;
+    if (v < bounds.getVMin() && poles.atVMin) return *poles.atVMin;
+    if (v > bounds.getVMax() && poles.atVMax) return *poles.atVMax;
+
     auto rimU = std::clamp(u, bounds.getUMin(), bounds.getUMax());
     auto rimV = std::clamp(v, bounds.getVMin(), bounds.getVMax());
     if (rimU == u && rimV == v) return surface.getPoint(u, v);
