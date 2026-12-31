@@ -28,9 +28,8 @@ namespace
 // and a point with u == v (e.g. the circumcenter of a right triangle with legs on the axes) would
 // sit exactly on a diagonal edge.
 //
-// Both are long decimals because cell sizes are often round, being a side's own length over a count:
-// 0.37 and 0.61 of a round cell still put grid lines on round coordinates (OPE-302). Nothing else is
-// special about the values.
+// Both are long decimals because cell sizes are often round, being a side's own length over a count, and
+// a short decimal of a round cell is a round coordinate again. Nothing else is special about the values.
 constexpr double GRID_JITTER_U = 0.38196601125;
 constexpr double GRID_JITTER_V = 0.61414213562;
 
@@ -81,6 +80,15 @@ struct SampledDirection
     }
 };
 
+// The point each rim collapses to, for a rim that is a single point (a sphere's pole, a cone's apex).
+struct Poles
+{
+    std::optional<Point3D> atUMin;
+    std::optional<Point3D> atUMax;
+    std::optional<Point3D> atVMin;
+    std::optional<Point3D> atVMax;
+};
+
 using TrimCurveBounds = std::optional<std::vector<Common::BoundingBox2D>>; // nullopt: the curves are not known
 
 // The sampled points of the whole UV grid, which of them lie within the surface's trim boundary, and
@@ -90,9 +98,10 @@ struct SampleGrid
 {
     SampledDirection u;
     SampledDirection v;
+    Poles poles;
     std::vector<Point3D> points;
     std::vector<bool> withinTrim;
-    std::vector<bool> touchedByTrimCurveBox;
+    std::vector<bool> cellTouchedByTrimCurveBox;
 
     size_t index(size_t uColumn, size_t vColumn) const { return uColumn * v.columns + vColumn; }
 };
@@ -132,15 +141,6 @@ struct Extents
     double v = 0.0;
 };
 
-// The point each rim collapses to, for a rim that is a single point (a sphere's pole, a cone's apex).
-struct Poles
-{
-    std::optional<Point3D> atUMin;
-    std::optional<Point3D> atUMax;
-    std::optional<Point3D> atVMin;
-    std::optional<Point3D> atVMax;
-};
-
 struct SampleCounts
 {
     size_t u = 0;
@@ -169,6 +169,7 @@ void markEveryCombination(const std::vector<size_t>& uColumns, const std::vector
                           const SampleGrid& grid, std::vector<bool>& marks);
 std::vector<Sample> collectRegion(const Sample& start, const SampleGrid& grid, std::vector<bool>& visited);
 ParameterizedTriangles emitTriangles(const SampleGrid& grid);
+Point2D parametersOf(const SampleGrid& grid, size_t uColumn, size_t vColumn);
 void appendTriangulation(const Geometry3D::SurfaceTriangulation& triangulation, ParameterizedTriangles& emitted);
 
 } // namespace
@@ -300,35 +301,38 @@ double isoLineLength(const Geometry3D::ISurface3D& surface, const Point2D& start
 // counts shrink by the same factor, so cells stay square, except that neither goes below its minimum.
 SampleCounts sampleCountsFor(const Extents& extents, const Periodicity& periodicity, double targetCellSize)
 {
-    // Bounds memory and cost, which are proportional to the product of the counts.
+    // Bounds memory and cost, which are proportional to the product of the counts. The two columns
+    // past the rims of a non-periodic direction come on top; they at most double it, when a direction
+    // has the minimum count.
     constexpr size_t MAXIMUM_SAMPLES = 160000;
     constexpr size_t MINIMUM_SAMPLES = 2;
     // A closed loop of too few samples lies far inside a small circle: measured on full cylinders, 2 miss
     // the whole wall, 4 part of it and 6 nothing (OPE-302).
     constexpr size_t MINIMUM_PERIODIC_SAMPLES = 8;
 
-    SampleCounts minimum{periodicity.inU ? MINIMUM_PERIODIC_SAMPLES : MINIMUM_SAMPLES,
-                         periodicity.inV ? MINIMUM_PERIODIC_SAMPLES : MINIMUM_SAMPLES};
+    SampleCounts minimumCounts{periodicity.inU ? MINIMUM_PERIODIC_SAMPLES : MINIMUM_SAMPLES,
+                               periodicity.inV ? MINIMUM_PERIODIC_SAMPLES : MINIMUM_SAMPLES};
     auto samplesAlong = [targetCellSize](double extent)
     { return static_cast<size_t>(std::ceil(extent / targetCellSize)); };
-    SampleCounts wanted{std::max(minimum.u, samplesAlong(extents.u)), std::max(minimum.v, samplesAlong(extents.v))};
-    if (wanted.u * wanted.v <= MAXIMUM_SAMPLES) return wanted;
+    SampleCounts wantedCounts{std::max(minimumCounts.u, samplesAlong(extents.u)), std::max(minimumCounts.v, samplesAlong(extents.v))};
+    if (wantedCounts.u * wantedCounts.v <= MAXIMUM_SAMPLES) return wantedCounts;
 
-    auto reduction = std::sqrt(static_cast<double>(wanted.u) * static_cast<double>(wanted.v) / MAXIMUM_SAMPLES);
-    auto reduced = [reduction](size_t count) { return static_cast<size_t>(static_cast<double>(count) / reduction); };
-    SampleCounts used{reduced(wanted.u), reduced(wanted.v)};
-    if (used.u < minimum.u)
+    auto reduction = std::sqrt(static_cast<double>(wantedCounts.u) * static_cast<double>(wantedCounts.v) / MAXIMUM_SAMPLES);
+    auto reduced = [reduction](size_t count)
+    { return static_cast<size_t>(static_cast<double>(count) / reduction); };
+    SampleCounts usedCounts{reduced(wantedCounts.u), reduced(wantedCounts.v)};
+    if (usedCounts.u < minimumCounts.u)
     {
-        used = {minimum.u, std::min(wanted.v, MAXIMUM_SAMPLES / minimum.u)};
+        usedCounts = {minimumCounts.u, std::min(wantedCounts.v, MAXIMUM_SAMPLES / minimumCounts.u)};
     }
-    else if (used.v < minimum.v)
+    else if (usedCounts.v < minimumCounts.v)
     {
-        used = {std::min(wanted.u, MAXIMUM_SAMPLES / minimum.v), minimum.v};
+        usedCounts = {std::min(wantedCounts.u, MAXIMUM_SAMPLES / minimumCounts.v), minimumCounts.v};
     }
     spdlog::warn("SurfaceTessellation: sample cap reached -- {} x {} samples wanted for a target cell size of {}, "
                  "{} x {} used, so a crossing of a strongly curved part may be missed",
-                 wanted.u, wanted.v, targetCellSize, used.u, used.v);
-    return used;
+                 wantedCounts.u, wantedCounts.v, targetCellSize, usedCounts.u, usedCounts.v);
+    return usedCounts;
 }
 
 // ISurface3D has no periodicity query, so detect it: a periodic direction's two parameter extremes
@@ -355,7 +359,8 @@ Periodicity detectPeriodicity(const Geometry3D::ISurface3D& surface, const Commo
 
 // A rim is a pole when its iso-line has no length. Each pole is evaluated once, so that every sample
 // placed on it is the same point to the last bit: evaluated per column they differ by rounding, which
-// leaves a hole along the axis.
+// leaves a hole around the axis. A segment through the exact pole only touches triangles and is not found;
+// the mesher never asks for one, because a pole is a CAD vertex and so a mesh node.
 Poles findPoles(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds, double diameter)
 {
     constexpr double POLE_RELATIVE_TOLERANCE = 1e-6;
@@ -370,8 +375,13 @@ Poles findPoles(const Geometry3D::ISurface3D& surface, const Common::BoundingBox
     Point2D corner10(bounds.getUMax(), bounds.getVMin());
     Point2D corner01(bounds.getUMin(), bounds.getVMax());
     Point2D corner11(bounds.getUMax(), bounds.getVMax());
-    return {poleBetween(corner00, corner01), poleBetween(corner10, corner11), poleBetween(corner00, corner10),
-            poleBetween(corner01, corner11)};
+
+    Poles poles;
+    poles.atUMin = poleBetween(corner00, corner01);
+    poles.atUMax = poleBetween(corner10, corner11);
+    poles.atVMin = poleBetween(corner00, corner10);
+    poles.atVMax = poleBetween(corner01, corner11);
+    return poles;
 }
 
 SampleGrid buildSampleGrid(const Geometry3D::ISurface3D& surface, const Poles& poles, const SampledDirection& u,
@@ -380,6 +390,7 @@ SampleGrid buildSampleGrid(const Geometry3D::ISurface3D& surface, const Poles& p
     SampleGrid grid;
     grid.u = u;
     grid.v = v;
+    grid.poles = poles;
     grid.points.resize(u.columns * v.columns);
     grid.withinTrim.resize(u.columns * v.columns);
 
@@ -395,8 +406,8 @@ SampleGrid buildSampleGrid(const Geometry3D::ISurface3D& surface, const Poles& p
         }
     }
     classifySamples(surface, trimCurveBounds, grid);
-    grid.touchedByTrimCurveBox = trimCurveBounds ? findCellsTouchedByBoxes(*trimCurveBounds, grid) :
-                                                std::vector<bool>(grid.points.size(), false);
+    grid.cellTouchedByTrimCurveBox = trimCurveBounds ? findCellsTouchedByBoxes(*trimCurveBounds, grid) :
+                                                       std::vector<bool>(grid.points.size(), false);
     return grid;
 }
 
@@ -458,7 +469,8 @@ std::vector<bool> findSamplesNear(const std::vector<Common::BoundingBox2D>& trim
     auto columnsAround = [](const SampledDirection& direction, double minimum, double maximum)
     {
         auto cells = cellRangeTouching(direction, minimum, maximum);
-        return columnsIn(direction, {cells.first - MARGIN, cells.last + 1 + MARGIN});
+        auto lastCorner = cells.last + 1; // a cell is named by its lower corner
+        return columnsIn(direction, {cells.first - MARGIN, lastCorner + MARGIN});
     };
 
     std::vector<bool> isNear(grid.points.size(), false);
@@ -569,12 +581,12 @@ ParameterizedTriangles emitTriangles(const SampleGrid& grid)
 
             bool anyCornerWithinTrim = grid.withinTrim[corner00] || grid.withinTrim[corner10] ||
                                        grid.withinTrim[corner01] || grid.withinTrim[corner11];
-            if (!anyCornerWithinTrim && !grid.touchedByTrimCurveBox[corner00]) continue;
+            if (!anyCornerWithinTrim && !grid.cellTouchedByTrimCurveBox[corner00]) continue;
 
-            Point2D parameters00(grid.u.parameterAt(uCell), grid.v.parameterAt(vCell));
-            Point2D parameters10(grid.u.parameterAt(uCell + 1), grid.v.parameterAt(vCell));
-            Point2D parameters01(grid.u.parameterAt(uCell), grid.v.parameterAt(vCell + 1));
-            Point2D parameters11(grid.u.parameterAt(uCell + 1), grid.v.parameterAt(vCell + 1));
+            auto parameters00 = parametersOf(grid, uCell, vCell);
+            auto parameters10 = parametersOf(grid, uCell + 1, vCell);
+            auto parameters01 = parametersOf(grid, uCell, vCell + 1);
+            auto parameters11 = parametersOf(grid, uCell + 1, vCell + 1);
 
             emitted.triangles.push_back({grid.points[corner00], grid.points[corner10], grid.points[corner11]});
             emitted.parameters.push_back({parameters00, parameters10, parameters11});
@@ -584,6 +596,19 @@ ParameterizedTriangles emitTriangles(const SampleGrid& grid)
     }
 
     return emitted;
+}
+
+// The parameters of the point sampled there. A sample past a pole lies on the pole, so its parameters are
+// the rim's: interpolating towards ones past it would seed the exact crossing on the far side of the pole.
+Point2D parametersOf(const SampleGrid& grid, size_t uColumn, size_t vColumn)
+{
+    auto u = grid.u.parameterAt(uColumn);
+    auto v = grid.v.parameterAt(vColumn);
+    if (grid.poles.atUMin) u = std::max(u, grid.u.minimum);
+    if (grid.poles.atUMax) u = std::min(u, grid.u.maximum);
+    if (grid.poles.atVMin) v = std::max(v, grid.v.minimum);
+    if (grid.poles.atVMax) v = std::min(v, grid.v.maximum);
+    return {u, v};
 }
 
 void appendTriangulation(const Geometry3D::SurfaceTriangulation& triangulation, ParameterizedTriangles& emitted)

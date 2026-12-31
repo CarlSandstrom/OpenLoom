@@ -196,6 +196,7 @@ TEST(WeightedDualRestrictionCrossingsTest, CrossingOutsideTheTrimDoesNotHideOneI
 {
     constexpr double RADIUS = 2.0;
     constexpr double MINIMUM_EDGE_LENGTH = 0.2;
+    constexpr double RESTRICTION_CELL_SIZE = 2.0 * MINIMUM_EDGE_LENGTH; // as WeightedDualRestriction sizes its cells
     constexpr double DEGREE = std::numbers::pi / 180.0;
     auto face = BRepBuilderAPI_MakeFace(gp_Cylinder(gp_Ax3(), RADIUS), 0.0, 200.0 * DEGREE, 0.0, 4.0).Face();
     Readers::TopoDS_ShapeConverter converter(face);
@@ -216,7 +217,7 @@ TEST(WeightedDualRestrictionCrossingsTest, CrossingOutsideTheTrimDoesNotHideOneI
 
     // The premise: both are crossed, the one outside the trim first.
     SurfaceTessellation tessellation;
-    tessellation.build(*geometry.getSurface(surfaceId), 2.0 * MINIMUM_EDGE_LENGTH);
+    tessellation.build(*geometry.getSurface(surfaceId), RESTRICTION_CELL_SIZE);
     auto crossings = tessellation.findCrossings(faceCenter, inside + FACE_DISTANCE * direction, faceCenter);
     ASSERT_EQ(crossings.size(), 2u);
     ASSERT_LT((crossings.front().point - outside).norm(), 0.1);

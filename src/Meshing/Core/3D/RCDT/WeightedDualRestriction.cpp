@@ -26,7 +26,8 @@ namespace
 
 // Tessellation cell size over the minimum edge length. Measured (OPE-211): cells half this size run
 // Blacktip_R24_CFD out of memory, and cells twice this size lose faces of the stepped cylinder with radii
-// 10 and 10.02.
+// 10 and 10.02. TRIM_FOLLOWING_DEFLECTION_FACTOR in SurfaceTessellation.cpp was measured as a multiple of
+// the minimum edge length too, so it has to change with this.
 constexpr double TESSELLATION_CELL_SIZE_FACTOR = 2.0;
 
 // Half-width, over the minimum edge length, of the bracket along the dual segment in which the exact
@@ -151,7 +152,7 @@ Point3D refineAlongDualSegment(const SurfaceTessellation::Crossing& tessellation
         .value_or(tessellationCrossing.point);
 }
 
-// The tessellation extends up to a cell past the trim boundary and the exact crossing is solved on the
+// The tessellation extends up to two cells past the trim boundary and the exact crossing is solved on the
 // untrimmed surface, so a crossing can land on the surface but off the face (SharpCreaseBracket,
 // where two flange planes extended past their faces intersect).
 bool isWithinTrimmedPatch(const Point3D& point, const Geometry3D::ISurface3D& surface)

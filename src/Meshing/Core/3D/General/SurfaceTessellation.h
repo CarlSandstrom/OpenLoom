@@ -32,7 +32,8 @@ namespace Meshing
  * OpenCascade.
  *
  * This class builds the triangles: a UV sampling grid, where to place samples
- * and which cells to emit. The triangles are held in a TriangleSoupIndex,
+ * and which cells to emit, plus the surface's own triangulation where its trim
+ * curves are not known. The triangles are held in a TriangleSoupIndex,
  * which knows nothing about surfaces and answers the crossing query.
  */
 class SurfaceTessellation

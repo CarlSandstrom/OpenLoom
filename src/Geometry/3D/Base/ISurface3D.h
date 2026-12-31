@@ -120,8 +120,10 @@ public:
      * Those are the trim curves and, in a periodic direction, their copies a
      * whole number of periods away. An implementation may classify against an
      * approximation of its curves, so a caller should keep some distance from
-     * a box before it takes one point's answer for another's. A part
-     * of the patch narrower than the extents therefore has a box on its sides.
+     * a box before it takes one point's answer for another's.
+     *
+     * Every trim curve is covered, so a part of the patch too narrow for any
+     * of a caller's samples to fall inside it still has boxes along its sides.
      *
      * Each box is at most maximumUExtent wide in u or at most maximumVExtent
      * in v; it may be long in the other direction. Only a curve far longer

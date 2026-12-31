@@ -181,6 +181,9 @@ public:
         return triangulation;
     }
 
+protected:
+    double getStripStart() const { return stripStart_; }
+
 private:
     double stripStart_;
     bool hasTriangulation_;
@@ -191,24 +194,21 @@ class MockStripSurfaceWithTrimCurves : public MockStripSurface
 {
 public:
     MockStripSurfaceWithTrimCurves(double size, double stripStart) :
-        MockStripSurface(size, stripStart, /*hasTriangulation=*/false),
-        stripStart_(stripStart)
+        MockStripSurface(size, stripStart, /*hasTriangulation=*/false)
     {
     }
 
     std::optional<std::vector<Common::BoundingBox2D>> getTrimCurveBounds(double /*maximumUExtent*/,
                                                                          double /*maximumVExtent*/) const override
     {
-        auto stripEnd = stripStart_ + STRIP_WIDTH;
+        auto stripStart = getStripStart();
+        auto stripEnd = stripStart + STRIP_WIDTH;
         auto vMax = getParameterBounds().getVMax();
-        return std::vector<Common::BoundingBox2D>{{stripStart_, stripStart_, 0.0, vMax},
+        return std::vector<Common::BoundingBox2D>{{stripStart, stripStart, 0.0, vMax},
                                                   {stripEnd, stripEnd, 0.0, vMax},
-                                                  {stripStart_, stripEnd, 0.0, 0.0},
-                                                  {stripStart_, stripEnd, vMax, vMax}};
+                                                  {stripStart, stripEnd, 0.0, 0.0},
+                                                  {stripStart, stripEnd, vMax, vMax}};
     }
-
-private:
-    double stripStart_;
 };
 
 // A height field with a narrow spike at u=0, much narrower than a coarse
@@ -618,7 +618,9 @@ TEST(SurfaceTessellationTest, Crosses_AroundPoleOfSphere_OnlyWhereTheSphereIs)
             {
                 Point3D below(STEP * xStep, STEP * yStep, 0.5 * RADIUS);
                 Point3D above(STEP * xStep, STEP * yStep, 1.5 * RADIUS);
-                EXPECT_TRUE(crosses(tessellation, below, above)) << below.transpose();
+                auto crossings = tessellation.findCrossings(below, above, above);
+                ASSERT_FALSE(crossings.empty()) << below.transpose();
+                EXPECT_LE(crossings.front().uv.y(), surface.getParameterBounds().getVMax()) << below.transpose();
             }
         }
     }

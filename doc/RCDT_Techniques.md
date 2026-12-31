@@ -349,7 +349,9 @@ one as far inside: a spline evaluated past its domain is an extrapolated
 polynomial that strays off the surface (OPE-211). Where the rim is a single point
 — a sphere's pole, a cone's apex — the reflection would lay a sheet above it that
 is not there, so the samples past it are that point, evaluated once: evaluated per
-column it differs by rounding, which leaves a hole along the axis (OPE-302).
+column it differs by rounding, which leaves a hole around the axis (OPE-302). A
+segment through the exact pole only touches triangles and is not found; no dual
+segment is one, because a pole is a CAD vertex and so a mesh node.
 
 The grid is shifted by a fraction of a cell so that no grid line lies on the round
 coordinates CAD geometry favours: the exact predicate counts a crossing on a line
