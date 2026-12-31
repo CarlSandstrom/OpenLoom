@@ -21,6 +21,7 @@
 #include <TopExp_Explorer.hxx>
 #include <TopLoc_Location.hxx>
 #include <TopoDS.hxx>
+#include <TopoDS_Edge.hxx>
 #include <TopoDS_Shape.hxx>
 #include <TopoDS_Wire.hxx>
 #include <algorithm>
@@ -46,10 +47,13 @@ struct TrimCurve
 
 template <typename T, typename... Arguments>
 T& getOrCreate(std::unique_ptr<T>& cache, Arguments&&... arguments);
+Common::BoundingBox2D computeParameterBounds(const TopoDS_Face& face, const BRepAdaptor_Surface& surface);
+std::optional<TrimCurve> findTrimCurve(const TopoDS_Edge& edge, const TopoDS_Face& face);
 std::optional<std::vector<TrimCurve>> walkOutline(const TopoDS_Wire& outline, const TopoDS_Face& face);
 bool isTooCoarseForPolygon(const std::vector<TrimCurve>& outline);
 bool leavesOpening(const std::vector<TrimCurve>& outline, double maximumUExtent, double maximumVExtent);
 std::vector<TrimCurve> splitAtPeriod(const TrimCurve& trimCurve);
+Common::BoundingBox2D computeBox(const TrimCurve& trimCurve);
 void appendBounds(const TrimCurve& trimCurve, double maximumUExtent, double maximumVExtent, int remainingHalvings,
                   std::vector<Common::BoundingBox2D>& bounds);
 std::vector<Common::BoundingBox2D> addPeriodicCopies(const std::vector<Common::BoundingBox2D>& boxes,
@@ -124,9 +128,8 @@ SurfaceDerivatives OpenCascadeSurface::getFirstDerivatives(double u, double v) c
 
 Common::BoundingBox2D OpenCascadeSurface::getParameterBounds() const
 {
-    auto& adaptor = getOrCreate(surfaceAdaptor_, face_);
-    return Common::BoundingBox2D(adaptor.FirstUParameter(), adaptor.LastUParameter(),
-                                 adaptor.FirstVParameter(), adaptor.LastVParameter());
+    if (!parameterBounds_) parameterBounds_ = computeParameterBounds(face_, getOrCreate(surfaceAdaptor_, face_));
+    return *parameterBounds_;
 }
 
 std::optional<double> OpenCascadeSurface::getGap(const Meshing::Point3D& point) const
@@ -242,24 +245,62 @@ T& getOrCreate(std::unique_ptr<T>& cache, Arguments&&... arguments)
     return *cache;
 }
 
-// The trim curves in the order the outline runs through them. Nullopt when an edge has no curve in the
-// parameter plane, or an unbounded one, or when the edges do not connect into one walk: the classifier
-// then casts a ray instead of using the outline, and the ray can slip through between two edges.
+// The adaptor's bounds, widened to cover the trim curves that run past the end of their period: the
+// adaptor misses part of those.
+Common::BoundingBox2D computeParameterBounds(const TopoDS_Face& face, const BRepAdaptor_Surface& surface)
+{
+    auto uMin = surface.FirstUParameter();
+    auto uMax = surface.LastUParameter();
+    auto vMin = surface.FirstVParameter();
+    auto vMax = surface.LastVParameter();
+
+    for (TopExp_Explorer explorer(face, TopAbs_EDGE); explorer.More(); explorer.Next())
+    {
+        auto trimCurve = findTrimCurve(TopoDS::Edge(explorer.Current()), face);
+        if (!trimCurve) continue;
+
+        auto pieces = splitAtPeriod(*trimCurve);
+        if (pieces.size() == 1) continue;
+
+        for (auto& piece : pieces)
+        {
+            // Rounding differences must not move bounds that are already right.
+            auto threshold = Precision::PConfusion();
+            auto box = computeBox(piece);
+            if (box.getUMin() < uMin - threshold) uMin = box.getUMin();
+            if (box.getUMax() > uMax + threshold) uMax = box.getUMax();
+            if (box.getVMin() < vMin - threshold) vMin = box.getVMin();
+            if (box.getVMax() > vMax + threshold) vMax = box.getVMax();
+        }
+    }
+    return Common::BoundingBox2D(uMin, uMax, vMin, vMax);
+}
+
+// Nullopt when the edge has no curve in the parameter plane, or an unbounded one.
+std::optional<TrimCurve> findTrimCurve(const TopoDS_Edge& edge, const TopoDS_Face& face)
+{
+    TrimCurve trimCurve;
+    trimCurve.curve = BRep_Tool::CurveOnSurface(edge, face, trimCurve.firstParameter, trimCurve.lastParameter);
+    trimCurve.isReversed = edge.Orientation() == TopAbs_REVERSED;
+    if (trimCurve.curve.IsNull() || Precision::IsInfinite(trimCurve.firstParameter) ||
+        Precision::IsInfinite(trimCurve.lastParameter))
+    {
+        return std::nullopt;
+    }
+    return trimCurve;
+}
+
+// The trim curves in the order the outline runs through them. Nullopt when an edge has no usable trim
+// curve, or when the edges do not connect into one walk: the classifier then casts a ray instead of
+// using the outline, and the ray can slip through between two edges.
 std::optional<std::vector<TrimCurve>> walkOutline(const TopoDS_Wire& outline, const TopoDS_Face& face)
 {
     std::vector<TrimCurve> trimCurves;
     for (BRepTools_WireExplorer explorer(outline, face); explorer.More(); explorer.Next())
     {
-        TrimCurve trimCurve;
-        trimCurve.curve = BRep_Tool::CurveOnSurface(explorer.Current(), face, trimCurve.firstParameter,
-                                                    trimCurve.lastParameter);
-        trimCurve.isReversed = explorer.Current().Orientation() == TopAbs_REVERSED;
-        if (trimCurve.curve.IsNull() || Precision::IsInfinite(trimCurve.firstParameter) ||
-            Precision::IsInfinite(trimCurve.lastParameter))
-        {
-            return std::nullopt;
-        }
-        trimCurves.push_back(trimCurve);
+        auto trimCurve = findTrimCurve(explorer.Current(), face);
+        if (!trimCurve) return std::nullopt;
+        trimCurves.push_back(*trimCurve);
     }
 
     size_t edgeCount = 0;
@@ -321,10 +362,7 @@ std::vector<TrimCurve> splitAtPeriod(const TrimCurve& trimCurve)
     return {{curve, first, periodEnd, trimCurve.isReversed}, {curve, periodStart, last - period, trimCurve.isReversed}};
 }
 
-// Halves the curve only while its box is too large in both directions: a long, thin box along an
-// axis-parallel line is as tight as its halves together.
-void appendBounds(const TrimCurve& trimCurve, double maximumUExtent, double maximumVExtent, int remainingHalvings,
-                  std::vector<Common::BoundingBox2D>& bounds)
+Common::BoundingBox2D computeBox(const TrimCurve& trimCurve)
 {
     Bnd_Box2d box;
     BndLib_Add2dCurve::Add(trimCurve.curve, trimCurve.firstParameter, trimCurve.lastParameter, 0.0, box);
@@ -333,10 +371,19 @@ void appendBounds(const TrimCurve& trimCurve, double maximumUExtent, double maxi
     double uMax = 0.0;
     double vMax = 0.0;
     box.Get(uMin, vMin, uMax, vMax);
+    return Common::BoundingBox2D(uMin, uMax, vMin, vMax);
+}
 
-    if (remainingHalvings == 0 || uMax - uMin <= maximumUExtent || vMax - vMin <= maximumVExtent)
+// Halves the curve only while its box is too large in both directions: a long, thin box along an
+// axis-parallel line is as tight as its halves together.
+void appendBounds(const TrimCurve& trimCurve, double maximumUExtent, double maximumVExtent, int remainingHalvings,
+                  std::vector<Common::BoundingBox2D>& bounds)
+{
+    auto box = computeBox(trimCurve);
+    if (remainingHalvings == 0 || box.getUMax() - box.getUMin() <= maximumUExtent ||
+        box.getVMax() - box.getVMin() <= maximumVExtent)
     {
-        bounds.emplace_back(uMin, uMax, vMin, vMax);
+        bounds.push_back(box);
         return;
     }
     auto middle = 0.5 * (trimCurve.firstParameter + trimCurve.lastParameter);

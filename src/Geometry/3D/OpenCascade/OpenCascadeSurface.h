@@ -1,8 +1,10 @@
 #pragma once
 
+#include "Common/BoundingBox2D.h"
 #include "Geometry/3D/Base/ISurface3D.h"
 #include <TopoDS_Face.hxx>
 #include <memory>
+#include <optional>
 
 // Forward declared to keep OpenCASCADE headers out of translation units that
 // only need the ISurface3D interface.
@@ -44,7 +46,7 @@ public:
     std::optional<SurfaceTriangulation> triangulateTrimmedPatch(double deflection) const override;
 
 private:
-    // The adaptor, analyzer and classifier are built lazily on first use and
+    // The adaptor, analyzer, classifier and parameter bounds are built lazily on first use and
     // reused. Each is expensive to construct and the surface is queried
     // thousands of times during tessellation and classification:
     // ShapeAnalysis_Surface builds an internal extrema grid on first use, and
@@ -54,6 +56,7 @@ private:
     mutable std::unique_ptr<BRepAdaptor_Surface> surfaceAdaptor_;
     mutable std::unique_ptr<ShapeAnalysis_Surface> surfaceAnalyzer_;
     mutable std::unique_ptr<BRepTopAdaptor_FClass2d> uvClassifier_;
+    mutable std::optional<Common::BoundingBox2D> parameterBounds_;
 };
 
 } // namespace Geometry3D

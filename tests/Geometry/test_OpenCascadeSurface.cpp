@@ -24,6 +24,7 @@
 #include <gp_Pnt2d.hxx>
 #include <gp_Sphere.hxx>
 #include <numbers>
+#include <vector>
 
 namespace
 {
@@ -66,10 +67,28 @@ TopoDS_Face makeAnnulusFace(double innerRadius, double outerRadius)
     return faceMaker.Face();
 }
 
-bool contains(const Common::BoundingBox2D& box, const gp_Pnt2d& point)
+bool contains(const Common::BoundingBox2D& box, const gp_Pnt2d& point, double tolerance = TOLERANCE)
 {
-    return point.X() >= box.getUMin() - TOLERANCE && point.X() <= box.getUMax() + TOLERANCE &&
-           point.Y() >= box.getVMin() - TOLERANCE && point.Y() <= box.getVMax() + TOLERANCE;
+    return point.X() >= box.getUMin() - tolerance && point.X() <= box.getUMax() + tolerance &&
+           point.Y() >= box.getVMin() - tolerance && point.Y() <= box.getVMax() + tolerance;
+}
+
+// Points along every trim curve of the face, in its parameter plane.
+std::vector<gp_Pnt2d> sampleTrimCurves(const TopoDS_Face& face)
+{
+    constexpr int SAMPLES_PER_CURVE = 1000;
+    std::vector<gp_Pnt2d> points;
+    for (TopExp_Explorer explorer(face, TopAbs_EDGE); explorer.More(); explorer.Next())
+    {
+        double first = 0.0;
+        double last = 0.0;
+        auto curve = BRep_Tool::CurveOnSurface(TopoDS::Edge(explorer.Current()), face, first, last);
+        for (int sample = 0; sample <= SAMPLES_PER_CURVE; ++sample)
+        {
+            points.push_back(curve->Value(first + (last - first) * sample / SAMPLES_PER_CURVE));
+        }
+    }
+    return points;
 }
 
 // Every trim curve of the face lies inside the boxes, and no box is too large in both directions.
@@ -83,24 +102,26 @@ void expectBoundsCoverTrimCurves(const TopoDS_Face& face, double maximumUExtent,
                     box.getVMax() - box.getVMin() <= maximumVExtent);
     }
 
-    constexpr int SAMPLES_PER_CURVE = 1000;
-    int curveCount = 0;
-    for (TopExp_Explorer explorer(face, TopAbs_EDGE); explorer.More(); explorer.Next())
+    auto points = sampleTrimCurves(face);
+    EXPECT_FALSE(points.empty());
+    for (auto& point : points)
     {
-        double first = 0.0;
-        double last = 0.0;
-        auto curve = BRep_Tool::CurveOnSurface(TopoDS::Edge(explorer.Current()), face, first, last);
-        ++curveCount;
-        for (int sample = 0; sample <= SAMPLES_PER_CURVE; ++sample)
-        {
-            auto point = curve->Value(first + (last - first) * sample / SAMPLES_PER_CURVE);
-            EXPECT_TRUE(std::any_of(bounds->begin(), bounds->end(),
-                                    [&point](const Common::BoundingBox2D& box)
-                                    { return contains(box, point); }))
-                << "curve " << curveCount << " at (" << point.X() << ", " << point.Y() << ")";
-        }
+        EXPECT_TRUE(std::any_of(bounds->begin(), bounds->end(),
+                                [&point](const Common::BoundingBox2D& box) { return contains(box, point); }))
+            << "at (" << point.X() << ", " << point.Y() << ")";
     }
-    EXPECT_GT(curveCount, 0);
+}
+
+void expectParameterBoundsCoverTrimCurves(const TopoDS_Face& face)
+{
+    constexpr double BOUNDS_TOLERANCE = 1e-7;
+    auto bounds = Geometry3D::OpenCascadeSurface(face).getParameterBounds();
+    auto points = sampleTrimCurves(face);
+    EXPECT_FALSE(points.empty());
+    for (auto& point : points)
+    {
+        EXPECT_TRUE(contains(bounds, point, BOUNDS_TOLERANCE)) << "at (" << point.X() << ", " << point.Y() << ")";
+    }
 }
 
 double triangleArea(const Geometry3D::SurfaceTriangulation& triangulation, const std::array<size_t, 3>& triangle)
@@ -237,6 +258,16 @@ TEST(OpenCascadeSurfaceTriangulationTest, LeavesTheFaceUntriangulated)
 
     TopLoc_Location location;
     EXPECT_TRUE(BRep_Tool::Triangulation(face, location).IsNull());
+}
+
+TEST(OpenCascadeSurfaceParameterBoundsTest, CoverTheTrimCurves)
+{
+    for (TopExp_Explorer explorer(TestSupport::makeBoxWithHole(), TopAbs_FACE); explorer.More(); explorer.Next())
+    {
+        expectParameterBoundsCoverTrimCurves(TopoDS::Face(explorer.Current()));
+    }
+    expectParameterBoundsCoverTrimCurves(makeCylindricalFace(2.5));
+    expectParameterBoundsCoverTrimCurves(TestSupport::makeFaceInsidePeriodicSpline());
 }
 
 TEST(OpenCascadeSurfaceTrimCurveBoundsTest, BoxesCoverTheTrimCurves)
