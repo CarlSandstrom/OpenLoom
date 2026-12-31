@@ -134,11 +134,18 @@ struct Periodicity
     bool inV = false;
 };
 
-// The surface's length along each parameter direction.
-struct Extents
+// The surface image of a straight parameter segment.
+struct IsoLineShape
 {
-    double u = 0.0;
-    double v = 0.0;
+    double length = 0.0;
+    double turn = 0.0; // how far its direction turns in all, in radians
+};
+
+// The surface's length and turn along each parameter direction.
+struct DirectionShapes
+{
+    IsoLineShape u;
+    IsoLineShape v;
 };
 
 struct SampleCounts
@@ -149,9 +156,10 @@ struct SampleCounts
 
 SampledDirection sampledDirection(double minimum, double maximum, bool periodic, size_t sampleCount, double jitter);
 double estimateDiameter(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds);
-Extents estimateExtents(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds);
-double isoLineLength(const Geometry3D::ISurface3D& surface, const Point2D& start, const Point2D& end);
-SampleCounts sampleCountsFor(const Extents& extents, const Periodicity& periodicity, double targetCellSize);
+DirectionShapes estimateDirectionShapes(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds);
+IsoLineShape measureIsoLine(const Geometry3D::ISurface3D& surface, const Point2D& start, const Point2D& end);
+SampleCounts sampleCountsFor(const DirectionShapes& shapes, double targetCellSize);
+size_t minimumSamplesFor(double turn);
 Periodicity detectPeriodicity(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds,
                               double diameter);
 Poles findPoles(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds, double diameter);
@@ -185,11 +193,12 @@ void SurfaceTessellation::build(const Geometry3D::ISurface3D& surface, double ta
 
     auto bounds = surface.getParameterBounds();
     auto diameter = estimateDiameter(surface, bounds);
-    auto extents = estimateExtents(surface, bounds);
+    auto shapes = estimateDirectionShapes(surface, bounds);
     auto periodicity = detectPeriodicity(surface, bounds, diameter);
-    auto sampleCounts = sampleCountsFor(extents, periodicity, targetCellSize);
-    spdlog::debug("SurfaceTessellation: {} -- corner diameter {}, extents {} x {}, {} x {} samples", surface.getId(),
-                  diameter, extents.u, extents.v, sampleCounts.u, sampleCounts.v);
+    auto sampleCounts = sampleCountsFor(shapes, targetCellSize);
+    spdlog::debug("SurfaceTessellation: {} -- corner diameter {}, lengths {} x {}, turns {} x {}, {} x {} samples",
+                  surface.getId(), diameter, shapes.u.length, shapes.v.length, shapes.u.turn, shapes.v.turn,
+                  sampleCounts.u, sampleCounts.v);
 
     auto u = sampledDirection(bounds.getUMin(), bounds.getUMax(), periodicity.inU, sampleCounts.u, GRID_JITTER_U);
     auto v = sampledDirection(bounds.getVMin(), bounds.getVMax(), periodicity.inV, sampleCounts.v, GRID_JITTER_V);
@@ -240,7 +249,7 @@ SampledDirection sampledDirection(double minimum, double maximum, bool periodic,
 
 // Rough characteristic size of the surface's parameter-bounds footprint: the largest distance
 // between the four corners of the parameter rectangle. It collapses on a closed surface, whose
-// corners coincide, so it sets only the periodicity tolerance; estimateExtents sizes the grid.
+// corners coincide, so it sets only the periodicity tolerance; estimateDirectionShapes sizes the grid.
 double estimateDiameter(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds)
 {
     std::array<Point3D, 4> corners = {
@@ -259,80 +268,110 @@ double estimateDiameter(const Geometry3D::ISurface3D& surface, const Common::Bou
     return maximumDistance > 0.0 ? maximumDistance : 1.0;
 }
 
-// The lengths the sampling grid has to resolve: the longest of a few iso-lines in each direction. A
-// full cylinder band's corners lie a height apart, but its u-lines run its whole circumference
-// (OPE-254). Lines sit at interior fractions of the other parameter, away from degenerate pole edges,
-// and span the full parameter rectangle as the grid does.
-Extents estimateExtents(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds)
+// The lengths and turns the sampling grid has to resolve: the largest of a few iso-lines in each
+// direction. A full cylinder band's corners lie a height apart, but its u-lines run its whole
+// circumference (OPE-254). Lines sit at interior fractions of the other parameter, away from degenerate
+// pole edges, and span the full parameter rectangle as the grid does.
+DirectionShapes estimateDirectionShapes(const Geometry3D::ISurface3D& surface, const Common::BoundingBox2D& bounds)
 {
     constexpr int ISO_LINES_PER_DIRECTION = 5;
 
-    Extents extents;
+    auto extend = [](IsoLineShape& largest, const IsoLineShape& isoLine)
+    {
+        largest.length = std::max(largest.length, isoLine.length);
+        largest.turn = std::max(largest.turn, isoLine.turn);
+    };
+
+    DirectionShapes shapes;
     for (int line = 0; line < ISO_LINES_PER_DIRECTION; ++line)
     {
         auto fraction = (line + 0.5) / ISO_LINES_PER_DIRECTION;
         auto u = bounds.getUMin() + fraction * (bounds.getUMax() - bounds.getUMin());
         auto v = bounds.getVMin() + fraction * (bounds.getVMax() - bounds.getVMin());
-        extents.u = std::max(extents.u, isoLineLength(surface, {bounds.getUMin(), v}, {bounds.getUMax(), v}));
-        extents.v = std::max(extents.v, isoLineLength(surface, {u, bounds.getVMin()}, {u, bounds.getVMax()}));
+        extend(shapes.u, measureIsoLine(surface, {bounds.getUMin(), v}, {bounds.getUMax(), v}));
+        extend(shapes.v, measureIsoLine(surface, {u, bounds.getVMin()}, {u, bounds.getVMax()}));
     }
-    return extents;
+    return shapes;
 }
 
-// Chord-polyline length of the surface image of a straight parameter segment. It underestimates
-// the true length; at this many segments a full circle comes out under 0.05% short.
-double isoLineLength(const Geometry3D::ISurface3D& surface, const Point2D& start, const Point2D& end)
+// Measured on a polyline of chords. The length underestimates the true one; at this many chords a full
+// circle comes out under 0.05% short. The turn is the sum of the angles between successive chords.
+IsoLineShape measureIsoLine(const Geometry3D::ISurface3D& surface, const Point2D& start, const Point2D& end)
 {
-    constexpr int ISO_LINE_SEGMENTS = 64;
+    constexpr int CHORD_COUNT = 64;
+    // The direction of a chord this short, as a fraction of the line, is rounding noise. They occur at poles.
+    constexpr double SHORTEST_CHORD_FRACTION = 1e-6;
 
-    double length = 0.0;
-    auto previous = surface.getPoint(start.x(), start.y());
-    for (int segment = 1; segment <= ISO_LINE_SEGMENTS; ++segment)
+    IsoLineShape shape;
+    std::array<Vector3D, CHORD_COUNT> chords;
+    auto previousPoint = surface.getPoint(start.x(), start.y());
+    for (int i = 0; i < CHORD_COUNT; ++i)
     {
-        Point2D parameters = start + (end - start) * (static_cast<double>(segment) / ISO_LINE_SEGMENTS);
-        auto current = surface.getPoint(parameters.x(), parameters.y());
-        length += (current - previous).norm();
-        previous = current;
+        Point2D parameters = start + (end - start) * (static_cast<double>(i + 1) / CHORD_COUNT);
+        auto point = surface.getPoint(parameters.x(), parameters.y());
+        chords[i] = point - previousPoint;
+        shape.length += chords[i].norm();
+        previousPoint = point;
     }
-    return length;
+
+    std::optional<Vector3D> previousChord;
+    for (auto& chord : chords)
+    {
+        if (chord.norm() <= SHORTEST_CHORD_FRACTION * shape.length) continue;
+        if (previousChord) shape.turn += std::atan2(previousChord->cross(chord).norm(), previousChord->dot(chord));
+        previousChord = chord;
+    }
+    // There is one angle fewer than there are chords, so a full circle would come out an angle short.
+    shape.turn *= static_cast<double>(CHORD_COUNT) / (CHORD_COUNT - 1);
+    return shape;
 }
 
 // Cells of targetCellSize in both directions, unless that takes more samples than the cap; then both
 // counts shrink by the same factor, so cells stay square, except that neither goes below its minimum.
-SampleCounts sampleCountsFor(const Extents& extents, const Periodicity& periodicity, double targetCellSize)
+SampleCounts sampleCountsFor(const DirectionShapes& shapes, double targetCellSize)
 {
     // Bounds memory and cost, which are proportional to the product of the counts. The two columns
     // past the rims of a non-periodic direction come on top; they at most double it, when a direction
     // has the minimum count.
     constexpr size_t MAXIMUM_SAMPLES = 160000;
-    constexpr size_t MINIMUM_SAMPLES = 2;
-    // A closed loop of too few samples lies far inside a small circle: measured on full cylinders, 2 miss
-    // the whole wall, 4 part of it and 6 nothing (OPE-302).
-    constexpr size_t MINIMUM_PERIODIC_SAMPLES = 8;
 
-    SampleCounts minimumCounts{periodicity.inU ? MINIMUM_PERIODIC_SAMPLES : MINIMUM_SAMPLES,
-                               periodicity.inV ? MINIMUM_PERIODIC_SAMPLES : MINIMUM_SAMPLES};
-    auto samplesAlong = [targetCellSize](double extent)
-    { return static_cast<size_t>(std::ceil(extent / targetCellSize)); };
-    SampleCounts wantedCounts{std::max(minimumCounts.u, samplesAlong(extents.u)), std::max(minimumCounts.v, samplesAlong(extents.v))};
+    SampleCounts minimumCounts{minimumSamplesFor(shapes.u.turn), minimumSamplesFor(shapes.v.turn)};
+    auto samplesAlong = [targetCellSize](double length)
+    { return static_cast<size_t>(std::ceil(length / targetCellSize)); };
+    SampleCounts wantedCounts{std::max(minimumCounts.u, samplesAlong(shapes.u.length)),
+                              std::max(minimumCounts.v, samplesAlong(shapes.v.length))};
     if (wantedCounts.u * wantedCounts.v <= MAXIMUM_SAMPLES) return wantedCounts;
 
-    auto reduction = std::sqrt(static_cast<double>(wantedCounts.u) * static_cast<double>(wantedCounts.v) / MAXIMUM_SAMPLES);
+    auto reduction =
+        std::sqrt(static_cast<double>(wantedCounts.u) * static_cast<double>(wantedCounts.v) / MAXIMUM_SAMPLES);
     auto reduced = [reduction](size_t count)
     { return static_cast<size_t>(static_cast<double>(count) / reduction); };
     SampleCounts usedCounts{reduced(wantedCounts.u), reduced(wantedCounts.v)};
     if (usedCounts.u < minimumCounts.u)
     {
-        usedCounts = {minimumCounts.u, std::min(wantedCounts.v, MAXIMUM_SAMPLES / minimumCounts.u)};
+        usedCounts = {minimumCounts.u, std::clamp(MAXIMUM_SAMPLES / minimumCounts.u, minimumCounts.v, wantedCounts.v)};
     }
     else if (usedCounts.v < minimumCounts.v)
     {
-        usedCounts = {std::min(wantedCounts.u, MAXIMUM_SAMPLES / minimumCounts.v), minimumCounts.v};
+        usedCounts = {std::clamp(MAXIMUM_SAMPLES / minimumCounts.v, minimumCounts.u, wantedCounts.u), minimumCounts.v};
     }
     spdlog::warn("SurfaceTessellation: sample cap reached -- {} x {} samples wanted for a target cell size of {}, "
                  "{} x {} used, so a crossing of a strongly curved part may be missed",
                  wantedCounts.u, wantedCounts.v, targetCellSize, usedCounts.u, usedCounts.v);
     return usedCounts;
+}
+
+// A small wall that turns far on too few samples becomes a few flat sheets: they miss the wall, and the
+// samples past its rims lie over the wall on the other side of the gap. With 8 per full turn, a mesh of a
+// keyhole whose wall turns 350 degrees still had missing faces; with 16 it had none (OPE-302).
+size_t minimumSamplesFor(double turn)
+{
+    constexpr double SAMPLES_PER_FULL_TURN = 16.0;
+    constexpr double ROUNDING_ALLOWANCE = 1e-6; // keeps a full circle at 16 samples, not 17
+    constexpr double MINIMUM_SAMPLES = 2.0;
+
+    auto samples = std::ceil(SAMPLES_PER_FULL_TURN * turn / (2.0 * M_PI) - ROUNDING_ALLOWANCE);
+    return static_cast<size_t>(std::max(MINIMUM_SAMPLES, samples));
 }
 
 // ISurface3D has no periodicity query, so detect it: a periodic direction's two parameter extremes
@@ -367,7 +406,7 @@ Poles findPoles(const Geometry3D::ISurface3D& surface, const Common::BoundingBox
 
     auto poleBetween = [&](const Point2D& start, const Point2D& end) -> std::optional<Point3D>
     {
-        if (isoLineLength(surface, start, end) >= POLE_RELATIVE_TOLERANCE * diameter) return std::nullopt;
+        if (measureIsoLine(surface, start, end).length >= POLE_RELATIVE_TOLERANCE * diameter) return std::nullopt;
         return surface.getPoint(start.x(), start.y());
     };
 

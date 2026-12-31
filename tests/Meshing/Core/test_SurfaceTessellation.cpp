@@ -285,15 +285,16 @@ private:
     double spikeCenter_;
 };
 
-// A full cylinder band around the z axis, u in [0, 2 pi] and v in [0, height]. Its four parameter
-// corners collapse onto two points a height apart, so a corner-based size estimate sees only the
+// A cylinder band around the z axis, u in [0, turn] and v in [0, height]. The four parameter corners of
+// a full one collapse onto two points a height apart, so a corner-based size estimate sees only the
 // height -- mirrors Flanged_Housing's face_57 (OPE-254).
 class MockCylinderBand : public Geometry3D::ISurface3D
 {
 public:
-    MockCylinderBand(double radius, double height) :
+    MockCylinderBand(double radius, double height, double turn = 2.0 * M_PI) :
         radius_(radius),
-        height_(height)
+        height_(height),
+        turn_(turn)
     {
     }
 
@@ -314,7 +315,7 @@ public:
 
     Common::BoundingBox2D getParameterBounds() const override
     {
-        return Common::BoundingBox2D(0.0, 2.0 * M_PI, 0.0, height_);
+        return Common::BoundingBox2D(0.0, turn_, 0.0, height_);
     }
 
     std::optional<double> getGap(const Point3D& point) const override
@@ -339,6 +340,7 @@ public:
 private:
     double radius_;
     double height_;
+    double turn_;
 };
 
 } // namespace
@@ -503,9 +505,10 @@ constexpr double SPIKE_CENTER = 1.7;
 TEST(SurfaceTessellationTest, Crosses_CoarseTargetCellSizeMissesNarrowSpike)
 {
     // targetCellSize = 5.0 on a 10-unit wide surface gives only a few samples
-    // in u. The spike (width 0.1) is far narrower than the grid spacing,
-    // so no sample column lands near it and the tessellation looks flat.
-    const MockSpikeSurface surface(/*halfRange=*/5.0, /*amplitude=*/10.0, /*spikeWidth=*/0.1, SPIKE_CENTER);
+    // in u. The spike (width 0.002) is far narrower than the grid spacing, so
+    // no sample column lands near it, and than the spacing at which the
+    // surface's turn is measured, so that does not add samples either.
+    const MockSpikeSurface surface(/*halfRange=*/5.0, /*amplitude=*/10.0, /*spikeWidth=*/0.002, SPIKE_CENTER);
     SurfaceTessellation tessellation;
     tessellation.build(surface, 5.0);
 
@@ -550,8 +553,10 @@ TEST(SurfaceTessellationTest, ClosedBandIsSampledForItsCircumference)
     }
 }
 
-// Circles shorter than a few cells, down to a sixth of one, still get a loop of samples around them.
-TEST(SurfaceTessellationTest, Crosses_WallOfCylinderSmallerThanCell_ReturnsTrue)
+namespace
+{
+// Crosses the whole wall of a cylinder band, rim to rim, with short radial segments.
+void expectWallIsFound(double radius, double turn)
 {
     constexpr double TARGET_CELL_SIZE = 2.0;
     constexpr double HEIGHT = 3.0;
@@ -559,27 +564,40 @@ TEST(SurfaceTessellationTest, Crosses_WallOfCylinderSmallerThanCell_ReturnsTrue)
     constexpr int HEIGHT_COUNT = 10;
     constexpr double HALF_LENGTH_OVER_RADIUS = 0.1;
 
-    for (auto radius : {0.05, 0.3, 0.6, 1.0})
-    {
-        MockCylinderBand surface(radius, HEIGHT);
-        SurfaceTessellation tessellation;
-        tessellation.build(surface, TARGET_CELL_SIZE);
+    MockCylinderBand surface(radius, HEIGHT, turn);
+    SurfaceTessellation tessellation;
+    tessellation.build(surface, TARGET_CELL_SIZE);
 
-        int found = 0;
-        for (int angleIndex = 0; angleIndex < ANGLE_COUNT; ++angleIndex)
+    int found = 0;
+    for (int angleIndex = 0; angleIndex < ANGLE_COUNT; ++angleIndex)
+    {
+        for (int heightIndex = 0; heightIndex < HEIGHT_COUNT; ++heightIndex)
         {
-            for (int heightIndex = 0; heightIndex < HEIGHT_COUNT; ++heightIndex)
-            {
-                auto angle = 2.0 * M_PI * angleIndex / ANGLE_COUNT;
-                auto height = HEIGHT * (heightIndex + 0.5) / HEIGHT_COUNT;
-                auto inner = surface.getPoint(angle, height);
-                auto outer = inner;
-                inner.head<2>() *= 1.0 - HALF_LENGTH_OVER_RADIUS;
-                outer.head<2>() *= 1.0 + HALF_LENGTH_OVER_RADIUS;
-                if (crosses(tessellation, inner, outer)) ++found;
-            }
+            auto angle = turn * angleIndex / ANGLE_COUNT;
+            auto height = HEIGHT * (heightIndex + 0.5) / HEIGHT_COUNT;
+            auto inner = surface.getPoint(angle, height);
+            auto outer = inner;
+            inner.head<2>() *= 1.0 - HALF_LENGTH_OVER_RADIUS;
+            outer.head<2>() *= 1.0 + HALF_LENGTH_OVER_RADIUS;
+            if (crosses(tessellation, inner, outer)) ++found;
         }
-        EXPECT_EQ(found, ANGLE_COUNT * HEIGHT_COUNT) << "radius " << radius;
+    }
+    EXPECT_EQ(found, ANGLE_COUNT * HEIGHT_COUNT) << "radius " << radius << ", turn " << turn;
+}
+} // namespace
+
+// Circles shorter than a few cells, down to a sixth of one, still get a loop of samples around them.
+TEST(SurfaceTessellationTest, Crosses_WallOfCylinderSmallerThanCell_ReturnsTrue)
+{
+    for (auto radius : {0.05, 0.3, 0.6, 1.0}) expectWallIsFound(radius, 2.0 * M_PI);
+}
+
+// A wall that turns far without closing needs as many samples as a closed one (OPE-302).
+TEST(SurfaceTessellationTest, Crosses_OpenWallOfCylinderSmallerThanCell_ReturnsTrue)
+{
+    for (auto turnInDegrees : {270.0, 350.0})
+    {
+        for (auto radius : {0.1, 0.3, 0.6, 1.0}) expectWallIsFound(radius, turnInDegrees * M_PI / 180.0);
     }
 }
 
