@@ -6,12 +6,22 @@
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
+#include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
+#include <Geom2d_BSplineCurve.hxx>
 #include <Geom2d_Curve.hxx>
+#include <Geom_BezierSurface.hxx>
+#include <Geom_Plane.hxx>
 #include <Poly_Triangulation.hxx>
+#include <Precision.hxx>
+#include <TColStd_Array1OfInteger.hxx>
+#include <TColStd_Array1OfReal.hxx>
+#include <TColgp_Array1OfPnt2d.hxx>
+#include <TColgp_Array2OfPnt.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopLoc_Location.hxx>
 #include <TopoDS.hxx>
+#include <TopoDS_Edge.hxx>
 #include <TopoDS_Wire.hxx>
 #include <algorithm>
 #include <array>
@@ -67,10 +77,47 @@ TopoDS_Face makeAnnulusFace(double innerRadius, double outerRadius)
     return faceMaker.Face();
 }
 
-bool contains(const Common::BoundingBox2D& box, const gp_Pnt2d& point, double tolerance = TOLERANCE)
+// The closed periodic B-spline of period [0, 1] whose poles lie on an ellipse.
+Handle(Geom2d_BSplineCurve) makePeriodicSpline(const gp_Pnt2d& centre, double uRadius, double vRadius)
 {
-    return point.X() >= box.getUMin() - tolerance && point.X() <= box.getUMax() + tolerance &&
-           point.Y() >= box.getVMin() - tolerance && point.Y() <= box.getVMax() + tolerance;
+    constexpr int POLE_COUNT = 8;
+    TColgp_Array1OfPnt2d poles(1, POLE_COUNT);
+    TColStd_Array1OfReal knots(1, POLE_COUNT + 1);
+    TColStd_Array1OfInteger multiplicities(1, POLE_COUNT + 1);
+    multiplicities.Init(1);
+    for (int pole = 0; pole < POLE_COUNT; ++pole)
+    {
+        auto angle = 2.0 * std::numbers::pi * pole / POLE_COUNT;
+        poles.SetValue(pole + 1, gp_Pnt2d(centre.X() + uRadius * std::cos(angle), centre.Y() + vRadius * std::sin(angle)));
+    }
+    for (int knot = 0; knot <= POLE_COUNT; ++knot)
+    {
+        knots.SetValue(knot + 1, static_cast<double>(knot) / POLE_COUNT);
+    }
+    return new Geom2d_BSplineCurve(poles, knots, multiplicities, 3, /*Periodic=*/true);
+}
+
+// A face of the surface with one edge, which follows the spline over the given range. The outline need
+// not close.
+TopoDS_Face makeFaceWithSplineEdge(const Handle(Geom_Surface)& surface, const Handle(Geom2d_BSplineCurve)& spline,
+                                   double firstParameter, double lastParameter)
+{
+    TopoDS_Edge edge = BRepBuilderAPI_MakeEdge(spline, surface, 0.25, 0.75);
+    TopoDS_Wire wire;
+    TopoDS_Face face;
+    BRep_Builder builder;
+    builder.Range(edge, firstParameter, lastParameter); // BRepBuilderAPI_MakeEdge would shift the range
+    builder.MakeWire(wire);
+    builder.Add(wire, edge);
+    builder.MakeFace(face, surface, Precision::Confusion());
+    builder.Add(face, wire);
+    return face;
+}
+
+bool contains(const Common::BoundingBox2D& box, const gp_Pnt2d& point)
+{
+    return point.X() >= box.getUMin() - TOLERANCE && point.X() <= box.getUMax() + TOLERANCE &&
+           point.Y() >= box.getVMin() - TOLERANCE && point.Y() <= box.getVMax() + TOLERANCE;
 }
 
 // Points along every trim curve of the face, in its parameter plane.
@@ -114,13 +161,12 @@ void expectBoundsCoverTrimCurves(const TopoDS_Face& face, double maximumUExtent,
 
 void expectParameterBoundsCoverTrimCurves(const TopoDS_Face& face)
 {
-    constexpr double BOUNDS_TOLERANCE = 1e-7;
     auto bounds = Geometry3D::OpenCascadeSurface(face).getParameterBounds();
     auto points = sampleTrimCurves(face);
     EXPECT_FALSE(points.empty());
     for (auto& point : points)
     {
-        EXPECT_TRUE(contains(bounds, point, BOUNDS_TOLERANCE)) << "at (" << point.X() << ", " << point.Y() << ")";
+        EXPECT_TRUE(contains(bounds, point)) << "at (" << point.X() << ", " << point.Y() << ")";
     }
 }
 
@@ -268,6 +314,51 @@ TEST(OpenCascadeSurfaceParameterBoundsTest, CoverTheTrimCurves)
     }
     expectParameterBoundsCoverTrimCurves(makeCylindricalFace(2.5));
     expectParameterBoundsCoverTrimCurves(TestSupport::makeFaceInsidePeriodicSpline());
+}
+
+// OpenCASCADE cuts these ranges down to the point where they touch the first period.
+TEST(OpenCascadeSurfaceParameterBoundsTest, CoverATrimCurveOutsideTheFirstPeriod)
+{
+    Handle(Geom_Surface) plane = new Geom_Plane(gp_Ax3());
+    auto spline = makePeriodicSpline(gp_Pnt2d(0.0, 0.0), 6.0, 4.0);
+
+    expectParameterBoundsCoverTrimCurves(makeFaceWithSplineEdge(plane, spline, 1.0, 1.4));
+    expectParameterBoundsCoverTrimCurves(makeFaceWithSplineEdge(plane, spline, -0.3, 0.0));
+}
+
+TEST(OpenCascadeSurfaceParameterBoundsTest, IgnoreARoundingErrorPastThePeriod)
+{
+    Handle(Geom_Surface) plane = new Geom_Plane(gp_Ax3());
+    auto spline = makePeriodicSpline(gp_Pnt2d(0.0, 0.0), 6.0, 4.0);
+
+    auto exact = Geometry3D::OpenCascadeSurface(makeFaceWithSplineEdge(plane, spline, 0.6, 1.0)).getParameterBounds();
+    auto rounded =
+        Geometry3D::OpenCascadeSurface(makeFaceWithSplineEdge(plane, spline, 0.6, 1.0 + 1e-12)).getParameterBounds();
+
+    EXPECT_NEAR(rounded.getUMin(), exact.getUMin(), TOLERANCE);
+    EXPECT_NEAR(rounded.getUMax(), exact.getUMax(), TOLERANCE);
+    EXPECT_NEAR(rounded.getVMin(), exact.getVMin(), TOLERANCE);
+    EXPECT_NEAR(rounded.getVMax(), exact.getVMax(), TOLERANCE);
+}
+
+// The spline stays inside the patch, but its poles do not.
+TEST(OpenCascadeSurfaceParameterBoundsTest, StayInsideTheDomainOfABezierPatch)
+{
+    TColgp_Array2OfPnt poles(1, 2, 1, 2);
+    poles.SetValue(1, 1, gp_Pnt(0.0, 0.0, 0.0));
+    poles.SetValue(1, 2, gp_Pnt(0.0, 1.0, 0.0));
+    poles.SetValue(2, 1, gp_Pnt(1.0, 0.0, 0.0));
+    poles.SetValue(2, 2, gp_Pnt(1.0, 1.0, 1.0));
+    Handle(Geom_Surface) patch = new Geom_BezierSurface(poles);
+    auto face = makeFaceWithSplineEdge(patch, makePeriodicSpline(gp_Pnt2d(0.5, 0.5), 0.54, 0.54), 0.7, 1.7);
+
+    auto bounds = Geometry3D::OpenCascadeSurface(face).getParameterBounds();
+
+    expectParameterBoundsCoverTrimCurves(face);
+    EXPECT_GE(bounds.getUMin(), 0.0);
+    EXPECT_LE(bounds.getUMax(), 1.0);
+    EXPECT_GE(bounds.getVMin(), 0.0);
+    EXPECT_LE(bounds.getVMax(), 1.0);
 }
 
 TEST(OpenCascadeSurfaceTrimCurveBoundsTest, BoxesCoverTheTrimCurves)

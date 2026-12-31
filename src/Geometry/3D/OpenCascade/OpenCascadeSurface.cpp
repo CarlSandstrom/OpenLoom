@@ -48,12 +48,13 @@ struct TrimCurve
 template <typename T, typename... Arguments>
 T& getOrCreate(std::unique_ptr<T>& cache, Arguments&&... arguments);
 Common::BoundingBox2D computeParameterBounds(const TopoDS_Face& face, const BRepAdaptor_Surface& surface);
+Common::BoundingBox2D findDomain(const TopoDS_Face& face, const BRepAdaptor_Surface& surface);
 std::optional<TrimCurve> findTrimCurve(const TopoDS_Edge& edge, const TopoDS_Face& face);
 std::optional<std::vector<TrimCurve>> walkOutline(const TopoDS_Wire& outline, const TopoDS_Face& face);
 bool isTooCoarseForPolygon(const std::vector<TrimCurve>& outline);
 bool leavesOpening(const std::vector<TrimCurve>& outline, double maximumUExtent, double maximumVExtent);
 std::vector<TrimCurve> splitAtPeriod(const TrimCurve& trimCurve);
-Common::BoundingBox2D computeBox(const TrimCurve& trimCurve);
+Common::BoundingBox2D computeBoundingBox(const TrimCurve& trimCurve);
 void appendBounds(const TrimCurve& trimCurve, double maximumUExtent, double maximumVExtent, int remainingHalvings,
                   std::vector<Common::BoundingBox2D>& bounds);
 std::vector<Common::BoundingBox2D> addPeriodicCopies(const std::vector<Common::BoundingBox2D>& boxes,
@@ -245,10 +246,12 @@ T& getOrCreate(std::unique_ptr<T>& cache, Arguments&&... arguments)
     return *cache;
 }
 
-// The adaptor's bounds, widened to cover the trim curves that run past the end of their period: the
-// adaptor misses part of those.
+// The adaptor's bounds, widened to cover the trim curves that leave the first period of their spline:
+// the adaptor misses part of those. Bounds that are already right come out unchanged.
 Common::BoundingBox2D computeParameterBounds(const TopoDS_Face& face, const BRepAdaptor_Surface& surface)
 {
+    auto tolerance = Precision::PConfusion();
+    auto domain = findDomain(face, surface);
     auto uMin = surface.FirstUParameter();
     auto uMax = surface.LastUParameter();
     auto vMin = surface.FirstVParameter();
@@ -259,19 +262,44 @@ Common::BoundingBox2D computeParameterBounds(const TopoDS_Face& face, const BRep
         auto trimCurve = findTrimCurve(TopoDS::Edge(explorer.Current()), face);
         if (!trimCurve) continue;
 
-        auto pieces = splitAtPeriod(*trimCurve);
-        if (pieces.size() == 1) continue;
-
-        for (auto& piece : pieces)
+        for (auto& piece : splitAtPeriod(*trimCurve))
         {
-            // Rounding differences must not move bounds that are already right.
-            auto threshold = Precision::PConfusion();
-            auto box = computeBox(piece);
-            if (box.getUMin() < uMin - threshold) uMin = box.getUMin();
-            if (box.getUMax() > uMax + threshold) uMax = box.getUMax();
-            if (box.getVMin() < vMin - threshold) vMin = box.getVMin();
-            if (box.getVMax() > vMax + threshold) vMax = box.getVMax();
+            // A range that passes the period by a rounding error leaves a piece without length, whose
+            // box can still be as wide as a whole knot span.
+            if (piece.lastParameter - piece.firstParameter <= tolerance) continue;
+
+            // The box holds the poles of a spline, which can lie where the surface does not exist.
+            auto box = computeBoundingBox(piece);
+            auto pieceUMin = std::max(box.getUMin(), domain.getUMin());
+            auto pieceUMax = std::min(box.getUMax(), domain.getUMax());
+            auto pieceVMin = std::max(box.getVMin(), domain.getVMin());
+            auto pieceVMax = std::min(box.getVMax(), domain.getVMax());
+            if (pieceUMin < uMin - tolerance) uMin = pieceUMin;
+            if (pieceUMax > uMax + tolerance) uMax = pieceUMax;
+            if (pieceVMin < vMin - tolerance) vMin = pieceVMin;
+            if (pieceVMax > vMax + tolerance) vMax = pieceVMax;
         }
+    }
+    return Common::BoundingBox2D(uMin, uMax, vMin, vMax);
+}
+
+// Where the face's untrimmed surface can be evaluated: everywhere in a periodic direction.
+Common::BoundingBox2D findDomain(const TopoDS_Face& face, const BRepAdaptor_Surface& surface)
+{
+    double uMin = 0.0;
+    double uMax = 0.0;
+    double vMin = 0.0;
+    double vMax = 0.0;
+    BRep_Tool::Surface(face)->Bounds(uMin, uMax, vMin, vMax);
+    if (surface.IsUPeriodic())
+    {
+        uMin = -Precision::Infinite();
+        uMax = Precision::Infinite();
+    }
+    if (surface.IsVPeriodic())
+    {
+        vMin = -Precision::Infinite();
+        vMax = Precision::Infinite();
     }
     return Common::BoundingBox2D(uMin, uMax, vMin, vMax);
 }
@@ -362,7 +390,8 @@ std::vector<TrimCurve> splitAtPeriod(const TrimCurve& trimCurve)
     return {{curve, first, periodEnd, trimCurve.isReversed}, {curve, periodStart, last - period, trimCurve.isReversed}};
 }
 
-Common::BoundingBox2D computeBox(const TrimCurve& trimCurve)
+// A periodic curve must lie within its first period; splitAtPeriod() makes such pieces.
+Common::BoundingBox2D computeBoundingBox(const TrimCurve& trimCurve)
 {
     Bnd_Box2d box;
     BndLib_Add2dCurve::Add(trimCurve.curve, trimCurve.firstParameter, trimCurve.lastParameter, 0.0, box);
@@ -379,7 +408,7 @@ Common::BoundingBox2D computeBox(const TrimCurve& trimCurve)
 void appendBounds(const TrimCurve& trimCurve, double maximumUExtent, double maximumVExtent, int remainingHalvings,
                   std::vector<Common::BoundingBox2D>& bounds)
 {
-    auto box = computeBox(trimCurve);
+    auto box = computeBoundingBox(trimCurve);
     if (remainingHalvings == 0 || box.getUMax() - box.getUMin() <= maximumUExtent ||
         box.getVMax() - box.getVMin() <= maximumVExtent)
     {
