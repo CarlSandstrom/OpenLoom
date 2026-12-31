@@ -1,7 +1,9 @@
 #pragma once
 
+#include <Geom2d_BSplineCurve.hxx>
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
+#include <gp_Pnt2d.hxx>
 
 /// Shapes for the tests of trim curves and trim classification.
 namespace TestSupport
@@ -28,6 +30,9 @@ TopoDS_Face makeSquareFaceWithSlit();
 /// A cylinder of radius 1 wound into a slanted band: a parallelogram in the parameter plane, 4 high.
 /// At every height it spans 6 in u, less than one turn, but its whole u range is 7.5, more than one.
 TopoDS_Face makeSlantedBandFace();
+
+/// The closed periodic B-spline of period [0, 1] whose eight poles lie on an ellipse.
+Handle(Geom2d_BSplineCurve) makePeriodicSpline(const gp_Pnt2d& centre, double uRadius, double vRadius);
 
 /// The plane z = 0 inside a closed periodic B-spline about 10 x 6 across, split into two edges, one
 /// of which runs across the curve's start point.
