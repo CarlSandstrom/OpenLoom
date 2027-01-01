@@ -4,6 +4,7 @@
 #include "Export/VtkGrid.h"
 #include "Geometry/3D/Base/GeometryCollection3D.h"
 #include "Meshing/Core/3D/General/BoundaryDiscretizer3D.h"
+#include "Meshing/Core/3D/General/CoincidentSurfaceFinder.h"
 #include "Meshing/Core/3D/General/MeshOperations3D.h"
 #include "Meshing/Core/3D/General/MeshSnapshotWriter.h"
 #include "Meshing/Core/3D/General/MeshingContext3D.h"
@@ -31,6 +32,7 @@
 #include "Meshing/Data/3D/MeshMutator3D.h"
 #include "Meshing/Data/CurveSegmentManager.h"
 #include "Topology/CompositeTopologyBuilder.h"
+#include "Topology/SlitTopologyBuilder.h"
 #include "Topology/Topology3D.h"
 #include "spdlog/fmt/ranges.h"
 #include "spdlog/spdlog.h"
@@ -52,10 +54,10 @@ namespace Meshing
 
 struct RCDTMesher::PreparedBoundary
 {
-    /// The caller's topology with narrow surfaces merged into composites;
-    /// null when nothing merged.
-    std::unique_ptr<Topology3D::Topology3D> compositeTopology;
-    /// The topology the run meshes: compositeTopology if set, otherwise
+    /// The caller's topology with its slits removed and narrow surfaces merged
+    /// into composites; null when there was neither.
+    std::unique_ptr<Topology3D::Topology3D> derivedTopology;
+    /// The topology the run meshes: derivedTopology if set, otherwise
     /// the caller's.
     const Topology3D::Topology3D* topology;
     std::unique_ptr<DiscretizationResult3D> discretization;
@@ -63,10 +65,15 @@ struct RCDTMesher::PreparedBoundary
     ProtectingBallBounds ballBounds;
     std::vector<NarrowSurface3D> narrowSurfaces;
     std::vector<AutomaticComposite3D> automaticComposites;
+    std::vector<RemovedSlit3D> removedSlits;
 };
 
 namespace
 {
+std::vector<Topology3D::Slit> findSlits(const Geometry3D::GeometryCollection3D& geometry,
+                                        const Topology3D::Topology3D& topology,
+                                        bool removeSlits);
+std::vector<RemovedSlit3D> reportRemovedSlits(const std::vector<Topology3D::Slit>& slits);
 double resolveMinimumEdgeLength(const SurfaceMesh3DQualitySettings& qualitySettings,
                                 const std::optional<SizingField3D>& sizingField,
                                 const std::vector<Point3D>& points);
@@ -116,7 +123,8 @@ RestrictedFaceMap refineVolume(MeshingContext3D& context,
 std::unique_ptr<BoundaryDefectReport3D> completeAndLogReport(BoundaryDefectReport3D report,
                                                              std::vector<std::string> unmeshedSurfaceIds,
                                                              std::vector<NarrowSurface3D> narrowSurfaces,
-                                                             std::vector<AutomaticComposite3D> automaticComposites);
+                                                             std::vector<AutomaticComposite3D> automaticComposites,
+                                                             std::vector<RemovedSlit3D> removedSlits);
 void requireClosedCadShell(const Geometry3D::GeometryCollection3D& geometry, const Topology3D::Topology3D& topology);
 void requireNonEmptyBoundary(const RestrictedFaceMap& restrictedFaces);
 void requireClosedBoundary(const BoundaryDefectReport3D& report);
@@ -164,7 +172,8 @@ void RCDTMesher::meshSurface()
     boundaryDefects_ = completeAndLogReport(BoundaryDefectReporter::toReport(defects, context.getMeshData(), flooredNodes),
                                             RestrictedFaceAudit::findUnmeshedSurfaces(restrictedFaces, topology),
                                             std::move(boundary.narrowSurfaces),
-                                            std::move(boundary.automaticComposites));
+                                            std::move(boundary.automaticComposites),
+                                            std::move(boundary.removedSlits));
     requireNonEmptyBoundary(restrictedFaces);
     requireNoFoldedFaces(*boundaryDefects_);
 
@@ -196,7 +205,8 @@ void RCDTMesher::meshVolume()
     boundaryDefects_ = completeAndLogReport(BoundaryDefectReporter::toReport(defects, context.getMeshData(), flooredNodes),
                                             RestrictedFaceAudit::findUnmeshedSurfaces(restrictedFaces, topology),
                                             std::move(boundary.narrowSurfaces),
-                                            std::move(boundary.automaticComposites));
+                                            std::move(boundary.automaticComposites),
+                                            std::move(boundary.removedSlits));
     requireNonEmptyBoundary(restrictedFaces);
     requireClosedBoundary(*boundaryDefects_);
 
@@ -262,35 +272,42 @@ RCDTMesher::PreparedBoundary RCDTMesher::prepareBoundary() const
     auto minimumSizes = resolveMinimumSizes(qualitySettings_, geometry_->getBoundingBox());
     auto ballBounds = resolveBallBounds(qualitySettings_, minimumSizes.ballSize);
 
+    std::unique_ptr<Topology3D::Topology3D> withoutSlits;
+    auto slits = findSlits(*geometry_, *topology_, qualitySettings_.removeSlits);
+    if (!slits.empty())
+        withoutSlits = std::make_unique<Topology3D::Topology3D>(Topology3D::SlitTopologyBuilder::build(*topology_, slits));
+    auto& topology = withoutSlits ? *withoutSlits : *topology_;
+
     spdlog::info("RCDTMesher::prepareBoundary: discretizing boundary");
 
     // Kept, so the size floor reads the same h(x) the discretization did.
-    auto sizingField = buildSizingField(*geometry_, *topology_, sizingFieldSettings_);
+    auto sizingField = buildSizingField(*geometry_, topology, sizingFieldSettings_);
 
     // Meshing step 1: sample the corners and curves (doc/Meshing_Walkthrough.md)
-    auto discretization = BoundaryDiscretizer3D::discretize(*geometry_, *topology_, discretizationSettings_, sizingField);
+    auto discretization = BoundaryDiscretizer3D::discretize(*geometry_, topology, discretizationSettings_, sizingField);
 
     spdlog::info("RCDTMesher::prepareBoundary: {} points after discretization", discretization->points.size());
 
     double minimumEdgeLength = resolveMinimumEdgeLength(qualitySettings_, sizingField, discretization->points);
     spdlog::info("RCDTMesher::prepareBoundary: minimum edge length = {}", minimumEdgeLength);
 
-    PreparedBoundary boundary{nullptr,
-                              topology_,
+    PreparedBoundary boundary{std::move(withoutSlits),
+                              &topology,
                               std::move(discretization),
                               minimumEdgeLength,
                               ballBounds,
-                              findNarrowSurfaces(*geometry_, *topology_, minimumSizes.featureWidth),
-                              {}};
+                              findNarrowSurfaces(*geometry_, topology, minimumSizes.featureWidth),
+                              {},
+                              reportRemovedSlits(slits)};
 
     if (qualitySettings_.compositeNarrowSurfaces)
     {
-        auto grouping = NarrowSurfaceGrouper::group(*geometry_, *topology_, boundary.narrowSurfaces);
+        auto grouping = NarrowSurfaceGrouper::group(*geometry_, topology, boundary.narrowSurfaces);
         if (!grouping.automaticCompositeIds.empty())
         {
-            boundary.compositeTopology = std::make_unique<Topology3D::Topology3D>(
-                Topology3D::CompositeTopologyBuilder::build(*topology_, grouping.composites));
-            boundary.topology = boundary.compositeTopology.get();
+            boundary.derivedTopology = std::make_unique<Topology3D::Topology3D>(
+                Topology3D::CompositeTopologyBuilder::build(topology, grouping.composites));
+            boundary.topology = boundary.derivedTopology.get();
             boundary.discretization =
                 BoundaryDiscretizer3D::discretize(*geometry_, *boundary.topology, discretizationSettings_,
                                                   buildSizingField(*geometry_, *boundary.topology, sizingFieldSettings_));
@@ -307,6 +324,59 @@ RCDTMesher::PreparedBoundary RCDTMesher::prepareBoundary() const
 
 namespace
 {
+
+/// The pairs as `a and b, c and d`.
+std::string formatPairs(const std::vector<std::array<std::string, 2>>& surfaceIdPairs)
+{
+    std::vector<std::string> names;
+    for (auto& [surfaceId0, surfaceId1] : surfaceIdPairs)
+        names.push_back(surfaceId0 + " and " + surfaceId1);
+    return fmt::format("{}", fmt::join(names, ", "));
+}
+
+// The slits to remove. Surfaces lying on each other in any other way are
+// refused: no facet there can be told to be on one of them, so refinement
+// would run to the insertion cap.
+std::vector<Topology3D::Slit> findSlits(const Geometry3D::GeometryCollection3D& geometry,
+                                        const Topology3D::Topology3D& topology,
+                                        bool removeSlits)
+{
+    auto start = std::chrono::steady_clock::now();
+    auto coincident = CoincidentSurfaceFinder::find(geometry, topology);
+    auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    spdlog::info("RCDTMesher: {} slits and {} other pairs of coincident surfaces, found in {:.3f} s",
+                 coincident.slits.size(), coincident.otherPairs.size(), elapsed);
+
+    std::string refusals;
+    if (!coincident.otherPairs.empty())
+        refusals = "; coincident surfaces: " + formatPairs(coincident.otherPairs);
+    if (!removeSlits && !coincident.slits.empty())
+    {
+        std::vector<std::array<std::string, 2>> slitPairs;
+        for (auto& slit : coincident.slits)
+            slitPairs.push_back(slit.surfaceIds);
+        refusals += "; slits, which would be removed if removeSlits were on: " + formatPairs(slitPairs);
+    }
+    if (!refusals.empty())
+    {
+        OPENLOOM_THROW_MESH(INVALID_OPERATION,
+                            "RCDTMesher: the CAD model has surfaces that lie on each other, which cannot be meshed" +
+                                refusals);
+    }
+    return std::move(coincident.slits);
+}
+
+// Logs each removed slit and lists it for the report.
+std::vector<RemovedSlit3D> reportRemovedSlits(const std::vector<Topology3D::Slit>& slits)
+{
+    std::vector<RemovedSlit3D> report;
+    for (auto& slit : slits)
+    {
+        spdlog::info("RCDTMesher: removed the slit between surfaces {} and {}", slit.surfaceIds[0], slit.surfaceIds[1]);
+        report.push_back({slit.surfaceIds});
+    }
+    return report;
+}
 
 // The size floor: WeightedDualRestriction scales its tessellation cells from it.
 double resolveMinimumEdgeLength(const SurfaceMesh3DQualitySettings& qualitySettings,
@@ -539,11 +609,13 @@ RestrictedFaceMap refineVolume(MeshingContext3D& context,
 std::unique_ptr<BoundaryDefectReport3D> completeAndLogReport(BoundaryDefectReport3D report,
                                                              std::vector<std::string> unmeshedSurfaceIds,
                                                              std::vector<NarrowSurface3D> narrowSurfaces,
-                                                             std::vector<AutomaticComposite3D> automaticComposites)
+                                                             std::vector<AutomaticComposite3D> automaticComposites,
+                                                             std::vector<RemovedSlit3D> removedSlits)
 {
     report.unmeshedSurfaceIds = std::move(unmeshedSurfaceIds);
     report.narrowSurfaces = std::move(narrowSurfaces);
     report.automaticComposites = std::move(automaticComposites);
+    report.removedSlits = std::move(removedSlits);
     BoundaryDefectReporter::logSummary(report);
     return std::make_unique<BoundaryDefectReport3D>(std::move(report));
 }

@@ -53,6 +53,7 @@ set(TEST_SOURCES
     Meshing/Core/OffsetCylindersShape.cpp
     Meshing/Core/ThinCapBox.cpp
     Meshing/Core/CoincidentFaceShapes.cpp
+    Meshing/Core/VolumeMeshMeasure.cpp
     Meshing/Core/test_CoincidentSurfaceFinder.cpp
     Meshing/Core/test_RCDTMesherOffsetCylinders.cpp
     Meshing/Core/test_RCDTMesherSteppedCylinder.cpp
@@ -61,6 +62,7 @@ set(TEST_SOURCES
     Meshing/Core/test_RCDTMesher.cpp
     Meshing/Core/test_RCDTMesherBox.cpp
     Meshing/Core/test_RCDTMesherOpenShell.cpp
+    Meshing/Core/test_RCDTMesherCoincidentFaces.cpp
     Meshing/Core/test_RCDTMesherMaximumElementSize.cpp
     Meshing/Core/test_VolumeMesher3DBoxWithHole.cpp
     Meshing/Core/test_SliverExuder.cpp
