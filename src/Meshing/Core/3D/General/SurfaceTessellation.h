@@ -72,8 +72,8 @@ public:
                                         const Point3D& segmentEnd,
                                         const Point3D& target) const;
 
-    /// A box that every segment crossing this tessellation meets; empty when it
-    /// has no triangles.
+    /// A padded bounding box, which every segment crossing this tessellation
+    /// meets; see TriangleSoupIndex::getBounds().
     Eigen::AlignedBox3d getBounds() const { return triangles_.getBounds(); }
 
 private:

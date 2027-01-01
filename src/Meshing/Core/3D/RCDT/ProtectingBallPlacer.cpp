@@ -614,6 +614,33 @@ double tangentCornerFloor(const std::string& cornerId,
     return floor;
 }
 
+/// The distance from each corner to the nearest other one, by corner id; the
+/// largest double for the only corner.
+std::map<std::string, double> nearestOtherCornerDistances(const DiscretizationResult3D& discretization)
+{
+    std::vector<std::string> cornerIds;
+    std::vector<Point3D> points;
+    std::vector<Eigen::AlignedBox3d> boxes;
+    for (auto& [cornerId, pointIndex] : discretization.cornerIdToPointIndexMap)
+    {
+        cornerIds.push_back(cornerId);
+        points.push_back(discretization.points[pointIndex]);
+        boxes.emplace_back(points.back());
+    }
+    BoundingBoxTree cornerTree(boxes);
+
+    std::map<std::string, double> distances;
+    for (std::size_t index = 0; index < cornerIds.size(); ++index)
+    {
+        double nearest = std::numeric_limits<double>::max();
+        cornerTree.visitWithin(points[index], nearest, [&](std::size_t otherIndex)
+                               {
+            if (otherIndex != index) nearest = std::min(nearest, (points[otherIndex] - points[index]).norm()); });
+        distances[cornerIds[index]] = nearest;
+    }
+    return distances;
+}
+
 /// Corner radius: the size at the corner (the smallest adjacent discretization
 /// segment of its curves, at most maximumRadius), raised to tangentCornerFloor
 /// when a tangent curve pair demands more room (OPE-218), then capped at a
@@ -642,27 +669,15 @@ std::map<std::string, Ball> placeCorners(const std::vector<Curve>& curves,
             curvesAtCorner[ends[curveIndex].endCorner].push_back(curveIndex);
     }
 
-    std::vector<std::string> cornerIds;
-    std::vector<Eigen::AlignedBox3d> cornerBoxes;
-    for (auto& [cornerId, pointIndex] : discretization.cornerIdToPointIndexMap)
-    {
-        cornerIds.push_back(cornerId);
-        cornerBoxes.emplace_back(discretization.points[pointIndex]);
-    }
-    BoundingBoxTree cornerTree(cornerBoxes);
+    auto nearestCornerDistances = nearestOtherCornerDistances(discretization);
 
     std::map<std::string, Ball> corners;
     for (auto& [cornerId, cornerSize] : size)
     {
         auto& point = discretization.points[discretization.cornerIdToPointIndexMap.at(cornerId)];
-        double nearest = std::numeric_limits<double>::max();
-        cornerTree.visitWithin(point, nearest, [&](std::size_t otherIndex)
-                               {
-            if (cornerIds[otherIndex] != cornerId)
-                nearest = std::min(nearest, (cornerBoxes[otherIndex].min() - point).norm()); });
         auto floor = tangentCornerFloor(cornerId, curvesAtCorner.at(cornerId), curves, ends, cornerSize);
         auto surfaceCapRadius = surfaceCapRadiusAt(cap, point, {cornerId});
-        auto largestRadius = std::min(nearest / 3.0, flooredCap(cap, point, surfaceCapRadius));
+        auto largestRadius = std::min(nearestCornerDistances.at(cornerId) / 3.0, flooredCap(cap, point, surfaceCapRadius));
         auto radius = std::max(std::min(std::max(cornerSize, floor), largestRadius), cap.floor);
         corners[cornerId] = {.arc = 0.0,
                              .point = point,

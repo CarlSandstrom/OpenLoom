@@ -32,7 +32,8 @@ public:
     void visitWithin(const Point3D& point, double& bound, Visitor&& visitor) const;
 
     /// Calls visitor(index) for every item whose box segment (a, b) meets;
-    /// touching the box counts.
+    /// touching the box counts. Makes no allowance for rounding: a caller that
+    /// must not miss a box pads the boxes.
     template <typename Visitor>
     void visitAlongSegment(const Point3D& a, const Point3D& b, Visitor&& visitor) const;
 
@@ -44,13 +45,15 @@ private:
     };
 
     /// Covers items_[itemsBegin, itemsEnd). An inner node's first child follows
-    /// it directly in nodes_; a leaf has secondChild 0.
+    /// it directly in nodes_.
     struct Node
     {
         Eigen::AlignedBox3d box;
         std::size_t itemsBegin;
         std::size_t itemsEnd;
-        std::size_t secondChild = 0;
+        std::size_t secondChild = 0; // 0 in a leaf
+
+        bool isLeaf() const { return secondChild == 0; }
     };
 
     /// Appends the node over items_[itemsBegin, itemsEnd) and all nodes below it.
@@ -86,7 +89,7 @@ template <typename Visitor>
 void BoundingBoxTree::visitNodeWithin(std::size_t nodeIndex, const Point3D& point, double& bound, Visitor& visitor) const
 {
     auto& node = nodes_[nodeIndex];
-    if (node.secondChild == 0)
+    if (node.isLeaf())
     {
         for (auto i = node.itemsBegin; i < node.itemsEnd; ++i)
             if (!isBeyond(items_[i].box.exteriorDistance(point), bound)) visitor(items_[i].index);
@@ -114,7 +117,7 @@ void BoundingBoxTree::visitNodeAlongSegment(std::size_t nodeIndex,
 {
     auto& node = nodes_[nodeIndex];
     if (!segmentMeetsBox(a, b, node.box)) return;
-    if (node.secondChild == 0)
+    if (node.isLeaf())
     {
         for (auto i = node.itemsBegin; i < node.itemsEnd; ++i)
             if (segmentMeetsBox(a, b, items_[i].box)) visitor(items_[i].index);

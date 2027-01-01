@@ -96,8 +96,8 @@ double NonIncidentSurfaceDistance::distance(const Point3D& point, const std::vec
     }
     auto isIncident = [&](std::size_t surfaceIndex)
     { return incidentSurfaces.contains(surfaceIndex); };
-    // By index in tree_. An edge counts while any surface it bounds does.
-    auto counts = [&](std::size_t index)
+    // By index in tree_. An edge is constraining while any surface it bounds is.
+    auto isConstraining = [&](std::size_t index)
     {
         if (index >= edges_.size()) return !isIncident(index - edges_.size());
         return !std::ranges::all_of(edges_[index].surfaceIndices, isIncident);
@@ -108,7 +108,7 @@ double NonIncidentSurfaceDistance::distance(const Point3D& point, const std::vec
     double best = std::numeric_limits<double>::infinity();
     tree_.visitWithin(point, best, [&](std::size_t index)
                       {
-                          if (!counts(index)) return;
+                          if (!isConstraining(index)) return;
                           best = std::min(best, index < edges_.size() ?
                                                     nearestSampleDistance(edges_[index].samples, point) :
                                                     nearestSampleDistance(surfaces_[index - edges_.size()].samples, point)); });
@@ -116,12 +116,12 @@ double NonIncidentSurfaceDistance::distance(const Point3D& point, const std::vec
     std::vector<std::size_t> candidates;
     tree_.visitWithin(point, best, [&](std::size_t index)
                       {
-                          if (counts(index)) candidates.push_back(index); });
+                          if (isConstraining(index)) candidates.push_back(index); });
 
     // A sample is worth refining only while its cell could still hold a point
     // nearer than the best found. Edges go first: they settle the trimmed
     // boundary, and lower the bound the surface interiors have to beat. The
-    // order is fixed because a refinement stops depending on the best so far.
+    // order is fixed because where a refinement stops depends on the best so far.
     std::ranges::sort(candidates);
     for (auto index : candidates)
     {

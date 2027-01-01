@@ -103,7 +103,7 @@ Eigen::AlignedBox3d TriangleSoupIndex::getBounds() const
     if (triangles_.empty()) return {};
 
     // cellsAlongSegment clips to the grid grown by one tolerance; the second
-    // one covers the rounding of both clips.
+    // one covers the rounding of that clip and of the caller's.
     Point3D margin = Point3D::Constant(2.0 * tolerance_);
     return {gridMin_ - margin, gridMax_ + margin};
 }

@@ -48,9 +48,9 @@ void BoundingBoxTree::appendNode(std::size_t itemsBegin, std::size_t itemsEnd)
         return std::tuple(item0.box.center()[axis], item0.index) < std::tuple(item1.box.center()[axis], item1.index);
     };
     auto itemsMiddle = itemsBegin + (itemsEnd - itemsBegin) / 2;
-    auto at = [this](std::size_t i)
+    auto itemIterator = [this](std::size_t i)
     { return items_.begin() + static_cast<std::ptrdiff_t>(i); };
-    std::nth_element(at(itemsBegin), at(itemsMiddle), at(itemsEnd), orderAlongAxis);
+    std::nth_element(itemIterator(itemsBegin), itemIterator(itemsMiddle), itemIterator(itemsEnd), orderAlongAxis);
 
     appendNode(itemsBegin, itemsMiddle);
     nodes_[nodeIndex].secondChild = nodes_.size();
