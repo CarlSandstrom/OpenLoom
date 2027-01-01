@@ -1,10 +1,12 @@
 #pragma once
 
 #include "Common/Types.h"
+#include "Meshing/Core/3D/General/BoundingBoxTree.h"
 
 #include <cstddef>
 #include <map>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -59,6 +61,9 @@ namespace Meshing
  * often is -- never has to be resolved on the surface grid, whose samples
  * outside the trim are simply dropped.
  *
+ * A tree over the edges' and surfaces' sample cells finds the ones near enough
+ * to matter, so a query does not go through the whole part.
+ *
  * Every point that lowers the result lies on an edge or inside a surface's
  * trimmed boundary, so the result is never below the true distance. A basin
  * the coarse samples miss can only make it too large.
@@ -84,6 +89,7 @@ public:
         const Geometry3D::IEdge3D* edge;
         double parameterStep;
         std::vector<EdgeSample> samples;
+        std::vector<std::size_t> surfaceIndices = {}; // the surfaces it bounds
     };
 
     struct SurfaceSample
@@ -96,8 +102,6 @@ public:
     struct SampledSurface
     {
         const Geometry3D::ISurface3D* surface;
-        std::vector<std::string> cornerIds;
-        std::vector<std::size_t> edgeIndices;
         Point2D parameterStep;
         std::vector<SurfaceSample> samples; // inside the trimmed boundary only
         // The answers of isUVWithinTrimmedBoundary so far, by exact (u, v).
@@ -114,6 +118,8 @@ public:
 private:
     std::vector<SampledEdge> edges_;
     std::vector<SampledSurface> surfaces_;
+    std::unordered_map<std::string, std::vector<std::size_t>> surfaceIndicesByCornerId_;
+    BoundingBoxTree tree_; // over edges_ and then surfaces_
 };
 
 } // namespace Meshing

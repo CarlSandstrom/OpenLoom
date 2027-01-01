@@ -3,6 +3,7 @@
 
 #include "Geometry/3D/Base/GeometryCollection3D.h"
 #include "Geometry/3D/Base/IEdge3D.h"
+#include "Meshing/Core/3D/General/BoundingBoxTree.h"
 #include "Meshing/Core/3D/General/NonIncidentSurfaceDistance.h"
 #include "Meshing/Data/3D/DiscretizationResult3D.h"
 #include "Topology/SeamCollection.h"
@@ -437,6 +438,18 @@ std::vector<double> chordDeviationShrinkTargets(const std::vector<BallEntry>& ba
     return targets;
 }
 
+/// A tree over the balls' bounding boxes, by index in balls.
+BoundingBoxTree treeOverBalls(const std::vector<BallEntry>& balls)
+{
+    std::vector<Eigen::AlignedBox3d> boxes;
+    for (auto& [reference, ball] : balls)
+    {
+        Point3D reach = Point3D::Constant(ball->radius);
+        boxes.emplace_back(ball->point - reach, ball->point + reach);
+    }
+    return BoundingBoxTree(boxes);
+}
+
 /// One shrink pass over every intersecting pair of non-neighbours and every
 /// pair chordDeviationTarget flags, all against the radii as they stood at the
 /// start. Returns whether any radius changed.
@@ -457,14 +470,17 @@ bool shrinkConflictingBalls(const std::vector<BallEntry>& balls,
     auto shrinkTarget = chordDeviationTarget;
     for (auto& entry : balls)
         newRadius.push_back(entry.second->radius);
+    auto ballTree = treeOverBalls(balls);
     for (std::size_t i = 0; i < balls.size(); ++i)
-        for (std::size_t j = i + 1; j < balls.size(); ++j)
-        {
-            auto& ball0 = *balls[i].second;
+    {
+        auto& ball0 = *balls[i].second;
+        auto searchRadius = ball0.radius;
+        ballTree.visitWithin(ball0.point, searchRadius, [&](std::size_t j)
+                             {
+            if (j <= i) return;
             auto& ball1 = *balls[j].second;
             auto distance = (ball0.point - ball1.point).norm();
-            if (distance >= ball0.radius + ball1.radius)
-                continue;
+            if (distance >= ball0.radius + ball1.radius) return;
             if (neighbours.count(std::minmax(ballKey(balls[i].first), ballKey(balls[j].first))))
             {
                 // Beyond CGAL: a neighbour inside the other's ball is
@@ -478,11 +494,11 @@ bool shrinkConflictingBalls(const std::vector<BallEntry>& balls,
                 auto larger = ball0.radius >= ball1.radius ? i : j;
                 if (distance < std::max(ball0.radius, ball1.radius))
                     newRadius[larger] = std::min(newRadius[larger], std::max(distance, minimumSize));
-                continue;
+                return;
             }
             shrinkTarget[i] = std::min(shrinkTarget[i], distance / ProtectingBallPlacer::DISTANCE_DIVISOR);
-            shrinkTarget[j] = std::min(shrinkTarget[j], distance / ProtectingBallPlacer::DISTANCE_DIVISOR);
-        }
+            shrinkTarget[j] = std::min(shrinkTarget[j], distance / ProtectingBallPlacer::DISTANCE_DIVISOR); });
+    }
 
     bool changed = false;
     for (std::size_t i = 0; i < balls.size(); ++i)
@@ -563,13 +579,15 @@ CornerTangent cornerTangentOf(const Curve& curve, bool atStart)
 
 /// The largest corner radius any G1-tangent pair of curves at `cornerId`
 /// demands (0 if none are tangent there). See the comment above.
+/// `cornerCurves` indexes the curves ending there, a closed one once.
 double tangentCornerFloor(const std::string& cornerId,
+                          const std::vector<std::size_t>& cornerCurves,
                           const std::vector<Curve>& curves,
                           const std::vector<CurveEnds>& ends,
                           double cornerSize)
 {
     std::vector<CornerTangent> tangents;
-    for (std::size_t curveIndex = 0; curveIndex < curves.size(); ++curveIndex)
+    for (auto curveIndex : cornerCurves)
     {
         if (ends[curveIndex].startCorner == cornerId)
             tangents.push_back(cornerTangentOf(curves[curveIndex], true));
@@ -607,6 +625,7 @@ std::map<std::string, Ball> placeCorners(const std::vector<Curve>& curves,
                                          double maximumRadius)
 {
     std::map<std::string, double> size;
+    std::map<std::string, std::vector<std::size_t>> curvesAtCorner;
     for (std::size_t curveIndex = 0; curveIndex < curves.size(); ++curveIndex)
     {
         auto& breaks = curves[curveIndex].sizeBreaks;
@@ -618,17 +637,30 @@ std::map<std::string, Ball> placeCorners(const std::vector<Curve>& curves,
             auto& cornerSize = size.try_emplace(cornerId, maximumRadius).first->second;
             cornerSize = std::min(cornerSize, value);
         }
+        curvesAtCorner[ends[curveIndex].startCorner].push_back(curveIndex);
+        if (ends[curveIndex].endCorner != ends[curveIndex].startCorner)
+            curvesAtCorner[ends[curveIndex].endCorner].push_back(curveIndex);
     }
+
+    std::vector<std::string> cornerIds;
+    std::vector<Eigen::AlignedBox3d> cornerBoxes;
+    for (auto& [cornerId, pointIndex] : discretization.cornerIdToPointIndexMap)
+    {
+        cornerIds.push_back(cornerId);
+        cornerBoxes.emplace_back(discretization.points[pointIndex]);
+    }
+    BoundingBoxTree cornerTree(cornerBoxes);
 
     std::map<std::string, Ball> corners;
     for (auto& [cornerId, cornerSize] : size)
     {
         auto& point = discretization.points[discretization.cornerIdToPointIndexMap.at(cornerId)];
         double nearest = std::numeric_limits<double>::max();
-        for (auto& [otherId, otherIndex] : discretization.cornerIdToPointIndexMap)
-            if (otherId != cornerId)
-                nearest = std::min(nearest, (discretization.points[otherIndex] - point).norm());
-        auto floor = tangentCornerFloor(cornerId, curves, ends, cornerSize);
+        cornerTree.visitWithin(point, nearest, [&](std::size_t otherIndex)
+                               {
+            if (cornerIds[otherIndex] != cornerId)
+                nearest = std::min(nearest, (cornerBoxes[otherIndex].min() - point).norm()); });
+        auto floor = tangentCornerFloor(cornerId, curvesAtCorner.at(cornerId), curves, ends, cornerSize);
         auto surfaceCapRadius = surfaceCapRadiusAt(cap, point, {cornerId});
         auto largestRadius = std::min(nearest / 3.0, flooredCap(cap, point, surfaceCapRadius));
         auto radius = std::max(std::min(std::max(cornerSize, floor), largestRadius), cap.floor);
