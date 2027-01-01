@@ -320,7 +320,12 @@ bisection step was a global CAD point projection: on a Bezier surface that was
 bisection's own resolution (≤ 2.6e-10 on every model).
 It is accepted only within the surface's trimmed patch — the tessellation and
 the Newton solve both work on the untrimmed surface, and on the bracket two flange
-planes extended past their faces intersect. The accepted crossing is the centre
+planes extended past their faces intersect. The check uses the parameters Newton's
+method ended on. Projecting the crossing to get them again took most of the
+refinement time on spline surfaces, and accepted crossings just outside the face: on a surface
+that ends there, the projection stops at the end of its range (OPE-312). Only
+the tessellation's own crossing, used when Newton finds none, is projected, as it is
+not exactly on the surface. The accepted crossing is the centre
 of the facet's **surface Delaunay ball**, the refinement point.
 
 ### Surface tessellation as an exact oracle
