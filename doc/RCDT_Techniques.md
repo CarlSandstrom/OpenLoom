@@ -288,7 +288,10 @@ Placement:
   must hold along the whole dropped curve: each of its samples must lie within
   1/20 of the minimum feature width of the surface's other curves. A wide face
   with a hole close to its edge is narrow at one spot only, and merging it
-  would drop a real edge. The surface joins
+  would drop a real edge. Joins add up, so a join is also refused when the
+  group it makes would hold any other edge longer than that 1/20: the top and
+  the front of a box with a thin saw cut may not both join the same wall of the
+  cut, or the box's own edge between them is lost. The surface joins
   one neighbour only, so the crease between its two sides stays, and only one
   it meets at 80 degrees or more along at least 10 widths. The AN4-7A bolt has
   ledges 0.00012 wide along its thread, at 150 degrees to one side and 90 to

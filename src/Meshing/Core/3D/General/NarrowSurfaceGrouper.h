@@ -62,7 +62,10 @@ struct NarrowSurfaceGrouping
  *    only where its width was measured: every sample of them lies within the
  *    width limit of the label's boundary curves not shared with the
  *    neighbour. Curves inside the label, such as seams, do not count. A
- *    wide face with a hole close to its edge fails this.
+ *    wide face with a hole close to its edge fails this;
+ *  - bring no other edge longer than the width limit inside the group the
+ *    join makes. Two wide faces that join the same wall of a thin cut would
+ *    otherwise lose the real edge between them.
  *
  * The joins between flat neighbours come first, then the others, each in
  * narrow-id order. One that would put two caller composites in one group is

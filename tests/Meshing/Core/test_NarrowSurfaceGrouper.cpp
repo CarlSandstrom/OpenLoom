@@ -47,6 +47,12 @@ constexpr double PRISM_WIDTH = 10.0;
 constexpr double WALL_HEIGHT = 5.0;
 constexpr double PRISM_MINIMUM_FEATURE_WIDTH = 0.02;
 
+/// The thin slots are cut into the top of a box of 10. Their width is
+/// negligible at this minimum feature width.
+constexpr double SLOT_WIDTH = 0.0005;
+constexpr double SLOT_BOTTOM = 5.0;
+constexpr double SLOTTED_BOX_MINIMUM_FEATURE_WIDTH = 0.036;
+
 struct Box
 {
     double width;
@@ -126,6 +132,25 @@ std::vector<std::string> sorted(std::vector<std::string> ids)
 {
     std::ranges::sort(ids);
     return ids;
+}
+
+/// A box of 10 with a slot in the plane x = 5, from y = slotFront to slotBack.
+/// A slot that starts before y = 0 is open at the front.
+TopoDS_Shape boxWithThinSlot(double slotFront, double slotBack)
+{
+    auto slot = BRepPrimAPI_MakeBox(gp_Pnt(5.0, slotFront, SLOT_BOTTOM),
+                                    gp_Pnt(5.0 + SLOT_WIDTH, slotBack, HEIGHT + 1.0));
+    return BRepAlgoAPI_Cut(fusedBoxes({{10.0, HEIGHT}}), slot.Shape()).Shape();
+}
+
+std::vector<NarrowSurface3D> slotWide(const std::vector<std::string>& surfaceIds)
+{
+    std::vector<NarrowSurface3D> narrowSurfaces;
+    for (auto& surfaceId : surfaceIds)
+    {
+        narrowSurfaces.push_back({surfaceId, SLOT_WIDTH, {}});
+    }
+    return narrowSurfaces;
 }
 
 NarrowSurface3D strip(const std::string& surfaceId)
@@ -235,6 +260,54 @@ TEST(NarrowSurfaceGrouperTest, LeavesWideFacePinchedAtOneSpotUnmerged)
     EXPECT_TRUE(grouping.composites.empty());
     ASSERT_EQ(grouping.unmergedNarrowSurfaces.size(), 1u);
     EXPECT_EQ(grouping.unmergedNarrowSurfaces[0].surfaceId, top);
+}
+
+// The slot, open at the front, cuts the top and the front into faces that are
+// negligibly narrow along it. Both could join the same wall of the slot, and
+// the box's own edge between them would then be dropped.
+TEST(NarrowSurfaceGrouperTest, KeepsEdgeBetweenFacesCutByTheSameSlot)
+{
+    constexpr double SLOT_BACK = 5.0;
+    Readers::TopoDS_ShapeConverter converter(boxWithThinSlot(-1.0, SLOT_BACK));
+    auto slotCenterX = 5.0 + 0.5 * SLOT_WIDTH;
+    auto top = surfaceAt(converter, {5.0, 5.0, HEIGHT});
+    auto front = surfaceAt(converter, {5.0, 0.0, 0.5 * HEIGHT});
+    auto slotBottom = surfaceAt(converter, {slotCenterX, 0.5 * SLOT_BACK, SLOT_BOTTOM});
+    auto slotEnd = surfaceAt(converter, {slotCenterX, SLOT_BACK, 0.5 * (SLOT_BOTTOM + HEIGHT)});
+
+    auto grouping = NarrowSurfaceGrouper::group(converter.getGeometryCollection(), converter.getTopology(),
+                                                slotWide({top, front, slotBottom, slotEnd}),
+                                                SLOTTED_BOX_MINIMUM_FEATURE_WIDTH);
+
+    EXPECT_FALSE(grouping.composites.empty());
+    for (auto& composite : grouping.composites)
+    {
+        EXPECT_FALSE(std::ranges::includes(composite.surfaceIds, sorted({top, front})));
+    }
+}
+
+// The same slot closed at both ends: only edges as short as the slot is wide
+// lie between the faces that join its wall, so all of them join it.
+TEST(NarrowSurfaceGrouperTest, MergesFacesAroundBlindSlotWithOneWall)
+{
+    constexpr double SLOT_FRONT = 2.5;
+    constexpr double SLOT_BACK = 7.5;
+    Readers::TopoDS_ShapeConverter converter(boxWithThinSlot(SLOT_FRONT, SLOT_BACK));
+    auto slotCenterX = 5.0 + 0.5 * SLOT_WIDTH;
+    auto slotCenterZ = 0.5 * (SLOT_BOTTOM + HEIGHT);
+    auto top = surfaceAt(converter, {5.0, 5.0, HEIGHT});
+    auto slotBottom = surfaceAt(converter, {slotCenterX, 5.0, SLOT_BOTTOM});
+    auto slotFront = surfaceAt(converter, {slotCenterX, SLOT_FRONT, slotCenterZ});
+    auto slotEnd = surfaceAt(converter, {slotCenterX, SLOT_BACK, slotCenterZ});
+    auto wall = surfaceAt(converter, {5.0 + SLOT_WIDTH, 5.0, slotCenterZ});
+
+    auto grouping = NarrowSurfaceGrouper::group(converter.getGeometryCollection(), converter.getTopology(),
+                                                slotWide({top, slotBottom, slotFront, slotEnd}),
+                                                SLOTTED_BOX_MINIMUM_FEATURE_WIDTH);
+
+    ASSERT_EQ(grouping.composites.size(), 1u);
+    EXPECT_EQ(grouping.composites[0].surfaceIds, sorted({top, slotBottom, slotFront, slotEnd, wall}));
+    EXPECT_TRUE(grouping.unmergedNarrowSurfaces.empty());
 }
 
 // A slot in a cylinder's side runs 0.0005 from the seam. The seam lies inside
