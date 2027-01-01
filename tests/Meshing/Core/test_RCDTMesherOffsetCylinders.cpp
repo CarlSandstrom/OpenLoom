@@ -103,7 +103,7 @@ TEST(RCDTMesherOffsetCylindersTest, AutomaticCompositesHaveNoBoundaryDefects)
     EXPECT_EQ(meshed.defects.automaticComposites.size(), 2u);
 }
 
-// Characterises the problem composites solve.
+// Characterises the problem composites solve, with the automatic ones off.
 TEST(RCDTMesherOffsetCylindersTest, WithoutCompositeHasBoundaryDefects)
 {
     Readers::TopoDS_ShapeConverter converter(TestSupport::buildOffsetCylindersSolid());

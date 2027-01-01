@@ -49,15 +49,15 @@ struct NarrowSurfaceGrouping
  * A narrow label joins all its flat plain-surface neighbours and the flattest
  * of its flat caller composites (ties by id).
  *
- * One with no flat neighbour, at most NEGLIGIBLE_WIDTH_FRACTION of the minimum
- * feature width wide, joins the single neighbour it meets at the largest angle
- * (ties by id). The mesh may then cut across it, which moves the boundary by
- * about its width at most. It joins one neighbour only, because joining both
- * sides would drop the real crease between them. To qualify, the curves the two
- * share, and no third surface does, must be at least
- * MINIMUM_SHARED_LENGTH_PER_WIDTH widths long in all, which leaves out the
- * neighbours at its short ends, and the angle at least SHARP_FOLD_DEGREES,
- * below which the merge would hide a sharp fold.
+ * A narrow label with no flat neighbour joins the single neighbour it meets at
+ * the largest angle (ties by id) when it is at most NEGLIGIBLE_WIDTH_FRACTION
+ * of the minimum feature width wide. The mesh may then cut across it. Joining
+ * both sides would drop the real crease between them. The neighbour must
+ *  - share curves of at least MINIMUM_SHARED_LENGTH_PER_WIDTH widths in all,
+ *    which leaves out those at the label's short ends. Curves that a third
+ *    surface shares do not count, since a composite keeps them;
+ *  - meet it at MINIMUM_MERGE_ANGLE_DEGREES or more. That lets right-angle
+ *    steps through with a margin and leaves sharp folds alone.
  *
  * Joins are made in narrow-id order; one that would put two caller composites
  * in one group is skipped, with a warning. A group keeps its caller composite's
@@ -70,7 +70,7 @@ public:
     static constexpr double FLATNESS_TOLERANCE_DEGREES = 10.0;
     static constexpr double NEGLIGIBLE_WIDTH_FRACTION = 1.0 / 20.0;
     static constexpr double MINIMUM_SHARED_LENGTH_PER_WIDTH = 10.0;
-    static constexpr double SHARP_FOLD_DEGREES = 80.0;
+    static constexpr double MINIMUM_MERGE_ANGLE_DEGREES = 80.0;
 
     static NarrowSurfaceGrouping group(const Geometry3D::GeometryCollection3D& geometry,
                                        const Topology3D::Topology3D& topology,

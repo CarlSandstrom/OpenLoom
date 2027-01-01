@@ -17,7 +17,6 @@
 #include <ranges>
 #include <set>
 #include <string>
-#include <utility>
 
 namespace Meshing
 {
@@ -49,7 +48,7 @@ struct MeasuredNeighbour
 {
     std::string labelId;
     double wedgeAngle;
-    double droppableLength;
+    double lengthSharedByOnlyTwoSurfaces;
 };
 
 LabelIndex indexLabels(const Topology3D::Topology3D& topology);
@@ -205,11 +204,11 @@ std::optional<double> smallestWedgeAngle(const Geometry3D::GeometryCollection3D&
     return smallest;
 }
 
-// Without the edges that bound a third surface too: a composite of the two
-// neighbours would keep those, so they do not connect it.
-double droppableLength(const Geometry3D::GeometryCollection3D& geometry,
-                       const Topology3D::Topology3D& topology,
-                       const std::vector<SharedEdge>& sharedEdges)
+// An edge that bounds a third surface too does not count: a composite of the
+// two neighbours would keep it, so it does not connect them.
+double lengthSharedByOnlyTwoSurfaces(const Geometry3D::GeometryCollection3D& geometry,
+                                     const Topology3D::Topology3D& topology,
+                                     const std::vector<SharedEdge>& sharedEdges)
 {
     double length = 0.0;
     for (auto& shared : sharedEdges)
@@ -231,7 +230,7 @@ std::vector<MeasuredNeighbour> measureNeighbours(const Geometry3D::GeometryColle
     for (auto& [neighbourId, sharedEdges] : sharedEdgesByNeighbour(topology, narrow.surfaceId, memberIds))
     {
         auto angle = smallestWedgeAngle(geometry, sharedEdges, PROBE_DISTANCE_PER_WIDTH * narrow.width);
-        if (angle) neighbours.push_back({neighbourId, *angle, droppableLength(geometry, topology, sharedEdges)});
+        if (angle) neighbours.push_back({neighbourId, *angle, lengthSharedByOnlyTwoSurfaces(geometry, topology, sharedEdges)});
     }
     return neighbours;
 }
@@ -262,8 +261,8 @@ std::optional<std::string> flattestNeighbourAlongLongSides(const std::vector<Mea
     std::optional<MeasuredNeighbour> flattest;
     for (auto& neighbour : neighbours)
     {
-        if (neighbour.droppableLength < NarrowSurfaceGrouper::MINIMUM_SHARED_LENGTH_PER_WIDTH * narrowWidth) continue;
-        if (neighbour.wedgeAngle < NarrowSurfaceGrouper::SHARP_FOLD_DEGREES) continue;
+        if (neighbour.lengthSharedByOnlyTwoSurfaces < NarrowSurfaceGrouper::MINIMUM_SHARED_LENGTH_PER_WIDTH * narrowWidth) continue;
+        if (neighbour.wedgeAngle < NarrowSurfaceGrouper::MINIMUM_MERGE_ANGLE_DEGREES) continue;
         if (!flattest || neighbour.wedgeAngle > flattest->wedgeAngle) flattest = neighbour;
     }
     if (!flattest) return std::nullopt;

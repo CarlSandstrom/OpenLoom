@@ -212,7 +212,7 @@ TEST(NarrowSurfaceGrouperTest, LeavesWiderLedgeUnmerged)
     EXPECT_EQ(grouping.unmergedNarrowSurfaces[0].surfaceId, ledge);
 }
 
-// A strip as long as the prism is deep, flat to neither side. The flatter
+// The top edge face of a thin plate, at 90° to both sides. The flatter
 // neighbour, at 120°, lies across its short end, so it is not a candidate.
 TEST(NarrowSurfaceGrouperTest, IgnoresFlatterNeighbourAtShortEnd)
 {
