@@ -49,10 +49,10 @@ std::optional<Point3D> projectToSurface(const Point3D& point,
     return surface.getPoint(uv->x(), uv->y());
 }
 
-std::optional<Point3D> findSurfaceCrossing(const Point3D& segmentStart,
-                                           const Point3D& segmentEnd,
-                                           const Geometry3D::ISurface3D& surface,
-                                           const Point2D& seedUV)
+std::optional<SurfaceCrossing> findSurfaceCrossing(const Point3D& segmentStart,
+                                                   const Point3D& segmentEnd,
+                                                   const Geometry3D::ISurface3D& surface,
+                                                   const Point2D& seedUV)
 {
     Vector3D direction = segmentEnd - segmentStart;
     double squaredLength = direction.squaredNorm();
@@ -71,7 +71,7 @@ std::optional<Point3D> findSurfaceCrossing(const Point3D& segmentStart,
         {
             if (parameter < 0.0 || parameter > 1.0)
                 return std::nullopt;
-            return segmentStart + parameter * direction;
+            return SurfaceCrossing{segmentStart + parameter * direction, uv};
         }
 
         Eigen::Matrix3d jacobian;
