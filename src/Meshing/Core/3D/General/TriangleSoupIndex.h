@@ -57,6 +57,10 @@ public:
     /// floating point from the triangle's plane.
     std::vector<Crossing> findCrossings(const Point3D& a, const Point3D& b, const Point3D& target) const;
 
+    /// A box that every segment findCrossings() finds a crossing for meets, with
+    /// room for rounding in the caller's own test. Empty for an empty soup.
+    Eigen::AlignedBox3d getBounds() const;
+
 private:
     struct BoundedTriangle
     {

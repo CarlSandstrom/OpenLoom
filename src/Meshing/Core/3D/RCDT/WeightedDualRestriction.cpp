@@ -61,8 +61,15 @@ WeightedDualRestriction::WeightedDualRestriction(const Geometry3D::GeometryColle
     for (auto& surfaceId : topology.getAllSurfaceIds())
     {
         auto surface = geometry.getSurface(surfaceId);
-        if (surface) surfaceTessellations_[surfaceId].build(*surface, cellSize);
+        if (!surface) continue;
+        surfaces_.push_back({surfaceId, {}});
+        surfaces_.back().tessellation.build(*surface, cellSize);
     }
+
+    std::vector<Eigen::AlignedBox3d> bounds;
+    for (auto& surface : surfaces_)
+        bounds.push_back(surface.tessellation.getBounds());
+    surfaceTree_ = BoundingBoxTree(bounds);
 }
 
 std::optional<RestrictedFacet> WeightedDualRestriction::restrict(const FaceKey& face,
@@ -93,15 +100,15 @@ std::optional<RestrictedFacet> WeightedDualRestriction::restrict(const FaceKey& 
         SurfaceTessellation::Crossing crossing;
     };
     std::vector<SurfaceCrossing> crossings;
-    for (auto& [surfaceId, tessellation] : surfaceTessellations_)
-    {
+    surfaceTree_.visitAlongSegment(*dualStart, *dualEnd, [&](std::size_t surfaceIndex)
+                                   {
+        auto& [surfaceId, tessellation] = surfaces_[surfaceIndex];
         for (auto& crossing : tessellation.findCrossings(*dualStart, *dualEnd, *faceCenter))
         {
             crossings.push_back({(crossing.point - *faceCenter).squaredNorm(), &surfaceId, crossing});
-        }
-    }
+        } });
     // Stable and by surface id among equally near ones, so that the order does not
-    // depend on the map's.
+    // depend on the tree's.
     std::stable_sort(crossings.begin(), crossings.end(), [](const auto& left, const auto& right)
                      { return std::tie(left.squaredDistance, *left.surfaceId) <
                               std::tie(right.squaredDistance, *right.surfaceId); });

@@ -98,6 +98,16 @@ std::vector<TriangleSoupIndex::Crossing> TriangleSoupIndex::findCrossings(const 
     return crossings;
 }
 
+Eigen::AlignedBox3d TriangleSoupIndex::getBounds() const
+{
+    if (triangles_.empty()) return {};
+
+    // cellsAlongSegment clips to the grid grown by one tolerance; the second
+    // one covers the rounding of both clips.
+    Point3D margin = Point3D::Constant(2.0 * tolerance_);
+    return {gridMin_ - margin, gridMax_ + margin};
+}
+
 std::vector<size_t> TriangleSoupIndex::trianglesNearSegment(const Point3D& a, const Point3D& b) const
 {
     Point3D boundsMin = a.cwiseMin(b);

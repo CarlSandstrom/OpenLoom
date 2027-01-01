@@ -72,6 +72,10 @@ public:
                                         const Point3D& segmentEnd,
                                         const Point3D& target) const;
 
+    /// A box that every segment crossing this tessellation meets; empty when it
+    /// has no triangles.
+    Eigen::AlignedBox3d getBounds() const { return triangles_.getBounds(); }
+
 private:
     TriangleSoupIndex triangles_;
     std::vector<std::array<Point2D, 3>> triangleParameters_; // indexed like the soup's triangles
