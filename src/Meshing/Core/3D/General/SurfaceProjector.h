@@ -43,6 +43,14 @@ std::optional<double> signedDistance(const Point3D& point, const Geometry3D::ISu
 std::optional<Point3D> projectToSurface(const Point3D& point,
                                         const Geometry3D::ISurface3D& surface);
 
+/// Where a segment crosses a surface: the point, and its parameters there.
+/// On a periodic surface they may lie a period outside the surface's own range.
+struct SurfaceCrossing
+{
+    Point3D point;
+    Point2D uv;
+};
+
 /// Finds where @p surface crosses the segment [segmentStart, segmentEnd] — the
 /// restricted Voronoi vertex for a face whose dual Voronoi edge runs between
 /// the two. Solves segmentStart + t (segmentEnd - segmentStart) = S(u, v) by
@@ -54,10 +62,10 @@ std::optional<Point3D> projectToSurface(const Point3D& point,
 /// an ordinary outcome, not a caller error: restriction is decided by an
 /// independent tessellation crossing test, and WeightedDualRestriction then
 /// keeps the tessellation's own crossing.
-std::optional<Point3D> findSurfaceCrossing(const Point3D& segmentStart,
-                                           const Point3D& segmentEnd,
-                                           const Geometry3D::ISurface3D& surface,
-                                           const Point2D& seedUV);
+std::optional<SurfaceCrossing> findSurfaceCrossing(const Point3D& segmentStart,
+                                                   const Point3D& segmentEnd,
+                                                   const Geometry3D::ISurface3D& surface,
+                                                   const Point2D& seedUV);
 
 } // namespace SurfaceProjector
 

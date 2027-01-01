@@ -181,9 +181,10 @@ TEST_F(SurfaceProjectorTest, FindSurfaceCrossing_ObliqueSegment_LandsOnSurfaceAn
     const auto crossing = SurfaceProjector::findSurfaceCrossing(segmentStart, segmentEnd, cylinder, seedUV);
 
     ASSERT_TRUE(crossing.has_value());
-    EXPECT_NEAR(std::hypot(crossing->x(), crossing->y()), RADIUS, 1e-12);
+    EXPECT_NEAR(std::hypot(crossing->point.x(), crossing->point.y()), RADIUS, 1e-12);
     const Vector3D direction = segmentEnd - segmentStart;
-    EXPECT_NEAR(direction.cross(*crossing - segmentStart).norm(), 0.0, 1e-12);
+    EXPECT_NEAR(direction.cross(crossing->point - segmentStart).norm(), 0.0, 1e-12);
+    EXPECT_NEAR((cylinder.getPoint(crossing->uv.x(), crossing->uv.y()) - crossing->point).norm(), 0.0, 1e-12);
 }
 
 TEST_F(SurfaceProjectorTest, FindSurfaceCrossing_CrossingOffSegment_ReturnsNullopt)
