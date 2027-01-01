@@ -91,6 +91,28 @@ restriction test needs is always defined. It is removed at the end, by
 
 ## 2. Deciding where points go before meshing
 
+### Closing slits, refusing other coincident surfaces
+`Core/3D/General/CoincidentSurfaceFinder`, `Topology/SlitTopologyBuilder`
+
+Where two CAD surfaces lie on each other, a mesh point is on both, so the
+same-patch criterion can never be met and refinement goes on until the
+insertion cap (OPE-301). `RCDTMesher` therefore looks for such surfaces before
+anything else, by sampling each one and projecting the samples onto the
+surfaces near them. The tolerance is 1e-6 of the bounding-box diagonal.
+
+Two identical surfaces facing opposite ways, with matching boundaries and at
+least one shared edge, are a **slit**: a cut of zero thickness into one solid.
+It is closed in the topology: the two surfaces are dropped, and the coincident
+edges and corners on either side are joined. The CAD geometry stays as it is.
+The hex bolt has 13 of them. Each is listed in
+`BoundaryDefectReport3D::removedSlits`; with
+`SurfaceMesh3DQualitySettings::removeSlits` off, a slit is refused instead.
+
+The shared edge tells a slit from two equal solids stacked on each other, which
+match in every other way and must not be merged. Those, and every other pair of
+coincident surfaces, are refused, naming the surfaces. An overlap smaller than
+the sample spacing can be missed, and then meshes as badly as before.
+
 ### Boundary discretization
 `Core/3D/General/BoundaryDiscretizer3D`
 
