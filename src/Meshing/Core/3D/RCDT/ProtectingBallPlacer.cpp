@@ -474,6 +474,7 @@ bool shrinkConflictingBalls(const std::vector<BallEntry>& balls,
     for (std::size_t i = 0; i < balls.size(); ++i)
     {
         auto& ball0 = *balls[i].second;
+        // The boxes include the other balls' radii, so this finds every ball that meets ball0.
         auto searchRadius = ball0.radius;
         ballTree.visitWithin(ball0.point, searchRadius, [&](std::size_t j)
                              {

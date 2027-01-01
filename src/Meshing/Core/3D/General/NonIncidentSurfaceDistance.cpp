@@ -96,7 +96,8 @@ double NonIncidentSurfaceDistance::distance(const Point3D& point, const std::vec
     }
     auto isIncident = [&](std::size_t surfaceIndex)
     { return incidentSurfaces.contains(surfaceIndex); };
-    // By index in tree_. An edge is constraining while any surface it bounds is.
+    // Constraining: a surface that counts, containing no named corner, or an edge
+    // bounding such a surface. By index in tree_.
     auto isConstraining = [&](std::size_t index)
     {
         if (index >= edges_.size()) return !isIncident(index - edges_.size());
@@ -113,6 +114,7 @@ double NonIncidentSurfaceDistance::distance(const Point3D& point, const std::vec
                                                     nearestSampleDistance(edges_[index].samples, point) :
                                                     nearestSampleDistance(surfaces_[index - edges_.size()].samples, point)); });
 
+    // Only the final bound tells which items have samples worth refining.
     std::vector<std::size_t> candidates;
     tree_.visitWithin(point, best, [&](std::size_t index)
                       {
