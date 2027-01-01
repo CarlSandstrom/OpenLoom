@@ -52,6 +52,8 @@ set(TEST_SOURCES
     Meshing/Core/SaddleShape.cpp
     Meshing/Core/OffsetCylindersShape.cpp
     Meshing/Core/ThinCapBox.cpp
+    Meshing/Core/CoincidentFaceShapes.cpp
+    Meshing/Core/test_CoincidentSurfaceFinder.cpp
     Meshing/Core/test_RCDTMesherOffsetCylinders.cpp
     Meshing/Core/test_RCDTMesherSteppedCylinder.cpp
     Meshing/Core/test_RCDTMesherZFold.cpp
@@ -87,6 +89,7 @@ set(TEST_SOURCES
     Topology/test_Edge.cpp
     Topology/test_Surface.cpp
     Topology/test_CompositeTopologyBuilder.cpp
+    Topology/test_SlitTopologyBuilder.cpp
     
     # Reader tests
     Readers/test_OpenCascadeGeometryCollection.cpp
