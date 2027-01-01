@@ -282,7 +282,14 @@ Placement:
   `compositeNarrowSurfaces`): the curve between them is then internal and
   gets no balls, so there is nothing narrower than the floor left to protect.
   On `Flanged_Housing.step` that cut the surface mismatches from 1,363 to 145
-  (OPE-257). A narrow surface at a fold has no flat neighbour and stays
+  (OPE-257). A surface at most 1/20 of the minimum feature width wide with no
+  flat neighbour is merged with its flattest one instead: the mesh may cut
+  across it, which moves the boundary by about its width at most. It joins
+  one neighbour only, so the crease between its two sides stays, and only one
+  it meets at 80 degrees or more along at least 10 widths. The AN4-7A bolt has
+  ledges 0.00012 wide along its thread, at 150 degrees to one side and 90 to
+  the other; merging them cut its surface mismatches from 8,769 to 94
+  (OPE-304). Any other narrow surface at a fold stays
   reported. A ball whose surface cap is below the floor (a surface sharing
   no corner with it is closer than two floors) is recorded as floored, and a
   boundary defect on an edge with such a node carries
