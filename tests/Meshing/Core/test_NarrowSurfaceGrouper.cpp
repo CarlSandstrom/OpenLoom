@@ -223,6 +223,7 @@ TEST(NarrowSurfaceGrouperTest, LeavesWideFacePinchedAtOneSpotUnmerged)
     constexpr double GAP = 0.0005;
     constexpr double RADIUS = 1.0;
     constexpr double MINIMUM_FEATURE_WIDTH = 0.036;
+    static_assert(GAP < NarrowSurfaceGrouper::NEGLIGIBLE_WIDTH_FRACTION * MINIMUM_FEATURE_WIDTH);
     gp_Ax2 holeAxis(gp_Pnt(10.0 - RADIUS - GAP, 5.0, 5.0), gp_Dir(0.0, 0.0, 1.0));
     BRepAlgoAPI_Cut box(fusedBoxes({{10.0, HEIGHT}}), BRepPrimAPI_MakeCylinder(holeAxis, RADIUS, HEIGHT).Shape());
     Readers::TopoDS_ShapeConverter converter(box.Shape());
@@ -234,6 +235,27 @@ TEST(NarrowSurfaceGrouperTest, LeavesWideFacePinchedAtOneSpotUnmerged)
     EXPECT_TRUE(grouping.composites.empty());
     ASSERT_EQ(grouping.unmergedNarrowSurfaces.size(), 1u);
     EXPECT_EQ(grouping.unmergedNarrowSurfaces[0].surfaceId, top);
+}
+
+// A slot in a cylinder's side runs 0.0005 from the seam. The seam lies inside
+// the side, so the side is not narrow there and keeps its edge with the slot.
+TEST(NarrowSurfaceGrouperTest, LeavesCylinderWithSlotBesideItsSeamUnmerged)
+{
+    constexpr double GAP = 0.0005;
+    constexpr double RADIUS = 10.0;
+    constexpr double MINIMUM_FEATURE_WIDTH = 0.036;
+    static_assert(GAP < NarrowSurfaceGrouper::NEGLIGIBLE_WIDTH_FRACTION * MINIMUM_FEATURE_WIDTH);
+    auto slot = BRepPrimAPI_MakeBox(gp_Pnt(RADIUS - 1.0, GAP, 2.0), gp_Pnt(RADIUS + 1.0, 1.0, 7.0)).Shape();
+    BRepAlgoAPI_Cut cylinder(BRepPrimAPI_MakeCylinder(RADIUS, HEIGHT).Shape(), slot);
+    Readers::TopoDS_ShapeConverter converter(cylinder.Shape());
+    auto side = surfaceAt(converter, {-RADIUS, 0.0, 0.5 * HEIGHT});
+
+    auto grouping = NarrowSurfaceGrouper::group(converter.getGeometryCollection(), converter.getTopology(),
+                                                {{side, GAP, {}}}, MINIMUM_FEATURE_WIDTH);
+
+    EXPECT_TRUE(grouping.composites.empty());
+    ASSERT_EQ(grouping.unmergedNarrowSurfaces.size(), 1u);
+    EXPECT_EQ(grouping.unmergedNarrowSurfaces[0].surfaceId, side);
 }
 
 // The top edge face of a thin plate, at 90° to both sides. The flatter

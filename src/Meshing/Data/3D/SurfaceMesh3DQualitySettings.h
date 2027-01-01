@@ -61,7 +61,8 @@ struct SurfaceMesh3DQualitySettings
     /// neighbours it continues flat, as a composite surface, before the
     /// boundary is protected. A surface of negligible width with no flat
     /// neighbour is merged with the flattest neighbour along its long sides,
-    /// unless they meet at a sharp fold. NarrowSurfaceGrouper sets the limits.
+    /// if it is that narrow all along them and they do not meet at a sharp
+    /// fold. NarrowSurfaceGrouper sets the limits.
     /// The CAD geometry is untouched. A narrow surface that fits neither rule
     /// stays as it is and stays reported.
     bool compositeNarrowSurfaces = true;
