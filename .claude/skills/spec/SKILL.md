@@ -48,10 +48,9 @@ Keep the ticket's original text and add the spec below it as HTML, under `<h2>Sp
 3. **Affected paths**: a `<ul>` with one path under `src/`, `tests/`, `scripts/` or `doc/` per item, in `<code>`, files where known, otherwise directories. Later `/spec` runs compare these to avoid conflicts.
 4. **Design**: current code that matters with real paths and symbols, signatures, data flow, invariants. Give the decisions and the reasons.
 5. **Acceptance criteria**: executable checks only. Each is a command to run or a test to add, with the expected result.
-6. **Required tests**: a `ctest -R` regular expression for the slow tests that must pass besides the ones `scripts/test-affected.sh` picks, or "none". Name `StepRingNarrowerThanTessellationCell` (9 min) or `SettlesAtMinimumSize` (3 min) only if the change is about what they check.
-7. **Goldens allowed to change**: the models whose goldens may be re-blessed and why, or "none".
-8. **Assumptions**: every decision you took that I did not state. "None" is rarely true.
-9. **Implementation steps**: small, ordered, each committable alone, each with the check that shows it worked.
+6. **Goldens allowed to change**: the models whose goldens may be re-blessed and why, or "none".
+7. **Assumptions**: every decision you took that I did not state. "None" is rarely true.
+8. **Implementation steps**: small, ordered, each committable alone, each with the check that shows it worked.
 
 A refactor step must not carry a bug fix or a tolerance change. Never invent requirements, figures or decisions.
 

@@ -16,7 +16,7 @@
 - Examples: `src/Examples/*.cc` link every core library plus OpenCascade/VTK (see `src/Examples/CMakeLists.txt`) and are the fastest way to exercise end-to-end workflows outside tests.
 
 ## Build & Test Workflow
-- Configure once with `cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug` (top-level `CMakeLists.txt` pins Clang and enables `-g3 -O0` flags); rerun when dependencies change.
+- Configure once with `cmake -S . -B build` (top-level `CMakeLists.txt` pins Clang and defaults to `RelWithDebInfo`, `-O2 -g1` with assertions on; pass `-DCMAKE_BUILD_TYPE=Debug` and another folder, `build-debug`, for `-g3 -O0`); rerun when dependencies change.
 - Build everything via `cmake --build build -j$(nproc)`; binaries land under `build/src/...` and `build/tests/runTests`.
 - Run the full GoogleTest suite with `ctest --test-dir build/tests --output-on-failure` or launch `./build/tests/runTests` directly; tests cover geometry primitives, meshing data/core/operations, and integration exporters.
 - Examples depend on OpenCascade + VTK dev packages (`README.md` lists Fedora packages); ensure `OpenCASCADE_DIR` resolves to `$HOME/lib/opencascade/lib/cmake/opencascade` or override before configuring.

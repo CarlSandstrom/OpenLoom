@@ -33,10 +33,10 @@ If the work turns out to need files well outside "Affected paths", that is a wro
 
 ## 3. Test
 
-Run `scripts/test-affected.sh --also '<Required tests from the spec>'` (leave `--also` out if it says "none"), then every acceptance criterion. It can take over ten minutes: run it in the background and wait for it.
+Run `scripts/test-affected.sh`, then every acceptance criterion. If code changed, the script builds and runs the complete test suite and all goldens. Run it in the background and wait for it: the build can take minutes.
 
 - **Never weaken, skip, relabel or delete a test, raise a tolerance or a timeout, or change what a test asserts to get a pass.** If a test contradicts the spec, that is a question: Needs me. Changing a test that the spec names for change is fine.
-- **Goldens.** Compare the models `refactor-check.sh` reports as CHANGED with the spec's "Goldens allowed to change". If all of them are allowed, run `TIER=<the tier test-affected used> ./scripts/refactor-check.sh --accept`, commit that alone, and describe the change in the report (node and cell counts before and after). If any other model moved, do not accept: fix the cause or go to Needs me.
+- **Goldens.** Compare the models `refactor-check.sh` reports as CHANGED with the spec's "Goldens allowed to change". If all of them are allowed, run `TIER=full ./scripts/refactor-check.sh --accept`, commit that alone, and describe the change in the report (node and cell counts before and after). If any other model moved, do not accept: fix the cause or go to Needs me.
 
 ## 4. Review
 
@@ -61,7 +61,7 @@ Post one comment on the ticket, then set the state. The comment comes first, so 
 **Ready to merge** — comment headed "Build report", short:
 
 - **Changes**: what and where, branch and commit
-- **Tests**: the commands run and their results, as they were. Say what was not run, always including the two longest tests if they were left out
+- **Tests**: the commands run and their results, as they were. Say what was not run
 - **Goldens**: unchanged, or which models moved and how
 - **Review**: findings fixed, rejected with the reason, left open
 - **Uncertain**: remaining doubts and the decisions you took that the spec does not state

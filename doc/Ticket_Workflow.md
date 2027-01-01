@@ -61,10 +61,10 @@ There is no schedule, because the PC is off at night. `/spec` reminds you when a
 
 ## Tests
 
-- **In `/build`**: `scripts/test-affected.sh` runs all fast tests, the goldens (all of them if library code changed), the slow tests of the area the diff touches (2D or 3D), the suites of changed test files, and the tests the spec names. `--list` shows the choice without running it.
-- **In `/integrate`**: everything, including the two longest tests, which `/build` leaves out unless the spec names them.
+- **In `/build`**: `scripts/test-affected.sh` runs the complete test suite and all goldens (under a minute after the build), or only `scripts/check-docs.sh` if nothing under `src/` or `tests/` and not the top `CMakeLists.txt` changed. `--list` shows which without running it.
+- **In `/integrate`**: the same tests, on all Ready to merge tickets merged together.
 
-`scripts/worktree-build.sh` builds a worktree with 5 jobs (`JOBS=8` changes it, for tests as well) and uses ccache if it is installed (`sudo dnf install ccache`). A worktree's `build/` is about 2.6 GB. Worktrees configured before ccache was installed do not use it until their `build/` is recreated.
+`scripts/worktree-build.sh` builds a worktree with 5 jobs (`JOBS=8` changes it, for tests as well) and uses ccache if it is installed (`sudo dnf install ccache`). A worktree's `build/` is about 320 MB (2.6 GB in Debug). The build is `RelWithDebInfo`, optimized with assertions on; the script configures a `build/` of another type again. `BUILD_TYPE=Debug scripts/worktree-build.sh` gives a Debug build for the debugger. Worktrees configured before ccache was installed do not use it until they are configured again.
 
 ## What unattended sessions may not do
 
