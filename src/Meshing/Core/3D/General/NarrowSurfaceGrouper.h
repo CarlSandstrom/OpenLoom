@@ -57,7 +57,12 @@ struct NarrowSurfaceGrouping
  *    which leaves out those at the label's short ends. Curves that a third
  *    surface shares do not count, since a composite keeps them;
  *  - meet it at MINIMUM_MERGE_ANGLE_DEGREES or more. That lets right-angle
- *    steps through with a margin and leaves sharp folds alone.
+ *    steps through with a margin and leaves sharp folds alone;
+ *  - leave the label narrow along all it would drop: every sample of those
+ *    shared curves lies within NEGLIGIBLE_WIDTH_FRACTION of the minimum
+ *    feature width of the label's boundary curves not shared with it. The
+ *    reported width is the label's smallest, so a wide face with a hole close
+ *    to its edge passes the width limit too.
  *
  * Joins are made in narrow-id order; one that would put two caller composites
  * in one group is skipped, with a warning. A group keeps its caller composite's

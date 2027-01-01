@@ -7,13 +7,17 @@
 #include "Topology/Topology3D.h"
 
 #include <BOPAlgo_Builder.hxx>
+#include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
+#include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <TopoDS_Shape.hxx>
+#include <gp_Ax2.hxx>
+#include <gp_Dir.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
 
@@ -210,6 +214,26 @@ TEST(NarrowSurfaceGrouperTest, LeavesWiderLedgeUnmerged)
     EXPECT_TRUE(grouping.composites.empty());
     ASSERT_EQ(grouping.unmergedNarrowSurfaces.size(), 1u);
     EXPECT_EQ(grouping.unmergedNarrowSurfaces[0].surfaceId, ledge);
+}
+
+// A blind hole 0.0005 from a top edge makes the 10 wide top face negligibly
+// narrow at one spot. Merging it would drop a full-length right-angle edge.
+TEST(NarrowSurfaceGrouperTest, LeavesWideFacePinchedAtOneSpotUnmerged)
+{
+    constexpr double GAP = 0.0005;
+    constexpr double RADIUS = 1.0;
+    constexpr double MINIMUM_FEATURE_WIDTH = 0.036;
+    gp_Ax2 holeAxis(gp_Pnt(10.0 - RADIUS - GAP, 5.0, 5.0), gp_Dir(0.0, 0.0, 1.0));
+    BRepAlgoAPI_Cut box(fusedBoxes({{10.0, HEIGHT}}), BRepPrimAPI_MakeCylinder(holeAxis, RADIUS, HEIGHT).Shape());
+    Readers::TopoDS_ShapeConverter converter(box.Shape());
+    auto top = surfaceAt(converter, {5.0, 5.0, HEIGHT});
+
+    auto grouping = NarrowSurfaceGrouper::group(converter.getGeometryCollection(), converter.getTopology(),
+                                                {{top, GAP, {}}}, MINIMUM_FEATURE_WIDTH);
+
+    EXPECT_TRUE(grouping.composites.empty());
+    ASSERT_EQ(grouping.unmergedNarrowSurfaces.size(), 1u);
+    EXPECT_EQ(grouping.unmergedNarrowSurfaces[0].surfaceId, top);
 }
 
 // The top edge face of a thin plate, at 90° to both sides. The flatter
