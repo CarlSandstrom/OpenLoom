@@ -143,7 +143,7 @@ TopoDS_Shape boxWithThinSlot(double slotFront, double slotBack)
     return BRepAlgoAPI_Cut(fusedBoxes({{10.0, HEIGHT}}), slot.Shape()).Shape();
 }
 
-std::vector<NarrowSurface3D> slotWide(const std::vector<std::string>& surfaceIds)
+std::vector<NarrowSurface3D> narrowAlongSlot(const std::vector<std::string>& surfaceIds)
 {
     std::vector<NarrowSurface3D> narrowSurfaces;
     for (auto& surfaceId : surfaceIds)
@@ -276,7 +276,7 @@ TEST(NarrowSurfaceGrouperTest, KeepsEdgeBetweenFacesCutByTheSameSlot)
     auto slotEnd = surfaceAt(converter, {slotCenterX, SLOT_BACK, 0.5 * (SLOT_BOTTOM + HEIGHT)});
 
     auto grouping = NarrowSurfaceGrouper::group(converter.getGeometryCollection(), converter.getTopology(),
-                                                slotWide({top, front, slotBottom, slotEnd}),
+                                                narrowAlongSlot({top, front, slotBottom, slotEnd}),
                                                 SLOTTED_BOX_MINIMUM_FEATURE_WIDTH);
 
     EXPECT_FALSE(grouping.composites.empty());
@@ -302,7 +302,7 @@ TEST(NarrowSurfaceGrouperTest, MergesFacesAroundBlindSlotWithOneWall)
     auto wall = surfaceAt(converter, {5.0 + SLOT_WIDTH, 5.0, slotCenterZ});
 
     auto grouping = NarrowSurfaceGrouper::group(converter.getGeometryCollection(), converter.getTopology(),
-                                                slotWide({top, slotBottom, slotFront, slotEnd}),
+                                                narrowAlongSlot({top, slotBottom, slotFront, slotEnd}),
                                                 SLOTTED_BOX_MINIMUM_FEATURE_WIDTH);
 
     ASSERT_EQ(grouping.composites.size(), 1u);

@@ -45,7 +45,8 @@ struct LabelGroups
     /// Each label's position in labelIds.
     std::map<std::string, std::size_t> indexById;
 
-    /// Over the positions in labelIds.
+    /// Over the positions in labelIds. Finding a root shortens paths, so even
+    /// functions that only look at the groups take them non-const.
     Common::DisjointSets sets;
 
     /// The caller composite in a group, by the group's root in sets.
@@ -113,8 +114,9 @@ NarrowSurfaceGrouping NarrowSurfaceGrouper::group(const Geometry3D::GeometryColl
 
     auto narrowInIdOrder = narrowSurfaces;
     std::ranges::sort(narrowInIdOrder, {}, &NarrowSurface3D::surfaceId);
-    for (auto& strip :
-         joinFlatNeighbours(geometry, topology, callerComposites, narrowInIdOrder, negligibleWidth, groups))
+    auto stripsWithoutFlatNeighbour =
+        joinFlatNeighbours(geometry, topology, callerComposites, narrowInIdOrder, negligibleWidth, groups);
+    for (auto& strip : stripsWithoutFlatNeighbour)
     {
         auto neighbourId = flattestQualifyingNeighbour(geometry, topology, strip, negligibleWidth, groups);
         if (neighbourId) joinUnlessTwoCallerComposites(groups, strip.narrow.surfaceId, *neighbourId);
@@ -406,22 +408,28 @@ std::set<std::string> labelsGroupedWith(LabelGroups& groups, const std::string& 
     return labelIds;
 }
 
-// The edges inside the group that joining the two labels would make, and
-// inside neither label's group before.
-std::vector<std::string> edgesDroppedByJoin(const Topology3D::Topology3D& topology,
-                                            LabelGroups& groups,
-                                            const std::string& labelId0,
-                                            const std::string& labelId1)
+// The edges that end up inside one group when the two labels' groups are
+// joined, other than those between the two labels themselves.
+std::vector<std::string> otherEdgesDroppedByJoin(const Topology3D::Topology3D& topology,
+                                                 const std::string& narrowId,
+                                                 const MeasuredNeighbour& neighbour,
+                                                 LabelGroups& groups)
 {
-    auto group0 = labelsGroupedWith(groups, labelId0);
-    auto group1 = labelsGroupedWith(groups, labelId1);
-    auto joined = group0;
-    joined.insert(group1.begin(), group1.end());
+    auto narrowGroup = labelsGroupedWith(groups, narrowId);
+    auto neighbourGroup = labelsGroupedWith(groups, neighbour.labelId);
+    auto joinedGroup = narrowGroup;
+    joinedGroup.insert(neighbourGroup.begin(), neighbourGroup.end());
 
-    auto edgeIds = topology.getAllEdgeIds();
-    std::erase_if(edgeIds, [&](const std::string& edgeId)
-                  { return !liesInside(topology, edgeId, joined) || liesInside(topology, edgeId, group0) ||
-                           liesInside(topology, edgeId, group1); });
+    auto isNewlyInside = [&](const std::string& edgeId)
+    {
+        return liesInside(topology, edgeId, joinedGroup) && !liesInside(topology, edgeId, narrowGroup) &&
+               !liesInside(topology, edgeId, neighbourGroup);
+    };
+
+    std::vector<std::string> edgeIds;
+    std::ranges::copy_if(topology.getAllEdgeIds(), std::back_inserter(edgeIds),
+                         [&](const std::string& edgeId)
+                         { return isNewlyInside(edgeId) && !neighbour.droppedEdgeIds.contains(edgeId); });
     return edgeIds;
 }
 
@@ -435,23 +443,17 @@ std::optional<std::string> flattestQualifyingNeighbour(const Geometry3D::Geometr
 {
     auto minimumSharedLength = NarrowSurfaceGrouper::MINIMUM_SHARED_LENGTH_PER_WIDTH * strip.narrow.width;
     auto polylines = sampleEdges(geometry, strip.neighbours);
-    auto dropsOtherEdge = [&](const MeasuredNeighbour& neighbour)
-    {
-        return std::ranges::any_of(
-            edgesDroppedByJoin(topology, groups, strip.narrow.surfaceId, neighbour.labelId),
-            [&](const std::string& edgeId)
-            {
-                return !neighbour.droppedEdgeIds.contains(edgeId) &&
-                       geometry.getEdge(edgeId)->getLength() > negligibleWidth;
-            });
-    };
+    auto isLong = [&](const std::string& edgeId)
+    { return geometry.getEdge(edgeId)->getLength() > negligibleWidth; };
+
     std::optional<MeasuredNeighbour> flattest;
     for (auto& neighbour : strip.neighbours)
     {
         if (neighbour.wedgeAngle < NarrowSurfaceGrouper::MINIMUM_MERGE_ANGLE_DEGREES) continue;
         if (flattest && neighbour.wedgeAngle <= flattest->wedgeAngle) continue;
         if (totalLength(geometry, neighbour.droppedEdgeIds) < minimumSharedLength) continue;
-        if (dropsOtherEdge(neighbour)) continue;
+        if (std::ranges::any_of(otherEdgesDroppedByJoin(topology, strip.narrow.surfaceId, neighbour, groups), isLong))
+            continue;
         if (isNarrowAlongDroppedEdges(neighbour, polylines, negligibleWidth)) flattest = neighbour;
     }
     if (!flattest) return std::nullopt;

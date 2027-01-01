@@ -59,9 +59,9 @@ struct NarrowSurfaceGrouping
  *  - meet it at MINIMUM_MERGE_ANGLE_DEGREES or more. That lets right-angle
  *    steps through with a margin and leaves sharp folds alone;
  *  - share curves along which the label is negligibly narrow all the way, not
- *    only where its width was measured: every sample of them lies within the
- *    width limit of the label's boundary curves not shared with the
- *    neighbour. Curves inside the label, such as seams, do not count. A
+ *    only where its width was measured: every point sampled on them lies
+ *    within the width limit of the label's boundary curves not shared with
+ *    the neighbour. Curves inside the label, such as seams, do not count. A
  *    wide face with a hole close to its edge fails this;
  *  - bring no other edge longer than the width limit inside the group the
  *    join makes. Two wide faces that join the same wall of a thin cut would
