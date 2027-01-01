@@ -39,8 +39,8 @@ struct Slit
  * corner left with no edge.
  *
  * Composites and the seam pairs of the remaining edges are kept; a joined edge
- * that lies inside a composite is dropped. The CAD geometry is untouched. Volumes are not carried over, since Topology3D never
- * reads them.
+ * that lies inside a composite is dropped. The CAD geometry is untouched.
+ * Volumes are not carried over, since Topology3D never reads them.
  *
  * No surface of a slit may be in a composite or in another slit, and no seam
  * twin may be among the coincident edges.

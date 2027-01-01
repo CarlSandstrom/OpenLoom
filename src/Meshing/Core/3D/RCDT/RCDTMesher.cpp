@@ -73,7 +73,7 @@ namespace
 CoincidentSurfaces findCoincidentSurfaces(const Geometry3D::GeometryCollection3D& geometry,
                                           const Topology3D::Topology3D& topology);
 void requireOnlyRemovableSlits(const CoincidentSurfaces& coincident, bool removeSlits);
-void requireSurfacesBesideSlits(const Topology3D::Topology3D& topology, const std::vector<Topology3D::Slit>& slits);
+void requireNotOnlySlits(const Topology3D::Topology3D& topology, const std::vector<Topology3D::Slit>& slits);
 std::unique_ptr<Topology3D::Topology3D> closeSlits(const Topology3D::Topology3D& topology,
                                                    const std::vector<Topology3D::Slit>& slits);
 std::vector<RemovedSlit3D> reportRemovedSlits(const std::vector<Topology3D::Slit>& slits);
@@ -277,7 +277,7 @@ RCDTMesher::PreparedBoundary RCDTMesher::prepareBoundary() const
 
     auto coincident = findCoincidentSurfaces(*geometry_, *topology_);
     requireOnlyRemovableSlits(coincident, qualitySettings_.removeSlits);
-    requireSurfacesBesideSlits(*topology_, coincident.slits);
+    requireNotOnlySlits(*topology_, coincident.slits);
     auto withoutSlits = closeSlits(*topology_, coincident.slits);
     auto& topology = withoutSlits ? *withoutSlits : *topology_;
 
@@ -685,7 +685,7 @@ void requireOnlyRemovableSlits(const CoincidentSurfaces& coincident, bool remove
 
 // A sheet modelled as two identical surfaces that share all their edges is a
 // slit and nothing else. Each surface is in one slit at most.
-void requireSurfacesBesideSlits(const Topology3D::Topology3D& topology, const std::vector<Topology3D::Slit>& slits)
+void requireNotOnlySlits(const Topology3D::Topology3D& topology, const std::vector<Topology3D::Slit>& slits)
 {
     if (slits.empty() || 2 * slits.size() < topology.getAllSurfaceIds().size()) return;
     OPENLOOM_THROW_MESH(INVALID_OPERATION,

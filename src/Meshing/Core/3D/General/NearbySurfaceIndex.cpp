@@ -17,14 +17,14 @@ constexpr int CELLS_PER_DIRECTION = 16;
 // A cell is sampled at its corners and half way between them, where the
 // surface is furthest from the triangles if it bends evenly.
 constexpr int INTERVALS_PER_CELL = 2;
-constexpr int INTERVALS = INTERVALS_PER_CELL * CELLS_PER_DIRECTION;
+constexpr int INTERVALS_PER_DIRECTION = INTERVALS_PER_CELL * CELLS_PER_DIRECTION;
 
 // Safety margins: the distance is measured at those few points only, and a
 // point on the surface is itself only known to within the tolerance.
 constexpr double REACH_PER_DEVIATION = 4.0;
 constexpr double REACH_PER_TOLERANCE = 10.0;
 
-/// The surface at INTERVALS + 1 parameters in each direction, row by row.
+/// The surface at INTERVALS_PER_DIRECTION + 1 parameters in each direction, row by row.
 std::vector<Point3D> samplePoints(const Geometry3D::ISurface3D& surface);
 double distanceToMiddle(const Point3D& point, const Point3D& end0, const Point3D& end1);
 
@@ -44,7 +44,7 @@ NearbySurfaceIndex::NearbySurfaceIndex(const std::vector<const Geometry3D::ISurf
                 {
                     auto row = INTERVALS_PER_CELL * cellRow + rowOffset;
                     auto column = INTERVALS_PER_CELL * cellColumn + columnOffset;
-                    return points[row * (INTERVALS + 1) + column];
+                    return points[row * (INTERVALS_PER_DIRECTION + 1) + column];
                 };
                 auto& corner00 = pointAt(0, 0);
                 auto& corner10 = pointAt(2, 0);
@@ -93,13 +93,13 @@ std::vector<Point3D> samplePoints(const Geometry3D::ISurface3D& surface)
 {
     auto bounds = surface.getParameterBounds();
     std::vector<Point3D> points;
-    for (int row = 0; row <= INTERVALS; ++row)
+    for (int row = 0; row <= INTERVALS_PER_DIRECTION; ++row)
     {
-        for (int column = 0; column <= INTERVALS; ++column)
+        for (int column = 0; column <= INTERVALS_PER_DIRECTION; ++column)
         {
             points.push_back(surface.getPoint(
-                std::lerp(bounds.getUMin(), bounds.getUMax(), static_cast<double>(column) / INTERVALS),
-                std::lerp(bounds.getVMin(), bounds.getVMax(), static_cast<double>(row) / INTERVALS)));
+                std::lerp(bounds.getUMin(), bounds.getUMax(), static_cast<double>(column) / INTERVALS_PER_DIRECTION),
+                std::lerp(bounds.getVMin(), bounds.getVMax(), static_cast<double>(row) / INTERVALS_PER_DIRECTION)));
         }
     }
     return points;

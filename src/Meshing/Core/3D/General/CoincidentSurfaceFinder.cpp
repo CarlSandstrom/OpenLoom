@@ -93,6 +93,7 @@ CoincidentSurfaces CoincidentSurfaceFinder::find(const Geometry3D::GeometryColle
     for (auto& [indices, overlap] : overlaps)
     {
         auto [index, otherIndex] = indices;
+        // Neighbours that meet almost smoothly touch next to the edge they share.
         auto coversHalf = 2 * overlap.sampleCount >= surfaces[index].samples.size();
         if (coversHalf || !shareBoundaryEdge(topology.getSurface(surfaces[index].id),
                                              topology.getSurface(surfaces[otherIndex].id)))
@@ -101,7 +102,7 @@ CoincidentSurfaces CoincidentSurfaceFinder::find(const Geometry3D::GeometryColle
         }
     }
 
-    auto liesWhollyAgainst = [&](std::size_t index, std::size_t otherIndex)
+    auto everySampleFacesOpposite = [&](std::size_t index, std::size_t otherIndex)
     {
         auto overlap = overlaps.find({index, otherIndex});
         return overlap != overlaps.end() && overlap->second.oppositeNormalCount == surfaces[index].samples.size();
@@ -109,18 +110,18 @@ CoincidentSurfaces CoincidentSurfaceFinder::find(const Geometry3D::GeometryColle
 
     CoincidentSurfaces result;
     std::set<std::string> slitSurfaceIds;
+    auto canBeInSlit = [&](const std::string& surfaceId)
+    {
+        return topology.getCompositeSurfaceCollection().getCompositeId(surfaceId) == surfaceId &&
+               !slitSurfaceIds.contains(surfaceId);
+    };
     for (auto [index0, index1] : coincidentPairs)
     {
         std::array<std::string, 2> pair{surfaces[index0].id, surfaces[index1].id};
-        auto canBeInSlit = [&](const std::string& surfaceId)
-        {
-            return topology.getCompositeSurfaceCollection().getCompositeId(surfaceId) == surfaceId &&
-                   !slitSurfaceIds.contains(surfaceId);
-        };
 
         std::optional<std::vector<Topology3D::CoincidentEdges>> coincidentEdges;
-        if (std::ranges::all_of(pair, canBeInSlit) && liesWhollyAgainst(index0, index1) &&
-            liesWhollyAgainst(index1, index0))
+        if (std::ranges::all_of(pair, canBeInSlit) && everySampleFacesOpposite(index0, index1) &&
+            everySampleFacesOpposite(index1, index0))
         {
             coincidentEdges = matchSlitBoundaries(geometry, topology, pair, tolerance);
         }
@@ -278,9 +279,9 @@ std::optional<std::vector<Topology3D::CoincidentEdges>> matchSlitBoundaries(
     { return !topology.getSeamCollection().isSeamTwin(edgeId) && !geometry.getEdge(edgeId)->isDegenerate(); };
     if (!std::ranges::all_of(edgeIds, canMatch) || !std::ranges::all_of(unmatchedIds, canMatch)) return std::nullopt;
 
-    // An edge the two share with other surfaces is where they meet a second
-    // solid, or a closed side; only one they have to themselves is a slit's end.
-    auto isClosedEnd = [&](const std::string& edgeId)
+    // Where a shared edge bounds other surfaces too, the two may separate two
+    // solids; one they have to themselves is the closed end of a slit.
+    auto boundsOnlyThisPair = [&](const std::string& edgeId)
     {
         return std::ranges::all_of(topology.getEdge(edgeId).getAdjacentSurfaceIds(), [&](const std::string& surfaceId)
                                    { return std::ranges::find(surfaceIds, surfaceId) != surfaceIds.end(); });
@@ -293,7 +294,7 @@ std::optional<std::vector<Topology3D::CoincidentEdges>> matchSlitBoundaries(
         auto match = std::ranges::find(unmatchedIds, edgeId);
         if (match != unmatchedIds.end())
         {
-            hasClosedEnd = hasClosedEnd || isClosedEnd(edgeId);
+            hasClosedEnd = hasClosedEnd || boundsOnlyThisPair(edgeId);
             unmatchedIds.erase(match);
             continue;
         }

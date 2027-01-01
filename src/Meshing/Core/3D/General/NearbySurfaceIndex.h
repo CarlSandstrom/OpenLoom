@@ -21,9 +21,10 @@ namespace Meshing
  * projecting it: a projection onto a spline is slow.
  *
  * Each surface is covered, over its whole parameter range, with cells of two
- * flat triangles. A point is near a surface when it is about as close to the
- * plane of one of them, within that cell's box, as the surface itself is. The answer errs on the side of too many
- * surfaces: a caller still has to project onto those it gets.
+ * flat triangles. A cell's reach is how far from their planes the surface may
+ * be. A point is near a surface when it lies in a cell's box, widened by the
+ * reach, and within the reach of one of the two planes. The answer errs on the
+ * side of too many surfaces: a caller still has to project onto those it gets.
  */
 class NearbySurfaceIndex
 {
