@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdint>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -23,18 +24,22 @@ namespace Meshing
 namespace
 {
 
-// Cells of half the minimum edge length resolve any face at or above that floor.
-constexpr double TESSELLATION_CELL_SIZE_FACTOR = 0.5;
+// Tessellation cell size over the minimum edge length. Measured (OPE-211): cells half this size run
+// Blacktip_R24_CFD out of memory, and cells twice this size lose faces of the stepped cylinder with radii
+// 10 and 10.02. TRIM_FOLLOWING_DEFLECTION_FACTOR in SurfaceTessellation.cpp was measured as a multiple of
+// the minimum edge length too, so it has to change with this.
+constexpr double TESSELLATION_CELL_SIZE_FACTOR = 2.0;
 
-// Half-width, in tessellation cells, of the bracket along the dual segment in
-// which the exact crossing is sought around the tessellation's.
-constexpr double BRACKET_CELLS = 2.0;
+// Half-width, over the minimum edge length, of the bracket along the dual segment in which the exact
+// crossing is sought around the tessellation's. Independent of the cell size: a bracket that grew with
+// the cells reached the other of two close surfaces, and the same stepped cylinder lost faces.
+constexpr double BRACKET_HALF_WIDTH_FACTOR = 1.0;
 
 bool touchesBoundingTetrahedron(const FaceKey& face, const MeshData3D& meshData);
 Point3D refineAlongDualSegment(const SurfaceTessellation::Crossing& tessellationCrossing,
                                const Point3D& dualStart,
                                const Point3D& dualEnd,
-                               double cellSize,
+                               double bracketHalfWidth,
                                const Geometry3D::ISurface3D& surface);
 bool isWithinTrimmedPatch(const Point3D& point, const Geometry3D::ISurface3D& surface);
 
@@ -50,12 +55,13 @@ WeightedDualRestriction::WeightedDualRestriction(const Geometry3D::GeometryColle
                                                  const Topology3D::Topology3D& topology,
                                                  double minimumEdgeLength) :
     geometry_(&geometry),
-    cellSize_(minimumEdgeLength * TESSELLATION_CELL_SIZE_FACTOR)
+    bracketHalfWidth_(minimumEdgeLength * BRACKET_HALF_WIDTH_FACTOR)
 {
+    auto cellSize = minimumEdgeLength * TESSELLATION_CELL_SIZE_FACTOR;
     for (auto& surfaceId : topology.getAllSurfaceIds())
     {
         auto surface = geometry.getSurface(surfaceId);
-        if (surface) surfaceTessellations_[surfaceId].build(*surface, cellSize_);
+        if (surface) surfaceTessellations_[surfaceId].build(*surface, cellSize);
     }
 }
 
@@ -77,8 +83,9 @@ std::optional<RestrictedFacet> WeightedDualRestriction::restrict(const FaceKey& 
     auto faceCenter = ElementGeometry3D(meshData).computeOrthocenter(TriangleElement(face.nodeIds));
     if (!dualStart || !dualEnd || !faceCenter) return std::nullopt;
 
-    // Each surface's crossing nearest the face, tried nearest first. The first
-    // one lying within its surface's trimmed patch wins.
+    // Every crossing of every surface, tried nearest the face first. The first one
+    // lying within its surface's trimmed patch wins. Trying only each surface's
+    // nearest would let one just outside the trim hide a valid one behind it.
     struct SurfaceCrossing
     {
         double squaredDistance;
@@ -88,18 +95,21 @@ std::optional<RestrictedFacet> WeightedDualRestriction::restrict(const FaceKey& 
     std::vector<SurfaceCrossing> crossings;
     for (auto& [surfaceId, tessellation] : surfaceTessellations_)
     {
-        if (auto crossing = tessellation.findCrossingNearest(*dualStart, *dualEnd, *faceCenter))
+        for (auto& crossing : tessellation.findCrossings(*dualStart, *dualEnd, *faceCenter))
         {
-            crossings.push_back({(crossing->point - *faceCenter).squaredNorm(), &surfaceId, *crossing});
+            crossings.push_back({(crossing.point - *faceCenter).squaredNorm(), &surfaceId, crossing});
         }
     }
-    std::sort(crossings.begin(), crossings.end(), [](const auto& left, const auto& right)
-              { return left.squaredDistance < right.squaredDistance; });
+    // Stable and by surface id among equally near ones, so that the order does not
+    // depend on the map's.
+    std::stable_sort(crossings.begin(), crossings.end(), [](const auto& left, const auto& right)
+                     { return std::tie(left.squaredDistance, *left.surfaceId) <
+                              std::tie(right.squaredDistance, *right.surfaceId); });
 
     for (auto& candidate : crossings)
     {
         auto& surface = *geometry_->getSurface(*candidate.surfaceId);
-        auto center = refineAlongDualSegment(candidate.crossing, *dualStart, *dualEnd, cellSize_, surface);
+        auto center = refineAlongDualSegment(candidate.crossing, *dualStart, *dualEnd, bracketHalfWidth_, surface);
         if (isWithinTrimmedPatch(center, surface)) return RestrictedFacet{*candidate.surfaceId, center};
     }
     return std::nullopt;
@@ -120,15 +130,14 @@ bool touchesBoundingTetrahedron(const FaceKey& face, const MeshData3D& meshData)
     return false;
 }
 
-// The exact crossing of the dual segment with the surface, sought in a bracket of a few
-// tessellation cells around the tessellation's crossing and seeded from its parameters. The
-// centre must stay on the dual line: projecting onto the surface instead moved it sideways
-// into a protecting ball (HexNutChamfered, 0.035 off the line). Falls back to the
-// tessellation's crossing when there is no exact crossing within the bracket.
+// The exact crossing of the dual segment with the surface, sought in a bracket around the tessellation's
+// crossing and seeded from its parameters. The centre must stay on the dual line: projecting onto the
+// surface instead moved it sideways into a protecting ball (HexNutChamfered, 0.035 off the line). Falls
+// back to the tessellation's crossing when there is no exact crossing within the bracket.
 Point3D refineAlongDualSegment(const SurfaceTessellation::Crossing& tessellationCrossing,
                                const Point3D& dualStart,
                                const Point3D& dualEnd,
-                               double cellSize,
+                               double bracketHalfWidth,
                                const Geometry3D::ISurface3D& surface)
 {
     Point3D direction = dualEnd - dualStart;
@@ -136,14 +145,14 @@ Point3D refineAlongDualSegment(const SurfaceTessellation::Crossing& tessellation
     if (squaredLength <= 0.0) return tessellationCrossing.point;
 
     double hit = (tessellationCrossing.point - dualStart).dot(direction) / squaredLength;
-    double halfWidth = BRACKET_CELLS * cellSize / std::sqrt(squaredLength);
-    Point3D bracketStart = dualStart + std::max(0.0, hit - halfWidth) * direction;
-    Point3D bracketEnd = dualStart + std::min(1.0, hit + halfWidth) * direction;
+    double halfWidthFraction = bracketHalfWidth / std::sqrt(squaredLength);
+    Point3D bracketStart = dualStart + std::max(0.0, hit - halfWidthFraction) * direction;
+    Point3D bracketEnd = dualStart + std::min(1.0, hit + halfWidthFraction) * direction;
     return SurfaceProjector::findSurfaceCrossing(bracketStart, bracketEnd, surface, tessellationCrossing.uv)
         .value_or(tessellationCrossing.point);
 }
 
-// The tessellation extends up to a cell past the trim boundary and the exact crossing is solved on the
+// The tessellation extends up to two cells past the trim boundary and the exact crossing is solved on the
 // untrimmed surface, so a crossing can land on the surface but off the face (SharpCreaseBracket,
 // where two flange planes extended past their faces intersect).
 bool isWithinTrimmedPatch(const Point3D& point, const Geometry3D::ISurface3D& surface)

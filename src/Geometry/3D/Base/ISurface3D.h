@@ -122,6 +122,9 @@ public:
      * approximation of its curves, so a caller should keep some distance from
      * a box before it takes one point's answer for another's.
      *
+     * Every trim curve is covered, so a part of the patch too narrow for any
+     * of a caller's samples to fall inside it still has boxes along its sides.
+     *
      * Each box is at most maximumUExtent wide in u or at most maximumVExtent
      * in v; it may be long in the other direction. Only a curve far longer
      * than the extents can get larger boxes.

@@ -4,7 +4,6 @@
 
 #include <array>
 #include <cstddef>
-#include <optional>
 #include <vector>
 
 namespace Meshing
@@ -47,15 +46,16 @@ public:
     /// Replaces the contents with these triangles and indexes them.
     void build(const std::vector<Triangle>& triangles);
 
-    /// Where segment (a, b) crosses the soup: of every triangle it crosses,
-    /// the crossing point nearest to target. Whether a triangle is crossed is
+    /// Where segment (a, b) crosses the soup: one crossing for each triangle it
+    /// crosses, nearest to target first, equally near ones in the order the
+    /// triangles were given to build(). Whether a triangle is crossed is
     /// decided exactly by RobustPredicates3D::segmentCrossesTriangle, run only
     /// on triangles in the cells along the segment whose bounding box overlaps
     /// the segment's own (a triangle outside that can't possibly be crossed,
     /// so the exact -- much more expensive -- predicate only runs on
     /// candidates that survive this cheap prefilter). The point itself is computed in
-    /// floating point from the triangle's plane. nullopt if none is crossed.
-    std::optional<Crossing> findCrossingNearest(const Point3D& a, const Point3D& b, const Point3D& target) const;
+    /// floating point from the triangle's plane.
+    std::vector<Crossing> findCrossings(const Point3D& a, const Point3D& b, const Point3D& target) const;
 
 private:
     struct BoundedTriangle
@@ -80,6 +80,10 @@ private:
     /// segment misses the grid.
     std::vector<size_t> cellsAlongSegment(const Point3D& a, const Point3D& b) const;
     size_t cellIndex(const CellCoordinates& cell) const;
+
+    /// The triangles registered in the cells along segment (a, b) whose
+    /// bounding box overlaps the segment's, each once, in ascending order.
+    std::vector<size_t> trianglesNearSegment(const Point3D& a, const Point3D& b) const;
 
     std::vector<BoundedTriangle> triangles_;
 

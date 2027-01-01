@@ -4,7 +4,6 @@
 #include "Meshing/Core/3D/General/TriangleSoupIndex.h"
 
 #include <array>
-#include <optional>
 #include <vector>
 
 namespace Geometry3D
@@ -28,30 +27,32 @@ namespace Meshing
  * evaluated exactly however close to degenerate the input is.
  *
  * Built from the ISurface3D interface alone (getPoint(), getParameterBounds(),
- * isUVWithinTrimmedBoundary(), triangulateTrimmedPatch()), so it works the
- * same for a plane or a NURBS patch and does not tie the mesher to
- * OpenCascade.
+ * isUVWithinTrimmedBoundary(), getTrimCurveBounds(),
+ * triangulateTrimmedPatch()), so it works the same for a plane or a NURBS
+ * patch and does not tie the mesher to OpenCascade.
  *
  * This class builds the triangles: a UV sampling grid, where to place samples
- * and which cells to emit, plus the surface's own triangulation. The triangles are held in a TriangleSoupIndex, which
- * knows nothing about surfaces and answers the crossing query.
+ * and which cells to emit, plus the surface's own triangulation where its trim
+ * curves are not known. The triangles are held in a TriangleSoupIndex,
+ * which knows nothing about surfaces and answers the crossing query.
  */
 class SurfaceTessellation
 {
 public:
     /// Builds a tessellation of surface's trimmed patch. Its UV grid has
-    /// triangle edges at most targetCellSize long, for flat surfaces too: the jittered
-    /// grid's coverage gap near the trim boundary needs the resolution even
-    /// where the triangles themselves are exact. The sample count per
-    /// direction is capped to bound cost, and the cap warns when it binds.
+    /// cells about targetCellSize long in each direction, shorter where the
+    /// surface turns too far for that. The total sample count is capped to
+    /// bound cost, and the cap warns when it binds.
     ///
-    /// The surface's own trim-following triangulation, where it has one, is
-    /// added to the grid's triangles, so a face narrower than a cell is still
-    /// covered.
+    /// Every cell a trim curve passes through is included, so a face narrower
+    /// than a cell is still covered. Where the surface does not know its trim
+    /// curves, its own trim-following triangulation, if it has one, is added
+    /// to the grid's triangles instead.
     ///
     /// A cell is not clipped to the trim curve, so the tessellation can extend
-    /// up to one cell past the trimmed patch. That is harmless: the caller
-    /// checks that an accepted crossing lies within the true trim boundary.
+    /// up to two cells past the trimmed patch. The caller has to check that a
+    /// crossing lies within the true trim boundary, and try the next one if
+    /// it does not.
     void build(const Geometry3D::ISurface3D& surface, double targetCellSize);
 
     /// A crossing of the tessellation and the surface parameters there,
@@ -64,12 +65,12 @@ public:
         Point2D uv;
     };
 
-    /// Where the segment crosses this tessellation, nearest to target; see
-    /// TriangleSoupIndex::findCrossingNearest(). The point lies on the
+    /// Everywhere the segment crosses this tessellation, nearest to target
+    /// first; see TriangleSoupIndex::findCrossings(). The points lie on the
     /// tessellation, not exactly on the surface.
-    std::optional<Crossing> findCrossingNearest(const Point3D& segmentStart,
-                                                const Point3D& segmentEnd,
-                                                const Point3D& target) const;
+    std::vector<Crossing> findCrossings(const Point3D& segmentStart,
+                                        const Point3D& segmentEnd,
+                                        const Point3D& target) const;
 
 private:
     TriangleSoupIndex triangles_;

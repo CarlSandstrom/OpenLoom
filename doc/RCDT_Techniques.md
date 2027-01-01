@@ -305,12 +305,14 @@ sampling relative to local feature size, not on tetrahedron shape.
 
 When the dual edge crosses more than once, the crossing nearest the face's own
 orthocentre wins: that point lies on the dual line, so the nearest crossing is
-the one belonging to this face. The crossing is refined onto the exact CAD
+the one belonging to this face. Every crossing of every surface is a candidate:
+trying only each surface's nearest would let one just outside its trim hide a
+valid one behind it (OPE-302). The crossing is refined onto the exact CAD
 surface **along the dual segment**, so it stays on the dual line; projecting it
 onto the surface instead moved it sideways into a protecting ball. The refinement
 solves segment = S(u, v) by Newton's method in (t, u, v), seeded with the
 parameters the tessellation interpolates at its own crossing, within a bracket of
-a few tessellation cells. It used to bisect on the signed distance, and each
+one minimum edge length to each side. It used to bisect on the signed distance, and each
 bisection step was a global CAD point projection: on a Bezier surface that was
 95% of the run (SaddleSurfaceMesh 15.4 s → 0.9 s, OPE-212). The two agree to the
 bisection's own resolution (≤ 2.6e-10 on every model).
@@ -331,14 +333,35 @@ is exact at any degeneracy.
 
 Built entirely from the `ISurface3D` interface every backend already implements,
 so it works identically for a plane and a NURBS patch and does not tie RCDT to
-OpenCASCADE. Built once per surface at cells of half the minimum edge length and
-never rebuilt. Cells are not clipped to the exact trim curve, so the
-tessellation may overshoot by up to one cell — harmless, because the crossing
-is checked against the true trim. What it must not have is a **gap**: the grid
+OpenCASCADE. Built once per surface at cells of twice the minimum edge length and
+never rebuilt. The two directions get their own sample counts, from the longest
+iso-line in each, with a cap of 160,000 on the product; where it binds, cells
+grow but stay square, and a warning says so (OPE-211). Each direction
+also gets at least 16 samples per full turn of the surface along it, summed over
+the angles between successive chords of the iso-lines. A small wall that turns far
+would otherwise become a few flat sheets, which miss the wall, and the samples past
+its rims would lie over the wall across the gap. The rule needs no closed direction:
+a keyhole's wall turning 350 degrees lost faces with 2 samples, and still with 8 per
+turn (OPE-302). Cells are not clipped to the exact trim curve, so the
+tessellation may overshoot by up to one cell — harmless, because every crossing
+is tried and checked against the true trim. What it must not have is a **gap**: the grid
 used to start a fraction of a cell inside the minimum parameter edge, leaving an
 uncovered band exactly where creases are, and every crossing the dense saddle
 missed lay in it. The grid now starts before the minimum and ends past the
-maximum.
+maximum. A sample past the rim is the point reflection, through the rim, of the
+one as far inside: a spline evaluated past its domain is an extrapolated
+polynomial that strays off the surface (OPE-211). Where the rim is a single point
+— a sphere's pole, a cone's apex — the reflection would lay a sheet above it that
+is not there, so the samples past it are that point, evaluated once: evaluated per
+column it differs by rounding, which leaves a hole around the axis (OPE-302). A
+segment through the exact pole only touches triangles and is not found; no dual
+segment is one, because a pole is a CAD vertex and so a mesh node.
+
+The grid is shifted by a fraction of a cell so that no grid line lies on the round
+coordinates CAD geometry favours: the exact predicate counts a crossing on a line
+as a touch and rejects it. The fractions are long decimals because the cell sizes
+are themselves often round; 0.37 and 0.61 missed 60 probe points on round
+coordinates (OPE-302).
 
 Which grid samples lie inside the trim is asked of the CAD kernel, sample by
 sample only near the trim curves. `ISurface3D::getTrimCurveBounds` gives boxes
@@ -348,9 +371,9 @@ answers to, and the samples of every cell a box touches, plus one more on each
 side, are asked for individually. The rest fall into regions no trim curve
 passes through, so one question per region answers for all of it. The extra
 sample is a margin for OpenCASCADE classifying against its own polygon of the
-curves. The answers are the same as asking for every sample, and must be: only
-the nearest crossing per surface is used, so one wrongly kept cell can hide a
-real crossing. For that reason a face whose outline has a gap wider than a cell
+curves. The answers are the same as asking for every sample, and must be: a
+region wrongly put outside the trim loses its cells, and with them real
+crossings. For that reason a face whose outline has a gap wider than a cell
 or that OpenCASCADE can make no polygon of (edges that do not connect, a slit of
 two lines), where the kernel's answer can change away from every curve, is still
 asked sample by sample, as is any surface that does not report its trim curves.
@@ -358,19 +381,24 @@ An outline that crosses itself is not detected: the kernel can then answer
 inconsistently within one region, and the whole region takes the answer of its
 first sample (OPE-247).
 
-The grid alone cannot see a face narrower than a cell: the 0.02 step ring of
-`SteppedCylinderSurfaceMesh 10.02`, sampled over its whole 28-wide parameter
-square at cells of 0.17, got no triangles and left 1,500 faces missing. So each
-surface also contributes its own triangulation, which follows the trim curves
-(`ISurface3D::triangulateTrimmedPatch`; OpenCASCADE's BRepMesh on a copy of the
-face, so the CAD shape is never written to), and its triangles are added to the
-grid's. Neither replaces the other. BRepMesh alone splits a planar face into a
-few triangles whose edges lie on symmetry lines, where dual edges cross exactly
-— the touch the grid's jitter exists to avoid — and left faces missing on three
-models. The triangulation's deflection is 0.03 of a cell: at 0.1 its chords
-and the grid's disagreed about which side of the surface a sliver's centre lay
-on, and gave excess faces. A surface without a triangulation, or one BRepMesh
-fails on (with a warning), uses the grid alone (OPE-257).
+Cells with a corner inside the trim cannot show a face narrower than a cell: the
+0.02 step ring of `SteppedCylinderSurfaceMesh 10.02`, sampled over its whole
+28-wide parameter square at cells of 0.17, got no triangles and left 1,500 faces
+missing. So the grid also keeps every cell that a box of the trim curves touches
+(OPE-211). A cell kept without need is harmless, because every crossing is tried
+and checked against the true trim.
+
+Where the trim curves are not known, the surface contributes its own
+triangulation instead, which follows them (`ISurface3D::triangulateTrimmedPatch`;
+OpenCASCADE's BRepMesh on a copy of the face, so the CAD shape is never written
+to), and its triangles are added to the grid's. It cannot replace the grid:
+BRepMesh splits a planar face into a few triangles whose edges lie on symmetry
+lines, where dual edges cross exactly — the touch the grid's jitter exists to
+avoid — and left faces missing on three models. Its deflection is 0.015 of the
+minimum edge length, whatever the cell size: at 0.05 its chords and the grid's
+disagreed about which side of the surface a sliver's centre lay on, and gave
+excess faces (OPE-257). It was once added to every surface, and took minutes on
+some faces of real parts.
 
 ### Triangle soup index
 `Core/3D/General/TriangleSoupIndex`

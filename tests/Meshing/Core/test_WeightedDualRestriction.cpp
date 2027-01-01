@@ -1,17 +1,25 @@
 #include "Meshing/Core/3D/RCDT/WeightedDualRestriction.h"
 
+#include "Geometry/3D/Base/GeometryCollection3D.h"
+#include "Geometry/3D/Base/ISurface3D.h"
 #include "Meshing/Connectivity/EdgeKey.h"
 #include "Meshing/Connectivity/FaceKey.h"
 #include "Meshing/Core/3D/General/MeshingContext3D.h"
+#include "Meshing/Core/3D/General/SurfaceTessellation.h"
 #include "Meshing/Core/3D/Volume/Delaunay3D.h"
 #include "Meshing/Data/3D/MeshData3D.h"
+#include "Meshing/Data/3D/MeshMutator3D.h"
 #include "Meshing/Data/3D/TetrahedronElement.h"
 #include "Meshing/Data/Base/MeshConnectivity.h"
 #include "Readers/OpenCascade/TopoDS_ShapeConverter.h"
 #include "Topology/Topology3D.h"
 
+#include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepPrimAPI_MakeSphere.hxx>
+#include <gp_Ax3.hxx>
+#include <gp_Cylinder.hxx>
 
+#include <array>
 #include <cmath>
 #include <map>
 #include <memory>
@@ -138,4 +146,86 @@ TEST_F(WeightedDualRestrictionTest, SurfaceCentersLieOnTheSphere)
         EXPECT_EQ(facet.surfaceId, surfaceId_);
         EXPECT_NEAR(facet.surfaceCenter.norm(), RADIUS, 1e-6);
     }
+}
+
+// ============================================================================
+// A dual segment that crosses one surface twice
+// ============================================================================
+
+namespace
+{
+
+// Two tetrahedra on either side of a shared equilateral face, whose circumcentres, and so the ends of
+// the face's dual segment, lie at faceCenter - lengthBefore * direction and faceCenter + lengthAfter *
+// direction.
+FaceKey addTetrahedraWithDualSegment(MeshData3D& meshData,
+                                     const Point3D& faceCenter,
+                                     const Point3D& direction,
+                                     double lengthBefore,
+                                     double lengthAfter)
+{
+    constexpr double FACE_RADIUS = 1.0;
+    MeshMutator3D mutator(meshData);
+    Point3D axis0 = direction.unitOrthogonal();
+    Point3D axis1 = direction.cross(axis0);
+
+    std::array<NodeId, 3> faceNodes;
+    for (int corner = 0; corner < 3; ++corner)
+    {
+        auto angle = 2.0 * std::numbers::pi * corner / 3.0;
+        faceNodes[corner] = mutator.addNode(
+            faceCenter + FACE_RADIUS * (std::cos(angle) * axis0 + std::sin(angle) * axis1));
+    }
+    // An apex at height h over the face has the circumcentre at (h^2 - FACE_RADIUS^2) / (2 h).
+    auto apexHeight = [](double circumcenterHeight)
+    { return circumcenterHeight + std::hypot(circumcenterHeight, FACE_RADIUS); };
+    auto apexBefore = mutator.addNode(faceCenter - apexHeight(lengthBefore) * direction);
+    auto apexAfter = mutator.addNode(faceCenter + apexHeight(lengthAfter) * direction);
+    mutator.addElement(std::make_unique<TetrahedronElement>(
+        std::array<NodeId, 4>{faceNodes[0], faceNodes[2], faceNodes[1], apexBefore}));
+    mutator.addElement(std::make_unique<TetrahedronElement>(
+        std::array<NodeId, 4>{faceNodes[0], faceNodes[1], faceNodes[2], apexAfter}));
+    return FaceKey(faceNodes);
+}
+
+} // namespace
+
+// The face is 200 degrees of a cylinder. The dual segment first meets the cylinder a little before the
+// face's straight side, where the tessellation still has a cell, and then well inside the face.
+TEST(WeightedDualRestrictionCrossingsTest, CrossingOutsideTheTrimDoesNotHideOneInsideBehindIt)
+{
+    constexpr double RADIUS = 2.0;
+    constexpr double MINIMUM_EDGE_LENGTH = 0.2;
+    constexpr double RESTRICTION_CELL_SIZE = 2.0 * MINIMUM_EDGE_LENGTH; // as WeightedDualRestriction sizes its cells
+    constexpr double DEGREE = std::numbers::pi / 180.0;
+    auto face = BRepBuilderAPI_MakeFace(gp_Cylinder(gp_Ax3(), RADIUS), 0.0, 200.0 * DEGREE, 0.0, 4.0).Face();
+    Readers::TopoDS_ShapeConverter converter(face);
+    auto& geometry = converter.getGeometryCollection();
+    auto& topology = converter.getTopology();
+    auto surfaceId = topology.getAllSurfaceIds().front();
+
+    auto pointOnCylinder = [](double degrees)
+    { return Point3D(RADIUS * std::cos(degrees * DEGREE), RADIUS * std::sin(degrees * DEGREE), 1.7); };
+    auto outside = pointOnCylinder(-2.0);
+    auto inside = pointOnCylinder(130.0);
+    Point3D direction = (inside - outside).normalized();
+    constexpr double FACE_DISTANCE = 0.3; // of the mesh face before the first crossing
+    Point3D faceCenter = outside - FACE_DISTANCE * direction;
+    MeshData3D meshData;
+    auto meshFace = addTetrahedraWithDualSegment(meshData, faceCenter, direction, FACE_DISTANCE,
+                                                 (inside - faceCenter).norm() + FACE_DISTANCE);
+
+    // The premise: both are crossed, the one outside the trim first.
+    SurfaceTessellation tessellation;
+    tessellation.build(*geometry.getSurface(surfaceId), RESTRICTION_CELL_SIZE);
+    auto crossings = tessellation.findCrossings(faceCenter, inside + FACE_DISTANCE * direction, faceCenter);
+    ASSERT_EQ(crossings.size(), 2u);
+    ASSERT_LT((crossings.front().point - outside).norm(), 0.1);
+
+    WeightedDualRestriction restriction(geometry, topology, MINIMUM_EDGE_LENGTH);
+    auto facet = restriction.restrict(meshFace, meshData, MeshConnectivity(meshData));
+
+    ASSERT_TRUE(facet.has_value());
+    EXPECT_EQ(facet->surfaceId, surfaceId);
+    EXPECT_NEAR((facet->surfaceCenter - inside).norm(), 0.0, 1e-6);
 }

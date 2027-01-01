@@ -308,7 +308,7 @@ RCDTMesher::PreparedBoundary RCDTMesher::prepareBoundary() const
 namespace
 {
 
-// The size floor: SurfaceTessellation's cell size in WeightedDualRestriction.
+// The size floor: WeightedDualRestriction scales its tessellation cells from it.
 double resolveMinimumEdgeLength(const SurfaceMesh3DQualitySettings& qualitySettings,
                                 const std::optional<SizingField3D>& sizingField,
                                 const std::vector<Point3D>& points)
