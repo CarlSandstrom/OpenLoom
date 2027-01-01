@@ -166,15 +166,15 @@ FaceKey addTetrahedraWithDualSegment(MeshData3D& meshData,
 {
     constexpr double FACE_RADIUS = 1.0;
     MeshMutator3D mutator(meshData);
-    Point3D firstAxis = direction.unitOrthogonal();
-    Point3D secondAxis = direction.cross(firstAxis);
+    Point3D axis0 = direction.unitOrthogonal();
+    Point3D axis1 = direction.cross(axis0);
 
     std::array<NodeId, 3> faceNodes;
     for (int corner = 0; corner < 3; ++corner)
     {
         auto angle = 2.0 * std::numbers::pi * corner / 3.0;
         faceNodes[corner] = mutator.addNode(
-            faceCenter + FACE_RADIUS * (std::cos(angle) * firstAxis + std::sin(angle) * secondAxis));
+            faceCenter + FACE_RADIUS * (std::cos(angle) * axis0 + std::sin(angle) * axis1));
     }
     // An apex at height h over the face has the circumcentre at (h^2 - FACE_RADIUS^2) / (2 h).
     auto apexHeight = [](double circumcenterHeight)

@@ -9,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <numbers>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -148,6 +149,7 @@ struct DirectionShapes
     IsoLineShape v;
 };
 
+// Samples between the rims of each direction. A non-periodic one gets two more columns, past its rims.
 struct SampleCounts
 {
     size_t u = 0;
@@ -370,7 +372,7 @@ size_t minimumSamplesFor(double turn)
     constexpr double ROUNDING_ALLOWANCE = 1e-6; // keeps a full circle at 16 samples, not 17
     constexpr double MINIMUM_SAMPLES = 2.0;
 
-    auto samples = std::ceil(SAMPLES_PER_FULL_TURN * turn / (2.0 * M_PI) - ROUNDING_ALLOWANCE);
+    auto samples = std::ceil(SAMPLES_PER_FULL_TURN * turn / (2.0 * std::numbers::pi) - ROUNDING_ALLOWANCE);
     return static_cast<size_t>(std::max(MINIMUM_SAMPLES, samples));
 }
 

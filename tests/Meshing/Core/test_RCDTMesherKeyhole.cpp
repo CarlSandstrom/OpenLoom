@@ -26,7 +26,7 @@ using namespace Meshing;
 // A small round wall that turns far without closing, on a plate whose other
 // curves are much larger. The tessellation's cells are sized from those, so
 // length alone gives the wall too few samples: it became a few flat sheets
-// and lost faces (OPE-302).
+// and lost faces (OPE-302). Each radius is one at which its wall did.
 // ============================================================================
 
 namespace

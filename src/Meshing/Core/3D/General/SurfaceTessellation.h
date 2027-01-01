@@ -28,8 +28,8 @@ namespace Meshing
  *
  * Built from the ISurface3D interface alone (getPoint(), getParameterBounds(),
  * isUVWithinTrimmedBoundary(), getTrimCurveBounds(),
- * triangulateTrimmedPatch()), so it works the same for a plane or a NURBS patch and does not tie the mesher to
- * OpenCascade.
+ * triangulateTrimmedPatch()), so it works the same for a plane or a NURBS
+ * patch and does not tie the mesher to OpenCascade.
  *
  * This class builds the triangles: a UV sampling grid, where to place samples
  * and which cells to emit, plus the surface's own triangulation where its trim

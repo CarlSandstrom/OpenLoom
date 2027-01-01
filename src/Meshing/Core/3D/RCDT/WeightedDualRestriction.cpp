@@ -145,9 +145,9 @@ Point3D refineAlongDualSegment(const SurfaceTessellation::Crossing& tessellation
     if (squaredLength <= 0.0) return tessellationCrossing.point;
 
     double hit = (tessellationCrossing.point - dualStart).dot(direction) / squaredLength;
-    double halfWidth = bracketHalfWidth / std::sqrt(squaredLength);
-    Point3D bracketStart = dualStart + std::max(0.0, hit - halfWidth) * direction;
-    Point3D bracketEnd = dualStart + std::min(1.0, hit + halfWidth) * direction;
+    double halfWidthFraction = bracketHalfWidth / std::sqrt(squaredLength);
+    Point3D bracketStart = dualStart + std::max(0.0, hit - halfWidthFraction) * direction;
+    Point3D bracketEnd = dualStart + std::min(1.0, hit + halfWidthFraction) * direction;
     return SurfaceProjector::findSurfaceCrossing(bracketStart, bracketEnd, surface, tessellationCrossing.uv)
         .value_or(tessellationCrossing.point);
 }

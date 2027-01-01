@@ -858,16 +858,16 @@ ProbeCounts expectCrossingsMatchTrimmedPatch(const TopoDS_Face& face, double tar
         auto point = surface.getPoint(parameters.x(), parameters.y());
         auto crossings =
             tessellation.findCrossings(point - HALF_LENGTH * *normal, point + HALF_LENGTH * *normal, point);
-        ++(crossings.empty() ? counts.misses : counts.crossings);
-
         if (!crossings.empty())
         {
+            ++counts.crossings;
             auto& nearestUV = crossings.front().uv;
             EXPECT_TRUE(isNearTrimmedPatch(surface, nearestUV, shown.getParameterCellSize()))
                 << parameters.transpose() << " crossed at " << nearestUV.transpose();
         }
         else
         {
+            ++counts.misses;
             EXPECT_FALSE(surface.isUVWithinTrimmedBoundary(parameters.x(), parameters.y())) << parameters.transpose();
         }
     }
