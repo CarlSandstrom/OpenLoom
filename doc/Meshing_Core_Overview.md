@@ -32,7 +32,7 @@ src/Meshing/Core/
 │   │   ├── ElementGeometry3D.{h,cpp}
 │   │   ├── BoundaryDiscretizer3D.{h,cpp}
 │   │   ├── RegularConflictRegion.{h,cpp}, WeightIncreaseRegion.{h,cpp}
-│   │   ├── SurfaceTessellation.{h,cpp}, TriangleSoupIndex.{h,cpp}, SurfaceProjector.{h,cpp}
+│   │   ├── SurfaceTessellation.{h,cpp}, TriangleSoupIndex.{h,cpp}, BoundingBoxTree.{h,cpp}, SurfaceProjector.{h,cpp}
 │   │   ├── SurfaceMeshSmoother.{h,cpp}, TetrahedronQualityGuard.{h,cpp}, UnreferencedNodeRemover.{h,cpp}
 │   │   ├── ExactArithmetic3D, OrientationDeterminant3D, RobustPredicates3D, RegularPredicates3D, OrthocenterCache
 │   │   ├── NonIncidentSurfaceDistance, LocalFeatureSize3D, SizingField3D, SizingFieldBuilder3D
@@ -96,7 +96,7 @@ CGAL Mesh_3's design (OPE-186); `doc/RCDT_Techniques.md` explains each piece.
 - **ProtectingBallPlacer**: Places the weighted protecting balls on corners and curves (CGAL's `Protect_edges_sizing_field`), sized from the boundary discretization's spacing
 - **SurfaceDelaunayRefiner**: Facet refinement (CGAL's `Refine_facets_3`): restricted facets that fail `SurfaceFacetCriteria` are refined worst first at their surface Delaunay ball centre
 - **TetrahedronDelaunayRefiner**: Tetrahedron refinement for volumes (CGAL's `Refine_cells_3`), the level below the facet refiner: inside tetrahedra over the radius-edge bound are refined at their orthocentre, or the facet they encroach is refined instead
-- **WeightedDualRestriction**: A face is restricted iff its weighted dual edge crosses a surface, found on `SurfaceTessellation` / `TriangleSoupIndex` and refined onto the CAD surface with `SurfaceProjector`
+- **WeightedDualRestriction**: A face is restricted iff its weighted dual edge crosses a surface, found on `SurfaceTessellation` / `TriangleSoupIndex` of the surfaces whose bounds it meets (`BoundingBoxTree`) and refined onto the CAD surface with `SurfaceProjector`
 - **RestrictedFaceAudit**: Finds the edges whose restricted faces don't match the CAD topology; `meshVolume()` refuses a boundary with holes
 - **BoundaryDefectReporter**: Turns the audit's findings into the `BoundaryDefectReport3D` callers read through `getBoundaryDefects()`, in the output mesh's node numbering
 - **AmbientTetrahedronClassifier / Remover**: Flood fill from the bounding tetrahedron across non-restricted faces; used to label inside tetrahedra and to strip the outside

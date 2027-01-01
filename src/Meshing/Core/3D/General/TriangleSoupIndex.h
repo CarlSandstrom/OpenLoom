@@ -57,6 +57,10 @@ public:
     /// floating point from the triangle's plane.
     std::vector<Crossing> findCrossings(const Point3D& a, const Point3D& b, const Point3D& target) const;
 
+    /// The soup's bounding box, padded beyond rounding: a segment that misses it
+    /// has no crossings. Empty for an empty soup.
+    Eigen::AlignedBox3d getBounds() const;
+
 private:
     struct BoundedTriangle
     {

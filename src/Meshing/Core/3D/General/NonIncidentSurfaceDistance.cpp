@@ -11,6 +11,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <set>
 #include <unordered_map>
 
 namespace Meshing
@@ -36,7 +37,10 @@ using SurfaceSample = NonIncidentSurfaceDistance::SurfaceSample;
 SampledEdge sampleEdge(const Geometry3D::IEdge3D& edge);
 std::vector<SurfaceSample> sampleSurface(const Geometry3D::ISurface3D& surface, Point2D& parameterStep);
 std::unordered_map<std::string, std::vector<std::string>> cornerIdsByComposite(const Topology3D::Topology3D& topology);
-bool sharesCorner(const SampledSurface& surface, const std::vector<std::string>& cornerIds);
+template <typename Sample>
+Eigen::AlignedBox3d boxAroundCells(const std::vector<Sample>& samples);
+template <typename Sample>
+double nearestSampleDistance(const std::vector<Sample>& samples, const Point3D& point);
 double refineOnEdge(const SampledEdge& edge, const EdgeSample& sample, const Point3D& point, double best);
 bool isWithinTrimmedBoundaryCached(const SampledSurface& surface, double u, double v);
 double refineOnSurface(const SampledSurface& surface, const SurfaceSample& sample, const Point3D& point, double best);
@@ -61,60 +65,81 @@ NonIncidentSurfaceDistance::NonIncidentSurfaceDistance(const Geometry3D::Geometr
     for (auto& surfaceId : topology.getAllSurfaceIds())
     {
         auto& topologySurface = topology.getSurface(surfaceId);
-        SampledSurface sampled{geometry.getSurface(surfaceId),
-                               compositeCornerIds.at(composites.getCompositeId(surfaceId)),
-                               {},
-                               {},
-                               {}};
+        auto surfaceIndex = surfaces_.size();
+        for (auto& cornerId : compositeCornerIds.at(composites.getCompositeId(surfaceId)))
+            surfaceIndicesByCornerId_[cornerId].push_back(surfaceIndex);
         for (auto& edgeId : topologySurface.getBoundaryEdgeIds())
         {
             auto found = edgeIndexOf.find(edgeId);
-            if (found != edgeIndexOf.end()) sampled.edgeIndices.push_back(found->second);
+            if (found != edgeIndexOf.end()) edges_[found->second].surfaceIndices.push_back(surfaceIndex);
         }
+        SampledSurface sampled{geometry.getSurface(surfaceId), {}, {}};
         sampled.samples = sampleSurface(*sampled.surface, sampled.parameterStep);
         surfaces_.push_back(std::move(sampled));
     }
+
+    std::vector<Eigen::AlignedBox3d> boxes;
+    for (auto& edge : edges_)
+        boxes.push_back(boxAroundCells(edge.samples));
+    for (auto& surface : surfaces_)
+        boxes.push_back(boxAroundCells(surface.samples));
+    tree_ = BoundingBoxTree(boxes);
 }
 
 double NonIncidentSurfaceDistance::distance(const Point3D& point, const std::vector<std::string>& cornerIds) const
 {
-    std::vector<const SampledSurface*> constraining;
-    std::vector<bool> edgeConstrains(edges_.size(), false);
-    for (auto& surface : surfaces_)
+    std::set<std::size_t> incidentSurfaces;
+    for (auto& cornerId : cornerIds)
     {
-        if (sharesCorner(surface, cornerIds)) continue;
-        constraining.push_back(&surface);
-        for (auto edgeIndex : surface.edgeIndices)
-            edgeConstrains[edgeIndex] = true;
+        auto found = surfaceIndicesByCornerId_.find(cornerId);
+        if (found != surfaceIndicesByCornerId_.end()) incidentSurfaces.insert(found->second.begin(), found->second.end());
     }
+    auto isIncident = [&](std::size_t surfaceIndex)
+    { return incidentSurfaces.contains(surfaceIndex); };
+    // Constraining: a surface that counts, containing no named corner, or an edge
+    // bounding such a surface. By index in tree_.
+    auto isConstraining = [&](std::size_t index)
+    {
+        if (index >= edges_.size()) return !isIncident(index - edges_.size());
+        return !std::ranges::all_of(edges_[index].surfaceIndices, isIncident);
+    };
 
     // Every coarse sample is itself a point of a constraining surface, so the
     // nearest of them bounds the answer before anything is refined.
     double best = std::numeric_limits<double>::infinity();
-    for (std::size_t edgeIndex = 0; edgeIndex < edges_.size(); ++edgeIndex)
-    {
-        if (!edgeConstrains[edgeIndex]) continue;
-        for (auto& sample : edges_[edgeIndex].samples)
-            best = std::min(best, (sample.point - point).norm());
-    }
-    for (auto surface : constraining)
-        for (auto& sample : surface->samples)
-            best = std::min(best, (sample.point - point).norm());
+    tree_.visitWithin(point, best, [&](std::size_t index)
+                      {
+                          if (!isConstraining(index)) return;
+                          best = std::min(best, index < edges_.size() ?
+                                                    nearestSampleDistance(edges_[index].samples, point) :
+                                                    nearestSampleDistance(surfaces_[index - edges_.size()].samples, point)); });
+
+    // Only the final bound tells which items have samples worth refining.
+    std::vector<std::size_t> candidates;
+    tree_.visitWithin(point, best, [&](std::size_t index)
+                      {
+                          if (isConstraining(index)) candidates.push_back(index); });
 
     // A sample is worth refining only while its cell could still hold a point
     // nearer than the best found. Edges go first: they settle the trimmed
-    // boundary, and lower the bound the surface interiors have to beat.
-    for (std::size_t edgeIndex = 0; edgeIndex < edges_.size(); ++edgeIndex)
+    // boundary, and lower the bound the surface interiors have to beat. The
+    // order is fixed because where a refinement stops depends on the best so far.
+    std::ranges::sort(candidates);
+    for (auto index : candidates)
     {
-        if (!edgeConstrains[edgeIndex]) continue;
-        for (auto& sample : edges_[edgeIndex].samples)
+        if (index < edges_.size())
+        {
+            auto& edge = edges_[index];
+            for (auto& sample : edge.samples)
+                if ((sample.point - point).norm() - sample.cellRadius < best)
+                    best = std::min(best, refineOnEdge(edge, sample, point, best));
+            continue;
+        }
+        auto& surface = surfaces_[index - edges_.size()];
+        for (auto& sample : surface.samples)
             if ((sample.point - point).norm() - sample.cellRadius < best)
-                best = std::min(best, refineOnEdge(edges_[edgeIndex], sample, point, best));
+                best = std::min(best, refineOnSurface(surface, sample, point, best));
     }
-    for (auto surface : constraining)
-        for (auto& sample : surface->samples)
-            if ((sample.point - point).norm() - sample.cellRadius < best)
-                best = std::min(best, refineOnSurface(*surface, sample, point, best));
     return best;
 }
 
@@ -200,10 +225,27 @@ std::unordered_map<std::string, std::vector<std::string>> cornerIdsByComposite(c
     return cornerIds;
 }
 
-bool sharesCorner(const SampledSurface& surface, const std::vector<std::string>& cornerIds)
+/// A box around every sample's cell; empty without samples.
+template <typename Sample>
+Eigen::AlignedBox3d boxAroundCells(const std::vector<Sample>& samples)
 {
-    return std::ranges::any_of(cornerIds, [&](const std::string& cornerId)
-                               { return std::ranges::find(surface.cornerIds, cornerId) != surface.cornerIds.end(); });
+    Eigen::AlignedBox3d box;
+    for (auto& sample : samples)
+    {
+        Point3D reach = Point3D::Constant(sample.cellRadius);
+        box.extend(sample.point - reach).extend(sample.point + reach);
+    }
+    return box;
+}
+
+/// Infinity without samples.
+template <typename Sample>
+double nearestSampleDistance(const std::vector<Sample>& samples, const Point3D& point)
+{
+    double nearest = std::numeric_limits<double>::infinity();
+    for (auto& sample : samples)
+        nearest = std::min(nearest, (sample.point - point).norm());
+    return nearest;
 }
 
 /// The distance from @p point to the edge near @p sample: steps to the nearer
