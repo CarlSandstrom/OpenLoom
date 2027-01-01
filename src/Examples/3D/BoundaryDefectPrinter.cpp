@@ -60,6 +60,12 @@ void BoundaryDefectPrinter::printAutomaticComposites(std::ostream& stream,
     }
 }
 
+void BoundaryDefectPrinter::printRemovedSlits(std::ostream& stream, const Meshing::BoundaryDefectReport3D& report)
+{
+    for (auto& slit : report.removedSlits)
+        stream << "removed slit: " << slit.surfaceIds[0] << ", " << slit.surfaceIds[1] << "\n";
+}
+
 namespace
 {
 

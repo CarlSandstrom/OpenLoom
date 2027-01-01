@@ -64,6 +64,14 @@ struct SurfaceMesh3DQualitySettings
     /// stays as it is and stays reported.
     bool compositeNarrowSurfaces = true;
 
+    /// Mesh as if the model's slits were not there: pairs of identical surfaces
+    /// lying on each other, facing opposite ways and closed at one end (see
+    /// CoincidentSurfaceFinder). The CAD geometry is untouched. Each one is
+    /// reported in BoundaryDefectReport3D::removedSlits. When off, a model
+    /// with a slit is refused, as surfaces that lie on each other in any other
+    /// way always are.
+    bool removeSlits = true;
+
     /// Maximum allowed tetrahedron circumradius / shortest-edge ratio
     /// (Shewchuk's "B" bound; only guarantees refinement termination for
     /// B > 2.0). Only consumed by RCDTMesher::meshVolume() — the surface-only

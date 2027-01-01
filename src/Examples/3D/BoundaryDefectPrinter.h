@@ -33,4 +33,8 @@ public:
     /// Writes `automatic composite <id>: <surface>, <surface>, ...` for each
     /// composite the mesher built or extended to absorb narrow surfaces.
     static void printAutomaticComposites(std::ostream& stream, const Meshing::BoundaryDefectReport3D& report);
+
+    /// Writes `removed slit: <surface>, <surface>` for each slit the mesher
+    /// closed before meshing.
+    static void printRemovedSlits(std::ostream& stream, const Meshing::BoundaryDefectReport3D& report);
 };

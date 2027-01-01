@@ -4,6 +4,7 @@
 #include "Meshing/Core/3D/RCDT/RCDTMesher.h"
 #include "Readers/OpenCascade/TopoDS_ShapeConverter.h"
 #include "Topology/Topology3D.h"
+#include "VolumeMeshMeasure.h"
 
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
@@ -22,7 +23,6 @@
 #include <gp_Pln.hxx>
 #include <gp_Pnt.hxx>
 
-#include <cmath>
 #include <optional>
 #include <string>
 #include <vector>
@@ -112,20 +112,6 @@ TopoDS_Shape makeBoxWithBaffle()
     return solid;
 }
 
-double computeVolume(const VolumeMesh3D& mesh)
-{
-    double volume = 0.0;
-    for (auto& tetrahedron : mesh.tetrahedra)
-    {
-        auto& origin = mesh.nodes[tetrahedron[0].value()];
-        Vector3D first = mesh.nodes[tetrahedron[1].value()] - origin;
-        Vector3D second = mesh.nodes[tetrahedron[2].value()] - origin;
-        Vector3D third = mesh.nodes[tetrahedron[3].value()] - origin;
-        volume += std::abs(first.cross(second).dot(third)) / 6.0;
-    }
-    return volume;
-}
-
 void expectMeshesUnitVolumeWithoutDefects(const TopoDS_Shape& shape)
 {
     Readers::TopoDS_ShapeConverter converter(shape);
@@ -133,7 +119,7 @@ void expectMeshesUnitVolumeWithoutDefects(const TopoDS_Shape& shape)
 
     mesher.meshVolume();
 
-    EXPECT_NEAR(computeVolume(*mesher.getVolumeMesh()), 1.0, 1e-9);
+    EXPECT_NEAR(TestSupport::computeVolume(*mesher.getVolumeMesh()), 1.0, 1e-9);
     EXPECT_TRUE(mesher.getBoundaryDefects()->isClean());
 }
 

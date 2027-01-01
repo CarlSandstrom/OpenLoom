@@ -81,6 +81,13 @@ struct AutomaticComposite3D
     std::vector<std::string> surfaceIds;
 };
 
+/// Two identical CAD surfaces that lay on each other, facing opposite ways, and
+/// were left out of the mesh (SurfaceMesh3DQualitySettings::removeSlits).
+struct RemovedSlit3D
+{
+    std::array<std::string, 2> surfaceIds;
+};
+
 /**
  * @brief The boundary defects a 3D mesher found in the mesh it built.
  *
@@ -104,8 +111,12 @@ struct BoundaryDefectReport3D
     /// The composites built or extended to absorb narrow surfaces.
     std::vector<AutomaticComposite3D> automaticComposites;
 
-    /// Whether every surface is meshed without a defect. Narrow surfaces and
-    /// automatic composites do not count against it.
+    /// The slits closed before meshing. Their surfaces are in none of the
+    /// lists above.
+    std::vector<RemovedSlit3D> removedSlits;
+
+    /// Whether every surface is meshed without a defect. Narrow surfaces,
+    /// automatic composites and removed slits do not count against it.
     bool isClean() const { return defects.empty() && unmeshedSurfaceIds.empty(); }
 };
 

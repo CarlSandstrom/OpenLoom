@@ -80,12 +80,15 @@ private:
     /// The boundary a run meshes, as prepareBoundary() leaves it.
     struct PreparedBoundary;
 
-    /// Discretizes the boundary, resolves the size floor (qualitySettings_'s
-    /// if set, otherwise MinimumEdgeLengthEstimator's), the minimum feature
-    /// width and the protecting balls' floor that goes with it, and finds the
-    /// surfaces narrower than that width. When compositeNarrowSurfaces merges
-    /// any of them, the boundary is discretized again on the merged topology;
-    /// the sizes stay those of the first discretization.
+    /// Refuses surfaces that lie on each other (CoincidentSurfaceFinder), except
+    /// slits, which it removes from the topology unless the model is nothing
+    /// else. Then discretizes the boundary, resolves the size floor
+    /// (qualitySettings_'s if set, otherwise MinimumEdgeLengthEstimator's), the
+    /// minimum feature width and the protecting balls' floor that goes with it,
+    /// and finds the surfaces narrower than that width. When
+    /// compositeNarrowSurfaces merges any of them, the boundary is discretized
+    /// again on the merged topology; the sizes stay those of the first
+    /// discretization.
     PreparedBoundary prepareBoundary() const;
 
     /// Removes the ambient tetrahedra, then extracts and smooths the surface
