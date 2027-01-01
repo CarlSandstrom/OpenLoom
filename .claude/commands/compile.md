@@ -6,7 +6,7 @@ Compile the OpenLoom project using CMake. (`/build <ticket>` is something else: 
 
 If build directory doesn't exist, configure first:
 ```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DOPENLOOM_USE_OPENMP=On
+cmake -S . -B build -DOPENLOOM_USE_OPENMP=On
 ```
 
 Then build:

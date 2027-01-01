@@ -21,16 +21,22 @@ Do not be too verbose when communicating. Keep it brief but do not leave out imp
 ## Build & Run
 
 ```bash
-# Configure (first time only)
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+# Configure (first time only). The default build type, RelWithDebInfo, is
+# optimized with assertions on.
+cmake -S . -B build
 
 # Build everything
 cmake --build build -j$(nproc)
 
-# Run tests -- inner loop, 367 of 411 cases in ~20s
+# Unoptimized build for the debugger: shows variables and inlined functions,
+# runs the tests many times slower
+cmake -S . -B build-debug -DCMAKE_BUILD_TYPE=Debug
+cmake --build build-debug -j$(nproc)
+
+# Run tests -- inner loop, 399 of 445 cases in ~5 s
 ctest --test-dir build/tests -j$(nproc) -LE slow --output-on-failure
 
-# Run everything, including the full-model meshing tests (~5 min; RCDTMesherSteppedCylinderTest.StepRingNarrowerThanTessellationCellHasNoBoundaryDefects alone takes all of it)
+# Run everything, including the full-model meshing tests (~25 s)
 ctest --test-dir build/tests -j$(nproc) --output-on-failure
 
 # Run specific test
@@ -41,12 +47,13 @@ ctest --test-dir build/tests -R "TestClass.TestName" --output-on-failure
 # Behaviour-preservation check for refactoring: meshes representative models
 # and diffs every .tsv against tests/golden/. Any difference means the change
 # is not a refactor.
-./scripts/refactor-check.sh              # fast tier, ~9s
-TIER=full ./scripts/refactor-check.sh    # adds the slow models, ~90s
+./scripts/refactor-check.sh              # fast tier, ~1 s
+TIER=full ./scripts/refactor-check.sh    # adds the slow models, ~4 s
 ./scripts/refactor-check.sh --accept     # re-bless after an intended change
 
-# In a ticket worktree: build with a shared ccache and 5 jobs, and run the
-# tests the change can affect. Several worktrees can do this at once.
+# In a ticket worktree: build with a shared ccache and 5 jobs, and run all
+# tests and goldens, or only check-docs.sh if no code changed. Several worktrees
+# can do this at once.
 ./scripts/worktree-build.sh
 ./scripts/test-affected.sh
 
@@ -168,7 +175,7 @@ When fixing a bug or adding a feature, make the right change — not the conveni
 - **One change at a time**: Apply a fix, build, and test before trying anything else. Do not layer multiple speculative fixes on top of each other.
 - **Reduce a CAD failure to a small example first**: when meshing a CAD file goes wrong, see whether a small example can reproduce that one behaviour (built in code under `src/Examples/`, like `ThinCapBoxSurface`), and debug and fix it there rather than on the full part. It is faster to run and keeps unrelated features out of the way. Check the fix on the original file afterwards. If the example is worth keeping, add it to the Examples list and, where it guards the fix, to a golden tier or a test. If no small example reproduces the behaviour, say so before going on with the full part.
 - **Remove failed attempts**: If a fix attempt didn't work, remove it entirely before trying the next approach. Never leave dead or commented-out code behind.
-- **Use the debugger to investigate**: An lldb debugger is available via MCP. Prefer it over adding `spdlog` statements — use breakpoints, backtraces, and expression evaluation to inspect state. Only add permanent `spdlog` calls when they provide ongoing diagnostic value beyond a single debugging session. (`SPDLOG_LEVEL=debug` is set by default.)
+- **Use the debugger to investigate**: An lldb debugger is available via MCP; run it on the Debug build in `build-debug/` (see Build & Run). Prefer it over adding `spdlog` statements — use breakpoints, backtraces, and expression evaluation to inspect state. Only add permanent `spdlog` calls when they provide ongoing diagnostic value beyond a single debugging session. (`SPDLOG_LEVEL=debug` is set by default.)
 - **Use the LSP for symbol work**: clangd is configured (it finds `build/compile_commands.json` automatically). Use `findReferences`, `goToDefinition`, and `incomingCalls` to trace a symbol rather than grepping for its name — grep matches text, the LSP matches symbols, and it sees overloads, templates, and aliases that a name search misses. The first query after a cold start returns nothing while it indexes; repeat it once.
 - **No temporary scaffolding**: Do not add temporary assertions, diagnostic tests, or throwaway log statements. Remove any that were added during investigation once the bug is resolved.
 - **Tests must be intentional**: Only add a test if it covers a real scenario worth keeping permanently. Do not add tests just to verify a fix during debugging. (Characterization tests written during a refactor are the one exception — see Refactoring below.)

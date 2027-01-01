@@ -14,13 +14,18 @@ project(OpenLoom)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Default to Debug, but honour a build type the caller asked for. This was an
-# unconditional set(), which silently overrode -DCMAKE_BUILD_TYPE=Release on
-# the command line and made an optimized build impossible -- so every timing
-# ever taken of this project was measured at -O0.
+# Default to an optimized build with assertions on, but honour a build type the
+# caller asked for. Without optimization Eigen is not inlined and the tests take
+# many times longer.
 if(NOT CMAKE_BUILD_TYPE)
-    set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)
+    set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "Build type" FORCE)
 endif()
+
+# Default configuration. Replaces CMake's own flags, whose -DNDEBUG would switch
+# off assert() and Eigen's checks. -g1 keeps file and line numbers in backtraces;
+# use the Debug build to inspect variables.
+set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "-O2 -g1")
+set(CMAKE_C_FLAGS_RELWITHDEBINFO "-O2 -g1")
 
 # Debug configuration - maximum debug information
 set(CMAKE_CXX_FLAGS_DEBUG "-g3 -O0 -DDEBUG -fno-omit-frame-pointer")

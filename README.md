@@ -70,7 +70,7 @@ cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release
 cmake --build build-release -j$(nproc)
 ```
 
-Set the build type: the default is Debug, which is much slower.
+Set the build type: the default, `RelWithDebInfo`, is optimized too but keeps the assertions on, which makes it slower.
 
 ## Mesh a STEP file
 

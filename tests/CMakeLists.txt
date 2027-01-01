@@ -144,9 +144,10 @@ target_include_directories(runTests PRIVATE
 # subset it touches (ctest -R <name>) and run the rest in parallel (ctest -j).
 include(GoogleTest)
 
-# Tests that mesh a full model take tens of seconds each and account for ~93% of
-# the suite's total cost. They carry the "slow" label so the inner development
-# loop can skip them (ctest -j$(nproc) -LE slow) and run them before a commit.
+# Tests that mesh a full model take up to ~20 s each and account for about three
+# quarters of the suite's total cost. They carry the "slow" label so the inner
+# development loop can skip them (ctest -j$(nproc) -LE slow) and run them before a
+# commit.
 set(SLOW_TEST_FILTER
     "RCDTMesherTorusTest.*:RCDTMesherSphereTest.*:RCDTMesherCylinderTest.*"
     ":VolumeMesher3DBoxWithHoleTest.*:RCDTMesherOffsetCylindersTest.*:RCDTMesherSteppedCylinderTest.*:RCDTMesherZFoldTest.*:RCDTMesherKeyholeTest.*:RCDTMesherVolumeWithHoleInBoundaryTest.*:SizingFieldBuilder3DTest.*:SliverExuderTest.*:SliverPerturberTest.RaisesWorstAngleKeepingCurveNodesAndConnectivity:SliverSwapperTest.ThinCapKeepsBoundaryAndRaisesWorstAngle"
@@ -165,8 +166,9 @@ gtest_discover_tests(runTests
     PROPERTIES LABELS slow ${TEST_ENVIRONMENT}
     DISCOVERY_TIMEOUT 60)
 
-# Places protecting balls on a real STEP part: ~150 s in Debug. The timeout
-# is 3x that, so the unbounded repair it guards against (OPE-249) fails fast.
+# Places protecting balls on a real STEP part: ~150 s in Debug, ~15 s in the
+# default build. The timeout is 3x the Debug time, so the unbounded repair it
+# guards against (OPE-249) fails fast.
 set(TOUCHING_CURVES_TEST_FILTER "ProtectingBallPlacerTouchingCurvesTest.*")
 
 gtest_discover_tests(runTests

@@ -6,6 +6,7 @@ src/Delauney
 *.vtu
 build_release/
 build-release/
+build-debug/
 build_prof/
 build_rel/
 build_dbg/
