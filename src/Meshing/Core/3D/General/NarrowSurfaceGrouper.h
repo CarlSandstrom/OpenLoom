@@ -64,10 +64,10 @@ struct NarrowSurfaceGrouping
  *    neighbour. Curves inside the label, such as seams, do not count. A
  *    wide face with a hole close to its edge fails this.
  *
- * Joins are made in narrow-id order; one that would put two caller composites
- * in one group is skipped, with a warning. A group keeps its caller composite's
- * id, or else is named auto_<its smallest narrow id>. A narrow label of width 0
- * joins nothing.
+ * The joins between flat neighbours come first, then the others, each in
+ * narrow-id order. One that would put two caller composites in one group is
+ * skipped, with a warning. A group keeps its caller composite's id, or else is
+ * named auto_<its smallest narrow id>. A narrow label of width 0 joins nothing.
  */
 class NarrowSurfaceGrouper
 {

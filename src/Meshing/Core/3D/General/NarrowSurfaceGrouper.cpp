@@ -36,11 +36,20 @@ constexpr std::size_t SEGMENTS_PER_CURVE = 400;
 
 using MembersByComposite = std::map<std::string, std::vector<std::string>>;
 
-/// The topology's labels in id order, and each one's index in that order.
-struct LabelIndex
+/// The groups the joins build from the topology's labels.
+struct LabelGroups
 {
+    /// In id order.
     std::vector<std::string> labelIds;
+
+    /// Each label's position in labelIds.
     std::map<std::string, std::size_t> indexById;
+
+    /// Over the positions in labelIds.
+    Common::DisjointSets sets;
+
+    /// The caller composite in a group, by the group's root in sets.
+    std::map<std::size_t, std::string> callerCompositeByRoot;
 };
 
 /// A curve between a member of the narrow label and a member of a neighbour.
@@ -68,16 +77,24 @@ struct MeasuredNeighbour
     std::set<std::string> otherBoundaryEdgeIds;
 };
 
-LabelIndex indexLabels(const Topology3D::Topology3D& topology);
-std::vector<std::string> neighboursToJoin(const Geometry3D::GeometryCollection3D& geometry,
-                                          const Topology3D::Topology3D& topology,
-                                          const MembersByComposite& callerComposites,
-                                          const NarrowSurface3D& narrow,
-                                          double minimumFeatureWidth);
-bool uniteUnlessTwoCallerComposites(Common::DisjointSets& groups,
-                                    std::map<std::size_t, std::string>& callerCompositeByRoot,
-                                    std::size_t index0,
-                                    std::size_t index1);
+/// A narrow label with no flat neighbour, of at most negligible width.
+struct NegligibleStrip
+{
+    NarrowSurface3D narrow;
+    std::vector<MeasuredNeighbour> neighbours;
+};
+
+LabelGroups ungroupedLabels(const Topology3D::Topology3D& topology, const MembersByComposite& callerComposites);
+std::vector<NegligibleStrip> joinFlatNeighbours(const Geometry3D::GeometryCollection3D& geometry,
+                                                const Topology3D::Topology3D& topology,
+                                                const MembersByComposite& callerComposites,
+                                                const std::vector<NarrowSurface3D>& narrowInIdOrder,
+                                                double negligibleWidth,
+                                                LabelGroups& groups);
+std::optional<std::string> flattestQualifyingNeighbour(const Geometry3D::GeometryCollection3D& geometry,
+                                                       const NegligibleStrip& strip,
+                                                       double negligibleWidth);
+void joinUnlessTwoCallerComposites(LabelGroups& groups, const std::string& narrowId, const std::string& neighbourId);
 std::vector<std::string> expandToSurfaces(const std::vector<std::string>& labelIds,
                                           const MembersByComposite& callerComposites);
 
@@ -89,35 +106,22 @@ NarrowSurfaceGrouping NarrowSurfaceGrouper::group(const Geometry3D::GeometryColl
                                                   double minimumFeatureWidth)
 {
     auto callerComposites = topology.getCompositeSurfaceCollection().getMembersByComposite();
-    auto labels = indexLabels(topology);
-
-    Common::DisjointSets groups(labels.labelIds.size());
-    std::map<std::size_t, std::string> callerCompositeByRoot;
-    for (auto& compositeId : std::views::keys(callerComposites))
-    {
-        callerCompositeByRoot.emplace(labels.indexById.at(compositeId), compositeId);
-    }
+    auto groups = ungroupedLabels(topology, callerComposites);
+    auto negligibleWidth = NEGLIGIBLE_WIDTH_FRACTION * minimumFeatureWidth;
 
     auto narrowInIdOrder = narrowSurfaces;
     std::ranges::sort(narrowInIdOrder, {}, &NarrowSurface3D::surfaceId);
-    for (auto& narrow : narrowInIdOrder)
+    for (auto& strip :
+         joinFlatNeighbours(geometry, topology, callerComposites, narrowInIdOrder, negligibleWidth, groups))
     {
-        auto narrowIndex = labels.indexById.at(narrow.surfaceId);
-        for (auto& neighbourId :
-             neighboursToJoin(geometry, topology, callerComposites, narrow, minimumFeatureWidth))
-        {
-            auto neighbourIndex = labels.indexById.at(neighbourId);
-            if (uniteUnlessTwoCallerComposites(groups, callerCompositeByRoot, narrowIndex, neighbourIndex)) continue;
-            spdlog::warn("NarrowSurfaceGrouper: {} is not merged with {}: that would join caller composites {} and {}",
-                         narrow.surfaceId, neighbourId, callerCompositeByRoot.at(groups.findRoot(narrowIndex)),
-                         callerCompositeByRoot.at(groups.findRoot(neighbourIndex)));
-        }
+        auto neighbourId = flattestQualifyingNeighbour(geometry, strip, negligibleWidth);
+        if (neighbourId) joinUnlessTwoCallerComposites(groups, strip.narrow.surfaceId, *neighbourId);
     }
 
     std::map<std::size_t, std::vector<std::string>> labelIdsByRoot;
-    for (std::size_t index = 0; index < labels.labelIds.size(); ++index)
+    for (std::size_t index = 0; index < groups.labelIds.size(); ++index)
     {
-        labelIdsByRoot[groups.findRoot(index)].push_back(labels.labelIds[index]);
+        labelIdsByRoot[groups.sets.findRoot(index)].push_back(groups.labelIds[index]);
     }
 
     std::set<std::string> narrowIds;
@@ -133,9 +137,9 @@ NarrowSurfaceGrouping NarrowSurfaceGrouper::group(const Geometry3D::GeometryColl
         if (labelIds.size() < 2) continue;
         mergedLabelIds.insert(labelIds.begin(), labelIds.end());
 
-        auto callerComposite = callerCompositeByRoot.find(root);
+        auto callerComposite = groups.callerCompositeByRoot.find(root);
         auto compositeId =
-            callerComposite != callerCompositeByRoot.end() ? callerComposite->second : "auto_" + std::ranges::min(labelIds | std::views::filter([&](const std::string& labelId)
+            callerComposite != groups.callerCompositeByRoot.end() ? callerComposite->second : "auto_" + std::ranges::min(labelIds | std::views::filter([&](const std::string& labelId)
                                                                                                                                                 { return narrowIds.contains(labelId); }));
         grouping.composites.push_back({compositeId, expandToSurfaces(labelIds, callerComposites)});
         grouping.automaticCompositeIds.push_back(compositeId);
@@ -155,7 +159,8 @@ NarrowSurfaceGrouping NarrowSurfaceGrouper::group(const Geometry3D::GeometryColl
 namespace
 {
 
-LabelIndex indexLabels(const Topology3D::Topology3D& topology)
+// Every label in a group of its own.
+LabelGroups ungroupedLabels(const Topology3D::Topology3D& topology, const MembersByComposite& callerComposites)
 {
     auto& composites = topology.getCompositeSurfaceCollection();
     std::set<std::string> labelIds;
@@ -164,12 +169,16 @@ LabelIndex indexLabels(const Topology3D::Topology3D& topology)
         labelIds.insert(composites.getCompositeId(surfaceId));
     }
 
-    LabelIndex index{{labelIds.begin(), labelIds.end()}, {}};
-    for (std::size_t position = 0; position < index.labelIds.size(); ++position)
+    LabelGroups groups{{labelIds.begin(), labelIds.end()}, {}, Common::DisjointSets(labelIds.size()), {}};
+    for (std::size_t index = 0; index < groups.labelIds.size(); ++index)
     {
-        index.indexById.emplace(index.labelIds[position], position);
+        groups.indexById.emplace(groups.labelIds[index], index);
     }
-    return index;
+    for (auto& compositeId : std::views::keys(callerComposites))
+    {
+        groups.callerCompositeByRoot.emplace(groups.indexById.at(compositeId), compositeId);
+    }
+    return groups;
 }
 
 std::vector<std::string> membersOf(const std::string& labelId, const MembersByComposite& callerComposites)
@@ -386,59 +395,67 @@ bool isNarrowAlongDroppedEdges(const MeasuredNeighbour& neighbour,
 
 // The neighbour a label of negligible width joins, if any meets the conditions
 // in the class comment.
-std::vector<std::string> flattestQualifyingNeighbour(const Geometry3D::GeometryCollection3D& geometry,
-                                                     const std::vector<MeasuredNeighbour>& neighbours,
-                                                     double narrowWidth,
-                                                     double negligibleWidth)
+std::optional<std::string> flattestQualifyingNeighbour(const Geometry3D::GeometryCollection3D& geometry,
+                                                       const NegligibleStrip& strip,
+                                                       double negligibleWidth)
 {
-    auto minimumSharedLength = NarrowSurfaceGrouper::MINIMUM_SHARED_LENGTH_PER_WIDTH * narrowWidth;
-    auto polylines = sampleEdges(geometry, neighbours);
+    auto minimumSharedLength = NarrowSurfaceGrouper::MINIMUM_SHARED_LENGTH_PER_WIDTH * strip.narrow.width;
+    auto polylines = sampleEdges(geometry, strip.neighbours);
     std::optional<MeasuredNeighbour> flattest;
-    for (auto& neighbour : neighbours)
+    for (auto& neighbour : strip.neighbours)
     {
         if (neighbour.wedgeAngle < NarrowSurfaceGrouper::MINIMUM_MERGE_ANGLE_DEGREES) continue;
         if (flattest && neighbour.wedgeAngle <= flattest->wedgeAngle) continue;
         if (totalLength(geometry, neighbour.droppedEdgeIds) < minimumSharedLength) continue;
         if (isNarrowAlongDroppedEdges(neighbour, polylines, negligibleWidth)) flattest = neighbour;
     }
-    if (!flattest) return {};
-    return {flattest->labelId};
+    if (!flattest) return std::nullopt;
+    return flattest->labelId;
 }
 
-// None for a surface of no width, as where two of its curves touch: there is
-// no room to probe into it.
-std::vector<std::string> neighboursToJoin(const Geometry3D::GeometryCollection3D& geometry,
-                                          const Topology3D::Topology3D& topology,
-                                          const MembersByComposite& callerComposites,
-                                          const NarrowSurface3D& narrow,
-                                          double minimumFeatureWidth)
+// Joins each narrow label with its flat neighbours. Returns the labels without
+// one that are at most negligibleWidth wide.
+std::vector<NegligibleStrip> joinFlatNeighbours(const Geometry3D::GeometryCollection3D& geometry,
+                                                const Topology3D::Topology3D& topology,
+                                                const MembersByComposite& callerComposites,
+                                                const std::vector<NarrowSurface3D>& narrowInIdOrder,
+                                                double negligibleWidth,
+                                                LabelGroups& groups)
 {
-    if (narrow.width <= 0.0) return {};
+    std::vector<NegligibleStrip> strips;
+    for (auto& narrow : narrowInIdOrder)
+    {
+        // No width, as where two of its curves touch: no room to probe into it.
+        if (narrow.width <= 0.0) continue;
 
-    auto neighbours = measureNeighbours(geometry, topology, callerComposites, narrow);
-    auto flatIds = flatNeighbours(neighbours, callerComposites);
-    if (!flatIds.empty()) return flatIds;
-
-    auto negligibleWidth = NarrowSurfaceGrouper::NEGLIGIBLE_WIDTH_FRACTION * minimumFeatureWidth;
-    if (narrow.width > negligibleWidth) return {};
-
-    return flattestQualifyingNeighbour(geometry, neighbours, narrow.width, negligibleWidth);
+        auto neighbours = measureNeighbours(geometry, topology, callerComposites, narrow);
+        auto flatIds = flatNeighbours(neighbours, callerComposites);
+        for (auto& neighbourId : flatIds)
+        {
+            joinUnlessTwoCallerComposites(groups, narrow.surfaceId, neighbourId);
+        }
+        if (flatIds.empty() && narrow.width <= negligibleWidth) strips.push_back({narrow, std::move(neighbours)});
+    }
+    return strips;
 }
 
-// Joins the groups of the two labels; false, and nothing changes, when each
-// group already holds a caller composite.
-bool uniteUnlessTwoCallerComposites(Common::DisjointSets& groups,
-                                    std::map<std::size_t, std::string>& callerCompositeByRoot,
-                                    std::size_t index0,
-                                    std::size_t index1)
+// Joins the groups of the two labels. When each already holds a caller
+// composite, nothing changes but a warning is logged.
+void joinUnlessTwoCallerComposites(LabelGroups& groups, const std::string& narrowId, const std::string& neighbourId)
 {
-    auto root0 = groups.findRoot(index0);
-    auto root1 = groups.findRoot(index1);
-    if (root0 == root1) return true;
+    auto root0 = groups.sets.findRoot(groups.indexById.at(narrowId));
+    auto root1 = groups.sets.findRoot(groups.indexById.at(neighbourId));
+    if (root0 == root1) return;
 
+    auto& callerCompositeByRoot = groups.callerCompositeByRoot;
     auto composite0 = callerCompositeByRoot.find(root0);
     auto composite1 = callerCompositeByRoot.find(root1);
-    if (composite0 != callerCompositeByRoot.end() && composite1 != callerCompositeByRoot.end()) return false;
+    if (composite0 != callerCompositeByRoot.end() && composite1 != callerCompositeByRoot.end())
+    {
+        spdlog::warn("NarrowSurfaceGrouper: {} is not merged with {}: that would join caller composites {} and {}",
+                     narrowId, neighbourId, composite0->second, composite1->second);
+        return;
+    }
 
     std::optional<std::string> compositeId;
     for (auto composite : {composite0, composite1})
@@ -448,9 +465,8 @@ bool uniteUnlessTwoCallerComposites(Common::DisjointSets& groups,
         callerCompositeByRoot.erase(composite);
     }
 
-    groups.unite(root0, root1);
-    if (compositeId) callerCompositeByRoot.emplace(groups.findRoot(root0), *compositeId);
-    return true;
+    groups.sets.unite(root0, root1);
+    if (compositeId) callerCompositeByRoot.emplace(groups.sets.findRoot(root0), *compositeId);
 }
 
 std::vector<std::string> expandToSurfaces(const std::vector<std::string>& labelIds,
