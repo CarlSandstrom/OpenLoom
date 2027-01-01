@@ -6,7 +6,7 @@
 #include "Geometry/3D/Base/ICorner3D.h"
 #include "Geometry/3D/Base/IEdge3D.h"
 #include "Geometry/3D/Base/ISurface3D.h"
-#include "Meshing/Core/3D/General/BoundingBoxTree.h"
+#include "Meshing/Core/3D/General/NearbySurfaceIndex.h"
 #include "Topology/Topology3D.h"
 
 #include <algorithm>
@@ -32,16 +32,9 @@ constexpr std::size_t MINIMUM_SAMPLES = 3;
 // models put their edges.
 constexpr double SAMPLE_OFFSET = 0.37;
 
+// Normals within 2.6 degrees count as parallel. The tolerance already decides
+// whether two surfaces touch; this only leaves out surfaces that cross.
 constexpr double MINIMUM_PARALLEL_COSINE = 0.999;
-
-// A projection onto a spline is slow, so a surface is first covered with this
-// many cells in each direction, and a sample far from all of them is not
-// projected.
-constexpr int COVER_CELLS = 16;
-
-// The sag is measured at a few points only, so a cell reaches further than that.
-constexpr double REACH_IN_SAGS = 4.0;
-constexpr double REACH_IN_TOLERANCES = 10.0;
 
 // Arc-length fractions at which two edges are compared.
 constexpr std::array<double, 5> EDGE_FRACTIONS{0.0, 0.21, 0.5, 0.83, 1.0};
@@ -59,30 +52,17 @@ struct SampledSurface
     std::vector<SurfaceSample> samples;
 };
 
-/// One parameter cell of a surface, as two triangles with the same box.
-struct CoverCell
-{
-    std::size_t surfaceIndex;
-    std::array<Eigen::Hyperplane<double, 3>, 2> planes;
-    double reach;
-};
-
-struct SurfaceCover
-{
-    std::vector<CoverCell> cells;
-    BoundingBoxTree tree; // over cells, each box widened by the cell's reach
-};
-
-/// For each surface with a sample on another, by the indices of the two: how
-/// many of its samples lie there with opposite normals, which may be none.
-using OppositeCounts = std::map<std::pair<std::size_t, std::size_t>, std::size_t>;
+/// How many samples of one surface lie on another with opposite normals, by the
+/// index of the sampled surface, then of the other. Surfaces that overlap
+/// facing the same way have an entry of 0; those that do not overlap have none.
+using Overlaps = std::map<std::pair<std::size_t, std::size_t>, std::size_t>;
 
 std::vector<SampledSurface> sampleSurfaces(const Geometry3D::GeometryCollection3D& geometry,
                                            const Topology3D::Topology3D& topology);
-OppositeCounts findOverlaps(const std::vector<SampledSurface>& surfaces,
-                            const Topology3D::CompositeSurfaceCollection& composites,
-                            double tolerance);
-std::optional<std::vector<Topology3D::CoincidentEdges>> matchBoundaries(
+Overlaps findOverlaps(const std::vector<SampledSurface>& surfaces,
+                      const Topology3D::CompositeSurfaceCollection& composites,
+                      double tolerance);
+std::optional<std::vector<Topology3D::CoincidentEdges>> matchSlitBoundaries(
     const Geometry3D::GeometryCollection3D& geometry,
     const Topology3D::Topology3D& topology,
     const std::array<std::string, 2>& surfaceIds,
@@ -95,14 +75,17 @@ CoincidentSurfaces CoincidentSurfaceFinder::find(const Geometry3D::GeometryColle
 {
     auto tolerance = RELATIVE_TOLERANCE * geometry.getBoundingBox().diagonal().norm();
     auto surfaces = sampleSurfaces(geometry, topology);
-    auto oppositeCounts = findOverlaps(surfaces, topology.getCompositeSurfaceCollection(), tolerance);
+    auto overlaps = findOverlaps(surfaces, topology.getCompositeSurfaceCollection(), tolerance);
 
     std::set<std::pair<std::size_t, std::size_t>> coincidentPairs;
-    for (auto& [indices, count] : oppositeCounts)
+    for (auto& [indices, oppositeCount] : overlaps)
         coincidentPairs.insert(std::minmax(indices.first, indices.second));
 
     auto liesWhollyAgainst = [&](std::size_t index, std::size_t otherIndex)
-    { return oppositeCounts[{index, otherIndex}] == surfaces[index].samples.size(); };
+    {
+        auto overlap = overlaps.find({index, otherIndex});
+        return overlap != overlaps.end() && overlap->second == surfaces[index].samples.size();
+    };
 
     CoincidentSurfaces result;
     std::set<std::string> slitSurfaceIds;
@@ -119,7 +102,7 @@ CoincidentSurfaces CoincidentSurfaceFinder::find(const Geometry3D::GeometryColle
         if (std::ranges::all_of(pair, canBeInSlit) && liesWhollyAgainst(index0, index1) &&
             liesWhollyAgainst(index1, index0))
         {
-            coincidentEdges = matchBoundaries(geometry, topology, pair, tolerance);
+            coincidentEdges = matchSlitBoundaries(geometry, topology, pair, tolerance);
         }
 
         if (!coincidentEdges)
@@ -158,7 +141,7 @@ std::vector<SurfaceSample> sampleSurface(const Geometry3D::ISurface3D& surface)
     return samples;
 }
 
-/// Every surface, sorted by id, so that the result does not depend on hash order.
+/// Every surface with its samples, sorted by id, so that the result does not depend on hash order.
 std::vector<SampledSurface> sampleSurfaces(const Geometry3D::GeometryCollection3D& geometry,
                                            const Topology3D::Topology3D& topology)
 {
@@ -171,87 +154,6 @@ std::vector<SampledSurface> sampleSurfaces(const Geometry3D::GeometryCollection3
         surfaces.push_back({surfaceId, surface, sampleSurface(*surface)});
     }
     return surfaces;
-}
-
-/// Adds the cells of one surface to cells, and their boxes to boxes.
-void coverSurface(const Geometry3D::ISurface3D& surface,
-                  std::size_t surfaceIndex,
-                  double tolerance,
-                  std::vector<CoverCell>& cells,
-                  std::vector<Eigen::AlignedBox3d>& boxes)
-{
-    // Two intervals per cell: the cell corners, and the points between them that measure the sag.
-    constexpr int INTERVALS = 2 * COVER_CELLS;
-    auto bounds = surface.getParameterBounds();
-    std::vector<Point3D> points;
-    for (int row = 0; row <= INTERVALS; ++row)
-    {
-        for (int column = 0; column <= INTERVALS; ++column)
-        {
-            points.push_back(surface.getPoint(
-                std::lerp(bounds.getUMin(), bounds.getUMax(), static_cast<double>(column) / INTERVALS),
-                std::lerp(bounds.getVMin(), bounds.getVMax(), static_cast<double>(row) / INTERVALS)));
-        }
-    }
-
-    for (int row = 0; row < INTERVALS; row += 2)
-    {
-        for (int column = 0; column < INTERVALS; column += 2)
-        {
-            auto pointAt = [&](int columnOffset, int rowOffset) -> const Point3D&
-            { return points[(row + rowOffset) * (INTERVALS + 1) + column + columnOffset]; };
-            auto& corner00 = pointAt(0, 0);
-            auto& corner10 = pointAt(2, 0);
-            auto& corner01 = pointAt(0, 2);
-            auto& corner11 = pointAt(2, 2);
-
-            auto sag = 0.0;
-            auto includeSag = [&](const Point3D& between, const Point3D& end0, const Point3D& end1)
-            { sag = std::max(sag, (between - 0.5 * (end0 + end1)).norm()); };
-            includeSag(pointAt(1, 1), corner00, corner11); // the edge the two triangles share
-            includeSag(pointAt(1, 0), corner00, corner10);
-            includeSag(pointAt(1, 2), corner01, corner11);
-            includeSag(pointAt(0, 1), corner00, corner01);
-            includeSag(pointAt(2, 1), corner10, corner11);
-
-            auto reach = REACH_IN_SAGS * sag + REACH_IN_TOLERANCES * tolerance;
-            cells.push_back({surfaceIndex,
-                             {Eigen::Hyperplane<double, 3>::Through(corner00, corner10, corner11),
-                              Eigen::Hyperplane<double, 3>::Through(corner00, corner11, corner01)},
-                             reach});
-
-            Eigen::AlignedBox3d box;
-            box.extend(corner00).extend(corner10).extend(corner01).extend(corner11);
-            Point3D margin = Point3D::Constant(reach);
-            boxes.emplace_back(box.min() - margin, box.max() + margin);
-        }
-    }
-}
-
-SurfaceCover coverSurfaces(const std::vector<SampledSurface>& surfaces, double tolerance)
-{
-    SurfaceCover cover;
-    std::vector<Eigen::AlignedBox3d> boxes;
-    for (std::size_t index = 0; index < surfaces.size(); ++index)
-        coverSurface(*surfaces[index].surface, index, tolerance, cover.cells, boxes);
-    cover.tree = BoundingBoxTree(boxes);
-    return cover;
-}
-
-/// Every surface point may lie on, and possibly others: those with a cell
-/// whose box holds the point and one of whose triangles has its plane within
-/// reach.
-std::set<std::size_t> surfacesNear(const SurfaceCover& cover, const Point3D& point)
-{
-    std::set<std::size_t> surfaceIndices;
-    auto insideTheBox = 0.0;
-    cover.tree.visitWithin(point, insideTheBox, [&](std::size_t cellIndex)
-                           {
-                               auto& cell = cover.cells[cellIndex];
-                               if (std::ranges::any_of(cell.planes, [&](auto& plane)
-                                                       { return plane.absDistance(point) <= cell.reach; }))
-                                   surfaceIndices.insert(cell.surfaceIndex); });
-    return surfaceIndices;
 }
 
 /// The cosine between the sample's normal and the surface's, when the sample
@@ -273,29 +175,33 @@ std::optional<double> normalCosineIfOn(const Geometry3D::ISurface3D& surface,
     return cosine;
 }
 
-OppositeCounts findOverlaps(const std::vector<SampledSurface>& surfaces,
-                            const Topology3D::CompositeSurfaceCollection& composites,
-                            double tolerance)
+Overlaps findOverlaps(const std::vector<SampledSurface>& surfaces,
+                      const Topology3D::CompositeSurfaceCollection& composites,
+                      double tolerance)
 {
-    auto cover = coverSurfaces(surfaces, tolerance);
-    OppositeCounts oppositeCounts;
+    std::vector<const Geometry3D::ISurface3D*> geometrySurfaces;
+    for (auto& surface : surfaces)
+        geometrySurfaces.push_back(surface.surface);
+    NearbySurfaceIndex nearbySurfaceIndex(geometrySurfaces, tolerance);
+
+    Overlaps overlaps;
     for (std::size_t index = 0; index < surfaces.size(); ++index)
     {
         auto& compositeId = composites.getCompositeId(surfaces[index].id);
         for (auto& sample : surfaces[index].samples)
         {
-            for (auto otherIndex : surfacesNear(cover, sample.point))
+            for (auto otherIndex : nearbySurfaceIndex.findNear(sample.point))
             {
                 auto& other = surfaces[otherIndex];
                 if (composites.getCompositeId(other.id) == compositeId) continue;
                 auto cosine = normalCosineIfOn(*other.surface, sample, tolerance);
                 if (!cosine) continue;
-                auto& oppositeCount = oppositeCounts[{index, otherIndex}];
+                auto& oppositeCount = overlaps.try_emplace({index, otherIndex}, 0).first->second;
                 if (*cosine < 0.0) ++oppositeCount;
             }
         }
     }
-    return oppositeCounts;
+    return overlaps;
 }
 
 bool followSameCurve(const Geometry3D::IEdge3D& edge0, const Geometry3D::IEdge3D& edge1, double tolerance)
@@ -329,8 +235,9 @@ bool runOppositeWays(const Geometry3D::GeometryCollection3D& geometry,
 }
 
 /// The pairs of distinct edges along the same curve, when the boundaries of
-/// the two surfaces match one to one and share an edge.
-std::optional<std::vector<Topology3D::CoincidentEdges>> matchBoundaries(
+/// the two surfaces match one to one and close at one edge or more; there is
+/// no pair when they share every edge. Nullopt when the surfaces are no slit.
+std::optional<std::vector<Topology3D::CoincidentEdges>> matchSlitBoundaries(
     const Geometry3D::GeometryCollection3D& geometry,
     const Topology3D::Topology3D& topology,
     const std::array<std::string, 2>& surfaceIds,
@@ -344,21 +251,34 @@ std::optional<std::vector<Topology3D::CoincidentEdges>> matchBoundaries(
     { return !topology.getSeamCollection().isSeamTwin(edgeId) && !geometry.getEdge(edgeId)->isDegenerate(); };
     if (!std::ranges::all_of(edgeIds, canMatch) || !std::ranges::all_of(unmatchedIds, canMatch)) return std::nullopt;
 
+    // An edge the two share with other surfaces is where they meet a second
+    // solid, or a closed side; only one they have to themselves is a slit's end.
+    auto isClosedEnd = [&](const std::string& edgeId)
+    {
+        return std::ranges::all_of(topology.getEdge(edgeId).getAdjacentSurfaceIds(), [&](const std::string& surfaceId)
+                                   { return std::ranges::find(surfaceIds, surfaceId) != surfaceIds.end(); });
+    };
+
+    bool hasClosedEnd = false;
     std::vector<Topology3D::CoincidentEdges> coincidentEdges;
     for (auto& edgeId : edgeIds)
     {
         auto match = std::ranges::find(unmatchedIds, edgeId);
-        if (match == unmatchedIds.end())
+        if (match != unmatchedIds.end())
         {
-            match = std::ranges::find_if(unmatchedIds, [&](const std::string& otherId)
-                                         { return followSameCurve(*geometry.getEdge(edgeId), *geometry.getEdge(otherId), tolerance); });
-            if (match == unmatchedIds.end()) return std::nullopt;
-            coincidentEdges.push_back({{edgeId, *match},
-                                       runOppositeWays(geometry, topology.getEdge(edgeId), topology.getEdge(*match))});
+            hasClosedEnd = hasClosedEnd || isClosedEnd(edgeId);
+            unmatchedIds.erase(match);
+            continue;
         }
+
+        match = std::ranges::find_if(unmatchedIds, [&](const std::string& otherId)
+                                     { return followSameCurve(*geometry.getEdge(edgeId), *geometry.getEdge(otherId), tolerance); });
+        if (match == unmatchedIds.end()) return std::nullopt;
+        coincidentEdges.push_back(
+            {{edgeId, *match}, runOppositeWays(geometry, topology.getEdge(edgeId), topology.getEdge(*match))});
         unmatchedIds.erase(match);
     }
-    if (coincidentEdges.size() == edgeIds.size()) return std::nullopt;
+    if (!hasClosedEnd) return std::nullopt;
     return coincidentEdges;
 }
 

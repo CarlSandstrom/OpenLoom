@@ -18,4 +18,11 @@ TopoDS_Shape makeBoxStandingOnLargerBox();
 /// Two solids: two 10 x 10 x 10 boxes, one on top of the other.
 TopoDS_Shape makeStackedEqualBoxes();
 
+/// The stacked boxes sewn together: the two faces between them remain, and
+/// share all their edges.
+TopoDS_Shape makeSewnStackedBoxes();
+
+/// The stacked boxes glued together: both solids hold the same face.
+TopoDS_Shape makeGluedStackedBoxes();
+
 } // namespace TestSupport

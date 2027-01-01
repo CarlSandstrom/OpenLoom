@@ -103,3 +103,15 @@ TEST(RCDTMesherCoincidentFacesTest, EqualStackedBoxesAreRefused)
 {
     expectTouchingSolidsRefused(TestSupport::makeStackedEqualBoxes());
 }
+
+// Both share whole edges, as the closed end of a slit does, but removing the
+// faces between them would merge two solids.
+TEST(RCDTMesherCoincidentFacesTest, StackedBoxesSharingTheirEdgesAreRefused)
+{
+    expectTouchingSolidsRefused(TestSupport::makeSewnStackedBoxes());
+}
+
+TEST(RCDTMesherCoincidentFacesTest, StackedBoxesSharingAFaceAreRefused)
+{
+    expectTouchingSolidsRefused(TestSupport::makeGluedStackedBoxes());
+}

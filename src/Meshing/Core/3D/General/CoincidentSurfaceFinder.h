@@ -11,11 +11,6 @@ namespace Geometry3D
 class GeometryCollection3D;
 } // namespace Geometry3D
 
-namespace Topology3D
-{
-class Topology3D;
-} // namespace Topology3D
-
 namespace Meshing
 {
 
@@ -37,14 +32,16 @@ struct CoincidentSurfaces
  * another surface when it is within the tolerance of it, inside its trimmed
  * boundary, and the two normals are parallel. One such sample makes the two
  * surfaces coincident, so an overlap smaller than the sample spacing can be
- * missed. Members of one composite are not compared: they count as one surface.
+ * missed, and so can one of a surface too thin for the finest grid of samples. Members of one composite are not compared: they count as one surface.
  *
  * Two coincident surfaces are a slit when
  *  - every sample of each lies on the other, with opposite normals;
  *  - their boundary edges match one to one, as the same edge or as two edges
  *    along the same curve. Seam twins and degenerate edges match nothing;
- *  - at least one edge is the same: the closed end of the slit. Two equal
- *    solids stacked on each other have none, and must not be joined;
+ *  - at least one edge is the same and bounds nothing else: the closed end of
+ *    the slit, around which one solid continues. Two equal solids stacked on
+ *    each other have none, also when they share edges or the surface itself,
+ *    and must not be joined;
  *  - neither is in a composite or in another slit.
  */
 class CoincidentSurfaceFinder

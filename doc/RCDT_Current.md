@@ -62,7 +62,7 @@ A `CurveSegment [a, b]` is a straight mesh edge whose endpoints are consecutive 
 
 **R1.0 — Close slits** (`CoincidentSurfaceFinder`, `SlitTopologyBuilder`) — *new relative to the historical path*
 - Find the CAD surfaces that lie on each other, by sampling each one inside its trim and projecting the samples onto the surfaces near them. A mesh point there is on both surfaces, so refinement would never end (OPE-301).
-- A slit is a pair of identical surfaces facing opposite ways, whose boundary edges match one to one with at least one shared. Its two surfaces are dropped from the topology and the coincident edges and corners joined. Everything from here on meshes that topology; only the closed-shell check of `meshVolume()` reads the original. The pairs are listed in `BoundaryDefectReport3D::removedSlits`.
+- A slit is a pair of identical surfaces facing opposite ways, whose boundary edges match one to one, with at least one shared edge that bounds nothing else (the closed end). Its two surfaces are dropped from the topology and the coincident edges and corners joined. Everything from here on meshes that topology; only the closed-shell check of `meshVolume()` reads the original. The pairs are listed in `BoundaryDefectReport3D::removedSlits`.
 - Any other coincident surfaces are refused, and so are slits when `SurfaceMesh3DQualitySettings::removeSlits` is off.
 
 **R1.1 — Discretize boundary** (`BoundaryDiscretizer3D`)

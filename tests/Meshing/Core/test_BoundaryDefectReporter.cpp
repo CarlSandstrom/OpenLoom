@@ -122,13 +122,14 @@ TEST(BoundaryDefectReporterTest, ThrowsWhenADefectNodeIsNotInTheOutputMesh)
                  OpenLoom::MeshException);
 }
 
-// Narrow surfaces and automatic composites describe the CAD model, not a
-// defect of the mesh.
+// Narrow surfaces, automatic composites and removed slits describe the CAD
+// model, not a defect of the mesh.
 TEST(BoundaryDefectReport3DTest, IsCleanOnlyWithoutDefectsAndUnmeshedSurfaces)
 {
     BoundaryDefectReport3D report;
     report.narrowSurfaces.resize(1);
     report.automaticComposites.resize(1);
+    report.removedSlits.resize(1);
     EXPECT_TRUE(report.isClean());
 
     auto withDefect = report;

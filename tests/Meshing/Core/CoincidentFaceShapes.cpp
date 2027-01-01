@@ -1,8 +1,10 @@
 #include "CoincidentFaceShapes.h"
 
+#include <BOPAlgo_Builder.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
+#include <BRepBuilderAPI_Sewing.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <BRep_Builder.hxx>
@@ -74,6 +76,25 @@ TopoDS_Shape makeStackedEqualBoxes()
 {
     return makeCompound(BRepPrimAPI_MakeBox(SIZE, SIZE, SIZE).Shape(),
                         BRepPrimAPI_MakeBox(gp_Pnt(0.0, 0.0, SIZE), SIZE, SIZE, SIZE).Shape());
+}
+
+TopoDS_Shape makeSewnStackedBoxes()
+{
+    constexpr double TOLERANCE = 1e-6;
+    constexpr bool ALLOW_NON_MANIFOLD = true;
+    BRepBuilderAPI_Sewing sewing(TOLERANCE, true, true, true, ALLOW_NON_MANIFOLD);
+    sewing.Add(makeStackedEqualBoxes());
+    sewing.Perform();
+    return sewing.SewedShape();
+}
+
+TopoDS_Shape makeGluedStackedBoxes()
+{
+    BOPAlgo_Builder builder;
+    builder.AddArgument(BRepPrimAPI_MakeBox(SIZE, SIZE, SIZE).Shape());
+    builder.AddArgument(BRepPrimAPI_MakeBox(gp_Pnt(0.0, 0.0, SIZE), SIZE, SIZE, SIZE).Shape());
+    builder.Perform();
+    return builder.Shape();
 }
 
 } // namespace TestSupport

@@ -70,9 +70,9 @@ struct RCDTMesher::PreparedBoundary
 
 namespace
 {
-std::vector<Topology3D::Slit> findSlits(const Geometry3D::GeometryCollection3D& geometry,
-                                        const Topology3D::Topology3D& topology,
-                                        bool removeSlits);
+CoincidentSurfaces findCoincidentSurfaces(const Geometry3D::GeometryCollection3D& geometry,
+                                          const Topology3D::Topology3D& topology);
+void requireNoneLeftCoincident(const CoincidentSurfaces& coincident, bool removeSlits);
 std::vector<RemovedSlit3D> reportRemovedSlits(const std::vector<Topology3D::Slit>& slits);
 double resolveMinimumEdgeLength(const SurfaceMesh3DQualitySettings& qualitySettings,
                                 const std::optional<SizingField3D>& sizingField,
@@ -272,10 +272,14 @@ RCDTMesher::PreparedBoundary RCDTMesher::prepareBoundary() const
     auto minimumSizes = resolveMinimumSizes(qualitySettings_, geometry_->getBoundingBox());
     auto ballBounds = resolveBallBounds(qualitySettings_, minimumSizes.ballSize);
 
+    auto coincident = findCoincidentSurfaces(*geometry_, *topology_);
+    requireNoneLeftCoincident(coincident, qualitySettings_.removeSlits);
     std::unique_ptr<Topology3D::Topology3D> withoutSlits;
-    auto slits = findSlits(*geometry_, *topology_, qualitySettings_.removeSlits);
-    if (!slits.empty())
-        withoutSlits = std::make_unique<Topology3D::Topology3D>(Topology3D::SlitTopologyBuilder::build(*topology_, slits));
+    if (!coincident.slits.empty())
+    {
+        withoutSlits = std::make_unique<Topology3D::Topology3D>(
+            Topology3D::SlitTopologyBuilder::build(*topology_, coincident.slits));
+    }
     auto& topology = withoutSlits ? *withoutSlits : *topology_;
 
     spdlog::info("RCDTMesher::prepareBoundary: discretizing boundary");
@@ -298,7 +302,7 @@ RCDTMesher::PreparedBoundary RCDTMesher::prepareBoundary() const
                               ballBounds,
                               findNarrowSurfaces(*geometry_, topology, minimumSizes.featureWidth),
                               {},
-                              reportRemovedSlits(slits)};
+                              reportRemovedSlits(coincident.slits)};
 
     if (qualitySettings_.compositeNarrowSurfaces)
     {
@@ -325,45 +329,15 @@ RCDTMesher::PreparedBoundary RCDTMesher::prepareBoundary() const
 namespace
 {
 
-/// The pairs as `a and b, c and d`.
-std::string formatPairs(const std::vector<std::array<std::string, 2>>& surfaceIdPairs)
-{
-    std::vector<std::string> names;
-    for (auto& [surfaceId0, surfaceId1] : surfaceIdPairs)
-        names.push_back(surfaceId0 + " and " + surfaceId1);
-    return fmt::format("{}", fmt::join(names, ", "));
-}
-
-// The slits to remove. Surfaces lying on each other in any other way are
-// refused: no facet there can be told to be on one of them, so refinement
-// would run to the insertion cap.
-std::vector<Topology3D::Slit> findSlits(const Geometry3D::GeometryCollection3D& geometry,
-                                        const Topology3D::Topology3D& topology,
-                                        bool removeSlits)
+CoincidentSurfaces findCoincidentSurfaces(const Geometry3D::GeometryCollection3D& geometry,
+                                          const Topology3D::Topology3D& topology)
 {
     auto start = std::chrono::steady_clock::now();
     auto coincident = CoincidentSurfaceFinder::find(geometry, topology);
     auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     spdlog::info("RCDTMesher: {} slits and {} other pairs of coincident surfaces, found in {:.3f} s",
                  coincident.slits.size(), coincident.otherPairs.size(), elapsed);
-
-    std::string refusals;
-    if (!coincident.otherPairs.empty())
-        refusals = "; coincident surfaces: " + formatPairs(coincident.otherPairs);
-    if (!removeSlits && !coincident.slits.empty())
-    {
-        std::vector<std::array<std::string, 2>> slitPairs;
-        for (auto& slit : coincident.slits)
-            slitPairs.push_back(slit.surfaceIds);
-        refusals += "; slits, which would be removed if removeSlits were on: " + formatPairs(slitPairs);
-    }
-    if (!refusals.empty())
-    {
-        OPENLOOM_THROW_MESH(INVALID_OPERATION,
-                            "RCDTMesher: the CAD model has surfaces that lie on each other, which cannot be meshed" +
-                                refusals);
-    }
-    return std::move(coincident.slits);
+    return coincident;
 }
 
 // Logs each removed slit and lists it for the report.
@@ -666,6 +640,37 @@ bool hasClosedShell(const Geometry3D::GeometryCollection3D& geometry, const Topo
     return std::ranges::any_of(topology.getAllSurfaceIds(),
                                [&](const std::string& surfaceId)
                                { return !ignoredCompositeIds.contains(composites.getCompositeId(surfaceId)); });
+}
+
+/// The pairs as `a and b, c and d`.
+std::string formatPairs(const std::vector<std::array<std::string, 2>>& surfaceIdPairs)
+{
+    std::vector<std::string> names;
+    for (auto& [surfaceId0, surfaceId1] : surfaceIdPairs)
+        names.push_back(surfaceId0 + " and " + surfaceId1);
+    return fmt::format("{}", fmt::join(names, ", "));
+}
+
+// No facet where two surfaces lie on each other can be told to be on one of
+// them, so refinement would run to the insertion cap. Slits are removed first,
+// unless removeSlits is off.
+void requireNoneLeftCoincident(const CoincidentSurfaces& coincident, bool removeSlits)
+{
+    std::string refusals;
+    if (!coincident.otherPairs.empty())
+        refusals = "; coincident surfaces: " + formatPairs(coincident.otherPairs);
+    if (!removeSlits && !coincident.slits.empty())
+    {
+        std::vector<std::array<std::string, 2>> slitPairs;
+        for (auto& slit : coincident.slits)
+            slitPairs.push_back(slit.surfaceIds);
+        refusals += "; slits, which would be removed if removeSlits were on: " + formatPairs(slitPairs);
+    }
+    if (refusals.empty()) return;
+
+    OPENLOOM_THROW_MESH(INVALID_OPERATION,
+                        "RCDTMesher: the CAD model has surfaces that lie on each other, which cannot be meshed" +
+                            refusals);
 }
 
 void requireClosedCadShell(const Geometry3D::GeometryCollection3D& geometry, const Topology3D::Topology3D& topology)

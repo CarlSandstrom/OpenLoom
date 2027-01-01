@@ -21,63 +21,58 @@ using IdSet = std::unordered_set<std::string>;
 /// The id that stands for each id after joining.
 using RepresentativeIds = std::unordered_map<std::string, std::string>;
 
+/// What closing the slits does to the ids of a topology.
+struct Joining
+{
+    IdSet droppedSurfaceIds;
+    RepresentativeIds edgeRepresentatives;
+    RepresentativeIds cornerRepresentatives;
+};
+
 using Edges = std::unordered_map<std::string, Edge3D>;
 using Corners = std::unordered_map<std::string, Corner3D>;
 using Surfaces = std::unordered_map<std::string, Surface3D>;
 
-IdPairs coincidentCorners(const Topology3D& topology, const std::vector<Slit>& slits);
+IdPairs pairCoincidentCorners(const Topology3D& topology, const std::vector<Slit>& slits);
 RepresentativeIds chooseRepresentatives(std::vector<std::string> ids, const IdPairs& joinedPairs);
-Edges joinEdges(const Topology3D& topology,
-                const IdSet& droppedSurfaceIds,
-                const RepresentativeIds& edgeRepresentatives,
-                const RepresentativeIds& cornerRepresentatives);
-Corners joinCorners(const Topology3D& topology,
-                    const IdSet& droppedSurfaceIds,
-                    const RepresentativeIds& edgeRepresentatives,
-                    const RepresentativeIds& cornerRepresentatives,
-                    const Edges& joinedEdges);
-Surfaces remainingSurfaces(const Topology3D& topology,
-                           const IdSet& droppedSurfaceIds,
-                           const RepresentativeIds& edgeRepresentatives,
-                           const RepresentativeIds& cornerRepresentatives,
-                           const Edges& joinedEdges,
-                           const Corners& joinedCorners);
-SeamCollection remainingSeams(const SeamCollection& seams,
-                              const RepresentativeIds& edgeRepresentatives,
-                              const Edges& joinedEdges);
+Edges joinEdges(const Topology3D& topology, const Joining& joining);
+Corners joinCorners(const Topology3D& topology, const Joining& joining, const Edges& joinedEdges);
+Surfaces keepSurfaces(const Topology3D& topology,
+                      const Joining& joining,
+                      const Edges& joinedEdges,
+                      const Corners& joinedCorners);
+SeamCollection keepSeams(const SeamCollection& seams,
+                         const RepresentativeIds& edgeRepresentatives,
+                         const Edges& joinedEdges);
 
 } // namespace
 
 Topology3D SlitTopologyBuilder::build(const Topology3D& topology, const std::vector<Slit>& slits)
 {
-    IdSet droppedSurfaceIds;
+    Joining joining;
     IdPairs edgePairs;
     for (auto& slit : slits)
     {
-        droppedSurfaceIds.insert(slit.surfaceIds.begin(), slit.surfaceIds.end());
+        joining.droppedSurfaceIds.insert(slit.surfaceIds.begin(), slit.surfaceIds.end());
         for (auto& coincidentEdges : slit.coincidentEdges)
             edgePairs.push_back(coincidentEdges.edgeIds);
     }
+    joining.edgeRepresentatives = chooseRepresentatives(topology.getAllEdgeIds(), edgePairs);
+    joining.cornerRepresentatives = chooseRepresentatives(topology.getAllCornerIds(), pairCoincidentCorners(topology, slits));
 
-    auto edgeRepresentatives = chooseRepresentatives(topology.getAllEdgeIds(), edgePairs);
-    auto cornerRepresentatives = chooseRepresentatives(topology.getAllCornerIds(), coincidentCorners(topology, slits));
-
-    auto edges = joinEdges(topology, droppedSurfaceIds, edgeRepresentatives, cornerRepresentatives);
-    auto corners = joinCorners(topology, droppedSurfaceIds, edgeRepresentatives, cornerRepresentatives, edges);
-    auto surfaces =
-        remainingSurfaces(topology, droppedSurfaceIds, edgeRepresentatives, cornerRepresentatives, edges, corners);
-
-    return Topology3D(surfaces,
+    auto edges = joinEdges(topology, joining);
+    auto corners = joinCorners(topology, joining, edges);
+    return Topology3D(keepSurfaces(topology, joining, edges, corners),
                       edges,
                       corners,
-                      remainingSeams(topology.getSeamCollection(), edgeRepresentatives, edges),
+                      keepSeams(topology.getSeamCollection(), joining.edgeRepresentatives, edges),
                       topology.getCompositeSurfaceCollection());
 }
 
 namespace
 {
 
-IdPairs coincidentCorners(const Topology3D& topology, const std::vector<Slit>& slits)
+IdPairs pairCoincidentCorners(const Topology3D& topology, const std::vector<Slit>& slits)
 {
     IdPairs pairs;
     for (auto& slit : slits)
@@ -122,10 +117,7 @@ const std::string& representativeCorner(const RepresentativeIds& cornerRepresent
     return found == cornerRepresentatives.end() ? cornerId : found->second;
 }
 
-Edges joinEdges(const Topology3D& topology,
-                const IdSet& droppedSurfaceIds,
-                const RepresentativeIds& edgeRepresentatives,
-                const RepresentativeIds& cornerRepresentatives)
+Edges joinEdges(const Topology3D& topology, const Joining& joining)
 {
     auto edgeIds = topology.getAllEdgeIds();
     std::ranges::sort(edgeIds);
@@ -133,10 +125,10 @@ Edges joinEdges(const Topology3D& topology,
     std::unordered_map<std::string, std::vector<std::string>> sidesByEdge;
     for (auto& edgeId : edgeIds)
     {
-        auto& sides = sidesByEdge[edgeRepresentatives.at(edgeId)];
+        auto& sides = sidesByEdge[joining.edgeRepresentatives.at(edgeId)];
         for (auto& surfaceId : topology.getEdge(edgeId).getAdjacentSurfaceIds())
         {
-            if (!droppedSurfaceIds.contains(surfaceId)) sides.push_back(surfaceId);
+            if (!joining.droppedSurfaceIds.contains(surfaceId)) sides.push_back(surfaceId);
         }
     }
 
@@ -147,37 +139,33 @@ Edges joinEdges(const Topology3D& topology,
         // An edge that bounded nothing to begin with was not left without a surface.
         if (sides.empty() && !edge.getAdjacentSurfaceIds().empty()) continue;
         edges.emplace(edgeId, Edge3D(edgeId,
-                                     representativeCorner(cornerRepresentatives, edge.getStartCornerId()),
-                                     representativeCorner(cornerRepresentatives, edge.getEndCornerId()),
+                                     representativeCorner(joining.cornerRepresentatives, edge.getStartCornerId()),
+                                     representativeCorner(joining.cornerRepresentatives, edge.getEndCornerId()),
                                      sides));
     }
     return edges;
 }
 
-Corners joinCorners(const Topology3D& topology,
-                    const IdSet& droppedSurfaceIds,
-                    const RepresentativeIds& edgeRepresentatives,
-                    const RepresentativeIds& cornerRepresentatives,
-                    const Edges& joinedEdges)
+Corners joinCorners(const Topology3D& topology, const Joining& joining, const Edges& joinedEdges)
 {
     std::unordered_map<std::string, std::set<std::string>> edgeIdsByCorner;
     std::unordered_map<std::string, std::set<std::string>> surfaceIdsByCorner;
-    for (auto& [cornerId, representativeId] : cornerRepresentatives)
+    for (auto& [cornerId, representativeId] : joining.cornerRepresentatives)
     {
         auto& corner = topology.getCorner(cornerId);
         for (auto& edgeId : corner.getConnectedEdgeIds())
         {
-            auto& joinedId = edgeRepresentatives.at(edgeId);
+            auto& joinedId = joining.edgeRepresentatives.at(edgeId);
             if (joinedEdges.contains(joinedId)) edgeIdsByCorner[representativeId].insert(joinedId);
         }
         for (auto& surfaceId : corner.getConnectedSurfaceIds())
         {
-            if (!droppedSurfaceIds.contains(surfaceId)) surfaceIdsByCorner[representativeId].insert(surfaceId);
+            if (!joining.droppedSurfaceIds.contains(surfaceId)) surfaceIdsByCorner[representativeId].insert(surfaceId);
         }
     }
 
     Corners corners;
-    for (auto& [cornerId, representativeId] : cornerRepresentatives)
+    for (auto& [cornerId, representativeId] : joining.cornerRepresentatives)
     {
         if (cornerId != representativeId) continue;
         auto& edgeIds = edgeIdsByCorner[cornerId];
@@ -190,9 +178,9 @@ Corners joinCorners(const Topology3D& topology,
 
 /// The ids of the joined entities, each once, without the dropped ones.
 template <typename Entity>
-std::vector<std::string> joinedIds(const std::vector<std::string>& ids,
-                                   const RepresentativeIds& representatives,
-                                   const std::unordered_map<std::string, Entity>& joinedEntities)
+std::vector<std::string> mapToJoinedIds(const std::vector<std::string>& ids,
+                                        const RepresentativeIds& representatives,
+                                        const std::unordered_map<std::string, Entity>& joinedEntities)
 {
     std::vector<std::string> result;
     for (auto& id : ids)
@@ -205,10 +193,10 @@ std::vector<std::string> joinedIds(const std::vector<std::string>& ids,
 }
 
 /// The remaining neighbours the surface had, then those across a joined edge.
-std::vector<std::string> neighbours(const Surface3D& surface,
-                                    const std::vector<std::string>& edgeIds,
-                                    const IdSet& droppedSurfaceIds,
-                                    const Edges& joinedEdges)
+std::vector<std::string> collectNeighbours(const Surface3D& surface,
+                                           const std::vector<std::string>& edgeIds,
+                                           const IdSet& droppedSurfaceIds,
+                                           const Edges& joinedEdges)
 {
     std::vector<std::string> surfaceIds;
     for (auto& surfaceId : surface.getAdjacentSurfaceIds())
@@ -226,48 +214,46 @@ std::vector<std::string> neighbours(const Surface3D& surface,
     return surfaceIds;
 }
 
-Surfaces remainingSurfaces(const Topology3D& topology,
-                           const IdSet& droppedSurfaceIds,
-                           const RepresentativeIds& edgeRepresentatives,
-                           const RepresentativeIds& cornerRepresentatives,
-                           const Edges& joinedEdges,
-                           const Corners& joinedCorners)
+Surfaces keepSurfaces(const Topology3D& topology,
+                      const Joining& joining,
+                      const Edges& joinedEdges,
+                      const Corners& joinedCorners)
 {
     Surfaces surfaces;
     for (auto& surfaceId : topology.getAllSurfaceIds())
     {
-        if (droppedSurfaceIds.contains(surfaceId)) continue;
+        if (joining.droppedSurfaceIds.contains(surfaceId)) continue;
         auto& surface = topology.getSurface(surfaceId);
 
         std::vector<std::vector<std::string>> edgeLoops;
         for (auto& loop : surface.getEdgeLoops())
         {
-            auto joinedLoop = joinedIds(loop, edgeRepresentatives, joinedEdges);
+            auto joinedLoop = mapToJoinedIds(loop, joining.edgeRepresentatives, joinedEdges);
             if (!joinedLoop.empty()) edgeLoops.push_back(std::move(joinedLoop));
         }
 
-        auto edgeIds = joinedIds(surface.getBoundaryEdgeIds(), edgeRepresentatives, joinedEdges);
+        auto edgeIds = mapToJoinedIds(surface.getBoundaryEdgeIds(), joining.edgeRepresentatives, joinedEdges);
         surfaces.emplace(surfaceId,
                          Surface3D(surfaceId,
                                    edgeIds,
-                                   joinedIds(surface.getCornerIds(), cornerRepresentatives, joinedCorners),
-                                   neighbours(surface, edgeIds, droppedSurfaceIds, joinedEdges),
+                                   mapToJoinedIds(surface.getCornerIds(), joining.cornerRepresentatives, joinedCorners),
+                                   collectNeighbours(surface, edgeIds, joining.droppedSurfaceIds, joinedEdges),
                                    edgeLoops));
     }
     return surfaces;
 }
 
-SeamCollection remainingSeams(const SeamCollection& seams,
-                              const RepresentativeIds& edgeRepresentatives,
-                              const Edges& joinedEdges)
+SeamCollection keepSeams(const SeamCollection& seams,
+                         const RepresentativeIds& edgeRepresentatives,
+                         const Edges& joinedEdges)
 {
-    SeamCollection remaining;
+    SeamCollection kept;
     for (auto& twinId : seams.getSeamTwinEdgeIds())
     {
         auto& originalId = edgeRepresentatives.at(seams.getOriginalEdgeId(twinId));
-        if (joinedEdges.contains(twinId) && joinedEdges.contains(originalId)) remaining.addPair(originalId, twinId);
+        if (joinedEdges.contains(twinId) && joinedEdges.contains(originalId)) kept.addPair(originalId, twinId);
     }
-    return remaining;
+    return kept;
 }
 
 } // namespace
