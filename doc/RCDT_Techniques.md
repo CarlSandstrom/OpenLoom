@@ -194,7 +194,9 @@ Placement:
   balls into every corner of every model. The price is that a sharp wedge at
   a corner is not measured. The distance is searched from the ball centre
   itself -- coarse samples of every edge and surface, refined only where a
-  sample could still beat the best found, boundary edges first -- so it does
+  sample could still beat the best found, boundary edges first, and a
+  `BoundingBoxTree` over the samples leaves out the edges and surfaces too far
+  away to matter -- so it does
   not overstate a gap the way a sample-to-sample feature size did (that
   needed a divisor of 2.75 and cost the Saddle 94 to 203 curve points; it is
   96 now).
@@ -408,6 +410,19 @@ segment-crossing query. Each triangle is registered in every cell its bounding
 box overlaps; a query walks only the cells the segment passes through and runs
 the exact predicate only on the triangles registered there. Knows nothing about
 surfaces.
+
+### Bounding-box tree
+`Core/3D/General/BoundingBoxTree`
+
+A part can have thousands of surfaces, and a dual edge passes a few of them. A
+binary tree over the surfaces' tessellation bounds, split at the median box
+centre, gives the ones whose bounds the dual edge meets, and only those are
+asked for crossings. The same tree answers which boxes lie near a point, for the
+surface-distance cap, the nearest other corner and the overlapping balls of
+section 3. It only leaves out what cannot change the result, so the mesh is the
+same as with a search through the whole part. On a gear with 7,201 faces these
+searches took over 20 minutes for the balls alone; they now take seconds
+(OPE-308).
 
 ---
 
