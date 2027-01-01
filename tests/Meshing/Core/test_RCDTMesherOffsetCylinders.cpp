@@ -37,10 +37,12 @@ struct MeshedSurface
     BoundaryDefectReport3D defects;
 };
 
-MeshedSurface meshSurface(const Readers::TopoDS_ShapeConverter& converter, const Topology3D::Topology3D& topology)
+MeshedSurface meshSurface(const Readers::TopoDS_ShapeConverter& converter,
+                          const Topology3D::Topology3D& topology,
+                          const SurfaceMesh3DQualitySettings& qualitySettings)
 {
     Geometry3D::DiscretizationSettings3D discretizationSettings(std::nullopt, std::numbers::pi / 8.0);
-    RCDTMesher mesher(converter.getGeometryCollection(), topology, discretizationSettings, SurfaceMesh3DQualitySettings{});
+    RCDTMesher mesher(converter.getGeometryCollection(), topology, discretizationSettings, qualitySettings);
     mesher.meshSurface();
     return {*mesher.getSurfaceMesh(), *mesher.getBoundaryDefects()};
 }
@@ -71,7 +73,7 @@ TEST(RCDTMesherOffsetCylindersTest, CompositeHasNoBoundaryDefects)
     ASSERT_EQ(members.size(), 4u);
     auto topology = Topology3D::CompositeTopologyBuilder::build(converter.getTopology(), {{"bore", members}});
 
-    auto meshed = meshSurface(converter, topology);
+    auto meshed = meshSurface(converter, topology, {});
 
     EXPECT_TRUE(meshed.defects.isClean());
 
@@ -89,12 +91,27 @@ TEST(RCDTMesherOffsetCylindersTest, CompositeHasNoBoundaryDefects)
         EXPECT_FALSE(meshed.mesh.faceTriangleIds.contains(member)) << member;
 }
 
+// Each crescent meets a lateral face at 90 degrees, but is far narrower than
+// the minimum feature width, so it joins that face.
+TEST(RCDTMesherOffsetCylindersTest, AutomaticCompositesHaveNoBoundaryDefects)
+{
+    Readers::TopoDS_ShapeConverter converter(TestSupport::buildOffsetCylindersSolid());
+
+    auto meshed = meshSurface(converter, converter.getTopology(), {});
+
+    EXPECT_TRUE(meshed.defects.isClean());
+    EXPECT_EQ(meshed.defects.automaticComposites.size(), 2u);
+}
+
 // Characterises the problem composites solve.
 TEST(RCDTMesherOffsetCylindersTest, WithoutCompositeHasBoundaryDefects)
 {
     Readers::TopoDS_ShapeConverter converter(TestSupport::buildOffsetCylindersSolid());
 
-    auto meshed = meshSurface(converter, converter.getTopology());
+    SurfaceMesh3DQualitySettings qualitySettings;
+    qualitySettings.compositeNarrowSurfaces = false;
+
+    auto meshed = meshSurface(converter, converter.getTopology(), qualitySettings);
 
     EXPECT_FALSE(meshed.defects.defects.empty());
 }

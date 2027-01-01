@@ -44,11 +44,20 @@ struct SharedEdge
     std::string neighbourSurfaceId;
 };
 
+/// A neighbour of a narrow label whose wedge angle could be measured.
+struct MeasuredNeighbour
+{
+    std::string labelId;
+    double wedgeAngle;
+    double sharedLength;
+};
+
 LabelIndex indexLabels(const Topology3D::Topology3D& topology);
-std::vector<std::string> flatNeighboursToJoin(const Geometry3D::GeometryCollection3D& geometry,
-                                              const Topology3D::Topology3D& topology,
-                                              const MembersByComposite& callerComposites,
-                                              const NarrowSurface3D& narrow);
+std::vector<std::string> neighboursToJoin(const Geometry3D::GeometryCollection3D& geometry,
+                                          const Topology3D::Topology3D& topology,
+                                          const MembersByComposite& callerComposites,
+                                          const NarrowSurface3D& narrow,
+                                          double minimumFeatureWidth);
 bool uniteUnlessTwoCallerComposites(Common::DisjointSets& groups,
                                     std::map<std::size_t, std::string>& callerCompositeByRoot,
                                     std::size_t index0,
@@ -60,7 +69,8 @@ std::vector<std::string> expandToSurfaces(const std::vector<std::string>& labelI
 
 NarrowSurfaceGrouping NarrowSurfaceGrouper::group(const Geometry3D::GeometryCollection3D& geometry,
                                                   const Topology3D::Topology3D& topology,
-                                                  const std::vector<NarrowSurface3D>& narrowSurfaces)
+                                                  const std::vector<NarrowSurface3D>& narrowSurfaces,
+                                                  double minimumFeatureWidth)
 {
     auto callerComposites = topology.getCompositeSurfaceCollection().getMembersByComposite();
     auto labels = indexLabels(topology);
@@ -77,7 +87,8 @@ NarrowSurfaceGrouping NarrowSurfaceGrouper::group(const Geometry3D::GeometryColl
     for (auto& narrow : narrowInIdOrder)
     {
         auto narrowIndex = labels.indexById.at(narrow.surfaceId);
-        for (auto& neighbourId : flatNeighboursToJoin(geometry, topology, callerComposites, narrow))
+        for (auto& neighbourId :
+             neighboursToJoin(geometry, topology, callerComposites, narrow, minimumFeatureWidth))
         {
             auto neighbourIndex = labels.indexById.at(neighbourId);
             if (uniteUnlessTwoCallerComposites(groups, callerCompositeByRoot, narrowIndex, neighbourIndex)) continue;
@@ -194,32 +205,85 @@ std::optional<double> smallestWedgeAngle(const Geometry3D::GeometryCollection3D&
     return smallest;
 }
 
-// Every flat plain-surface neighbour, and the flattest flat caller composite.
-// None for a surface of no width, as where two of its curves touch: there is
-// no room to probe into it.
-std::vector<std::string> flatNeighboursToJoin(const Geometry3D::GeometryCollection3D& geometry,
-                                              const Topology3D::Topology3D& topology,
-                                              const MembersByComposite& callerComposites,
-                                              const NarrowSurface3D& narrow)
+double totalLength(const Geometry3D::GeometryCollection3D& geometry, const std::vector<SharedEdge>& sharedEdges)
 {
-    if (narrow.width <= 0.0) return {};
+    double length = 0.0;
+    for (auto& shared : sharedEdges)
+    {
+        length += geometry.getEdge(shared.edgeId)->getLength();
+    }
+    return length;
+}
 
-    std::vector<std::string> neighbourIds;
-    std::optional<std::pair<double, std::string>> flattestComposite;
-
+// In id order.
+std::vector<MeasuredNeighbour> measureNeighbours(const Geometry3D::GeometryCollection3D& geometry,
+                                                 const Topology3D::Topology3D& topology,
+                                                 const MembersByComposite& callerComposites,
+                                                 const NarrowSurface3D& narrow)
+{
+    std::vector<MeasuredNeighbour> neighbours;
     auto memberIds = membersOf(narrow.surfaceId, callerComposites);
     for (auto& [neighbourId, sharedEdges] : sharedEdgesByNeighbour(topology, narrow.surfaceId, memberIds))
     {
         auto angle = smallestWedgeAngle(geometry, sharedEdges, PROBE_DISTANCE_PER_WIDTH * narrow.width);
-        if (!angle || *angle < 180.0 - NarrowSurfaceGrouper::FLATNESS_TOLERANCE_DEGREES) continue;
-        if (!callerComposites.contains(neighbourId))
-            neighbourIds.push_back(neighbourId);
-        else if (!flattestComposite || *angle > flattestComposite->first)
-            flattestComposite.emplace(*angle, neighbourId);
+        if (angle) neighbours.push_back({neighbourId, *angle, totalLength(geometry, sharedEdges)});
+    }
+    return neighbours;
+}
+
+// Every flat plain-surface neighbour, and the flattest flat caller composite.
+std::vector<std::string> flatNeighbours(const std::vector<MeasuredNeighbour>& neighbours,
+                                        const MembersByComposite& callerComposites)
+{
+    std::vector<std::string> neighbourIds;
+    std::optional<MeasuredNeighbour> flattestComposite;
+    for (auto& neighbour : neighbours)
+    {
+        if (neighbour.wedgeAngle < 180.0 - NarrowSurfaceGrouper::FLATNESS_TOLERANCE_DEGREES) continue;
+        if (!callerComposites.contains(neighbour.labelId))
+            neighbourIds.push_back(neighbour.labelId);
+        else if (!flattestComposite || neighbour.wedgeAngle > flattestComposite->wedgeAngle)
+            flattestComposite = neighbour;
     }
 
-    if (flattestComposite) neighbourIds.push_back(flattestComposite->second);
+    if (flattestComposite) neighbourIds.push_back(flattestComposite->labelId);
     return neighbourIds;
+}
+
+// The flattest neighbour along the narrow label's long sides, unless it meets
+// that one at a sharp fold. One only: joining both sides would drop the real
+// crease between the two.
+std::optional<std::string> flattestLongNeighbour(const std::vector<MeasuredNeighbour>& neighbours, double narrowWidth)
+{
+    std::optional<MeasuredNeighbour> flattest;
+    for (auto& neighbour : neighbours)
+    {
+        if (neighbour.sharedLength < NarrowSurfaceGrouper::MINIMUM_SHARED_LENGTH_PER_WIDTH * narrowWidth) continue;
+        if (neighbour.wedgeAngle < NarrowSurfaceGrouper::SHARP_FOLD_DEGREES) continue;
+        if (!flattest || neighbour.wedgeAngle > flattest->wedgeAngle) flattest = neighbour;
+    }
+    if (!flattest) return std::nullopt;
+    return flattest->labelId;
+}
+
+// None for a surface of no width, as where two of its curves touch: there is
+// no room to probe into it.
+std::vector<std::string> neighboursToJoin(const Geometry3D::GeometryCollection3D& geometry,
+                                          const Topology3D::Topology3D& topology,
+                                          const MembersByComposite& callerComposites,
+                                          const NarrowSurface3D& narrow,
+                                          double minimumFeatureWidth)
+{
+    if (narrow.width <= 0.0) return {};
+
+    auto neighbours = measureNeighbours(geometry, topology, callerComposites, narrow);
+    auto flatIds = flatNeighbours(neighbours, callerComposites);
+    if (!flatIds.empty() || narrow.width > NarrowSurfaceGrouper::NEGLIGIBLE_WIDTH_FRACTION * minimumFeatureWidth)
+        return flatIds;
+
+    auto flattestId = flattestLongNeighbour(neighbours, narrow.width);
+    if (!flattestId) return {};
+    return {*flattestId};
 }
 
 // Joins the groups of the two labels; false, and nothing changes, when each

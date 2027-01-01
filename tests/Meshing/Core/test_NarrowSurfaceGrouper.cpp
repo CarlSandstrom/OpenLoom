@@ -7,11 +7,17 @@
 #include "Topology/Topology3D.h"
 
 #include <BRepAlgoAPI_Fuse.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
+#include <BRepPrimAPI_MakePrism.hxx>
 #include <TopoDS_Shape.hxx>
 #include <gp_Pnt.hxx>
+#include <gp_Vec.hxx>
 
 #include <algorithm>
+#include <cmath>
+#include <numbers>
 #include <string>
 #include <utility>
 #include <vector>
@@ -26,6 +32,14 @@ namespace
 constexpr double STRIP_WIDTH = 0.01;
 constexpr double DEPTH = 10.0;
 constexpr double HEIGHT = 10.0;
+
+/// The boxes' strips are half as wide: too wide to join a neighbour that is
+/// not flat.
+constexpr double BOXES_FEATURE_WIDTH = 2.0 * STRIP_WIDTH;
+
+constexpr double PRISM_WIDTH = 10.0;
+constexpr double WALL_HEIGHT = 5.0;
+constexpr double PRISM_FEATURE_WIDTH = 0.02;
 
 struct Box
 {
@@ -48,6 +62,22 @@ TopoDS_Shape fusedBoxes(const std::vector<Box>& boxes)
     return fused;
 }
 
+/// A prism extruded along z whose top is a level ledge, ledgeWidth wide. It
+/// meets the slope beside it at 150° and the wall at x = PRISM_WIDTH at 90°.
+TopoDS_Shape prismWithLedge(double ledgeWidth)
+{
+    auto slopeWidth = PRISM_WIDTH - ledgeWidth;
+    auto slopeTop = WALL_HEIGHT + slopeWidth * std::tan(std::numbers::pi / 6.0);
+    BRepBuilderAPI_MakePolygon outline;
+    outline.Add(gp_Pnt(0.0, 0.0, 0.0));
+    outline.Add(gp_Pnt(PRISM_WIDTH, 0.0, 0.0));
+    outline.Add(gp_Pnt(PRISM_WIDTH, WALL_HEIGHT, 0.0));
+    outline.Add(gp_Pnt(slopeWidth, WALL_HEIGHT, 0.0));
+    outline.Add(gp_Pnt(0.0, slopeTop, 0.0));
+    outline.Close();
+    return BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(outline.Wire()).Face(), gp_Vec(0.0, 0.0, DEPTH)).Shape();
+}
+
 /// The face whose parameter-domain midpoint lies at center.
 std::string surfaceAt(const Readers::TopoDS_ShapeConverter& converter, const Point3D& center)
 {
@@ -62,6 +92,17 @@ std::string surfaceAt(const Readers::TopoDS_ShapeConverter& converter, const Poi
     }
     ADD_FAILURE() << "no face centred at " << center.transpose();
     return {};
+}
+
+Point3D ledgeCenter(double ledgeWidth)
+{
+    return {PRISM_WIDTH - 0.5 * ledgeWidth, WALL_HEIGHT, 0.5 * DEPTH};
+}
+
+Point3D slopeCenter(double ledgeWidth)
+{
+    auto slopeWidth = PRISM_WIDTH - ledgeWidth;
+    return {0.5 * slopeWidth, WALL_HEIGHT + 0.5 * slopeWidth * std::tan(std::numbers::pi / 6.0), 0.5 * DEPTH};
 }
 
 std::vector<std::string> sorted(std::vector<std::string> ids)
@@ -86,7 +127,7 @@ TEST(NarrowSurfaceGrouperTest, MergesStripWithBothCoplanarNeighbours)
     auto rightTop = surfaceAt(converter, {15.0 + STRIP_WIDTH, 5.0, HEIGHT});
 
     auto grouping =
-        NarrowSurfaceGrouper::group(converter.getGeometryCollection(), converter.getTopology(), {strip(stripTop)});
+        NarrowSurfaceGrouper::group(converter.getGeometryCollection(), converter.getTopology(), {strip(stripTop)}, BOXES_FEATURE_WIDTH);
 
     ASSERT_EQ(grouping.composites.size(), 1u);
     EXPECT_EQ(grouping.composites[0].id, "auto_" + stripTop);
@@ -103,7 +144,7 @@ TEST(NarrowSurfaceGrouperTest, LeavesStripOfNoWidthUnmerged)
     auto stripTop = surfaceAt(converter, {10.0 + 0.5 * STRIP_WIDTH, 5.0, HEIGHT});
 
     auto grouping = NarrowSurfaceGrouper::group(converter.getGeometryCollection(), converter.getTopology(),
-                                                {{stripTop, 0.0, {}}});
+                                                {{stripTop, 0.0, {}}}, BOXES_FEATURE_WIDTH);
 
     EXPECT_TRUE(grouping.composites.empty());
     ASSERT_EQ(grouping.unmergedNarrowSurfaces.size(), 1u);
@@ -117,12 +158,45 @@ TEST(NarrowSurfaceGrouperTest, LeavesStripAtRightAngleStepUnmerged)
     auto step = surfaceAt(converter, {10.0, 5.0, HEIGHT + 0.5 * STRIP_WIDTH});
 
     auto grouping =
-        NarrowSurfaceGrouper::group(converter.getGeometryCollection(), converter.getTopology(), {strip(step)});
+        NarrowSurfaceGrouper::group(converter.getGeometryCollection(), converter.getTopology(), {strip(step)}, BOXES_FEATURE_WIDTH);
 
     EXPECT_TRUE(grouping.composites.empty());
     EXPECT_TRUE(grouping.automaticCompositeIds.empty());
     ASSERT_EQ(grouping.unmergedNarrowSurfaces.size(), 1u);
     EXPECT_EQ(grouping.unmergedNarrowSurfaces[0].surfaceId, step);
+}
+
+// A ledge 1/200 of the minimum feature width joins the slope, the flatter of
+// the two faces along it, and neither the wall nor the prism's ends.
+TEST(NarrowSurfaceGrouperTest, MergesNegligibleLedgeWithFlattestNeighbour)
+{
+    constexpr double LEDGE_WIDTH = 1e-4;
+    Readers::TopoDS_ShapeConverter converter(prismWithLedge(LEDGE_WIDTH));
+    auto ledge = surfaceAt(converter, ledgeCenter(LEDGE_WIDTH));
+    auto slope = surfaceAt(converter, slopeCenter(LEDGE_WIDTH));
+
+    auto grouping = NarrowSurfaceGrouper::group(converter.getGeometryCollection(), converter.getTopology(),
+                                                {{ledge, LEDGE_WIDTH, {}}}, PRISM_FEATURE_WIDTH);
+
+    ASSERT_EQ(grouping.composites.size(), 1u);
+    EXPECT_EQ(grouping.composites[0].id, "auto_" + ledge);
+    EXPECT_EQ(grouping.composites[0].surfaceIds, sorted({ledge, slope}));
+    EXPECT_TRUE(grouping.unmergedNarrowSurfaces.empty());
+}
+
+// The same ledge at half the minimum feature width is too wide to ignore.
+TEST(NarrowSurfaceGrouperTest, LeavesWiderLedgeUnmerged)
+{
+    constexpr double LEDGE_WIDTH = 0.01;
+    Readers::TopoDS_ShapeConverter converter(prismWithLedge(LEDGE_WIDTH));
+    auto ledge = surfaceAt(converter, ledgeCenter(LEDGE_WIDTH));
+
+    auto grouping = NarrowSurfaceGrouper::group(converter.getGeometryCollection(), converter.getTopology(),
+                                                {{ledge, LEDGE_WIDTH, {}}}, PRISM_FEATURE_WIDTH);
+
+    EXPECT_TRUE(grouping.composites.empty());
+    ASSERT_EQ(grouping.unmergedNarrowSurfaces.size(), 1u);
+    EXPECT_EQ(grouping.unmergedNarrowSurfaces[0].surfaceId, ledge);
 }
 
 // The strip lies flat between two caller composites. It may join only one of
@@ -139,7 +213,7 @@ TEST(NarrowSurfaceGrouperTest, JoinsOneOfTwoCallerComposites)
                                                                {"right", sorted({rightTop, rightFront})}};
     auto topology = Topology3D::CompositeTopologyBuilder::build(converter.getTopology(), callerComposites);
 
-    auto grouping = NarrowSurfaceGrouper::group(converter.getGeometryCollection(), topology, {strip(stripTop)});
+    auto grouping = NarrowSurfaceGrouper::group(converter.getGeometryCollection(), topology, {strip(stripTop)}, BOXES_FEATURE_WIDTH);
 
     ASSERT_EQ(grouping.automaticCompositeIds.size(), 1u);
     auto& extendedId = grouping.automaticCompositeIds[0];
@@ -175,7 +249,7 @@ TEST(NarrowSurfaceGrouperTest, StripsSharingAFlatNeighbourEndInOneComposite)
     };
 
     auto grouping = NarrowSurfaceGrouper::group(converter.getGeometryCollection(), converter.getTopology(),
-                                                {strip(tops[1]), strip(tops[3])});
+                                                {strip(tops[1]), strip(tops[3])}, BOXES_FEATURE_WIDTH);
 
     ASSERT_EQ(grouping.composites.size(), 1u);
     EXPECT_EQ(grouping.composites[0].id, "auto_" + std::min(tops[1], tops[3]));

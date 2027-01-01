@@ -56,10 +56,14 @@ class NarrowSurfaceGrouper
 {
 public:
     static constexpr double FLATNESS_TOLERANCE_DEGREES = 10.0;
+    static constexpr double NEGLIGIBLE_WIDTH_FRACTION = 1.0 / 20.0;
+    static constexpr double MINIMUM_SHARED_LENGTH_PER_WIDTH = 10.0;
+    static constexpr double SHARP_FOLD_DEGREES = 80.0;
 
     static NarrowSurfaceGrouping group(const Geometry3D::GeometryCollection3D& geometry,
                                        const Topology3D::Topology3D& topology,
-                                       const std::vector<NarrowSurface3D>& narrowSurfaces);
+                                       const std::vector<NarrowSurface3D>& narrowSurfaces,
+                                       double minimumFeatureWidth);
 };
 
 } // namespace Meshing
