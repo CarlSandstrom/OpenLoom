@@ -100,13 +100,21 @@ insertion cap (OPE-301). `RCDTMesher` therefore looks for such surfaces before
 anything else, by sampling each one and projecting the samples onto the
 surfaces near them. The tolerance is 1e-6 of the bounding-box diagonal.
 
+One sample on the other surface makes two surfaces coincident. Two that share a
+boundary edge need at least half of the samples of one of them: neighbours that
+meet almost smoothly, as on the helical gear, come within the tolerance next to
+that edge without lying on each other.
+
 Two identical surfaces facing opposite ways, with matching boundaries and at
-least one shared edge that bounds nothing else, are a **slit**: a cut of zero thickness into one solid.
+least one shared edge that bounds nothing else, are a **slit**: a cut of zero
+thickness into one solid.
 It is closed in the topology: the two surfaces are dropped, and the coincident
 edges and corners on either side are joined. The CAD geometry stays as it is.
 The hex bolt has 13 of them. Each is listed in
 `BoundaryDefectReport3D::removedSlits`; with
-`SurfaceMesh3DQualitySettings::removeSlits` off, a slit is refused instead.
+`SurfaceMesh3DQualitySettings::removeSlits` off, a slit is refused instead. So is
+a model that is nothing but slits, such as a sheet modelled as two identical
+faces: removing them would leave nothing to mesh.
 
 That edge is the slit's closed end, around which one solid continues. It tells a
 slit from two equal solids stacked on each other, which match in every other way
@@ -114,7 +122,8 @@ and must not be merged; when those share edges, the sides of the solids meet
 there too. Those, a slit whose sides are divided so that one piece does not
 reach the closed end, and every other pair of
 coincident surfaces, are refused, naming the surfaces. An overlap smaller than
-the sample spacing can be missed, and then meshes as badly as before.
+the sample spacing, or than half of both surfaces when they share an edge, can
+be missed, and then meshes as badly as before.
 
 ### Boundary discretization
 `Core/3D/General/BoundaryDiscretizer3D`

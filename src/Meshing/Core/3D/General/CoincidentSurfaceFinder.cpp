@@ -57,16 +57,23 @@ struct SampledSurface
     std::vector<SurfaceSample> samples;
 };
 
-/// How many samples of one surface lie on another with opposite normals, by the
-/// index of the sampled surface, then of the other. Surfaces that overlap
-/// facing the same way have an entry of 0; those that do not overlap have none.
-using Overlaps = std::map<std::pair<std::size_t, std::size_t>, std::size_t>;
+/// How many samples of one surface lie on another.
+struct Overlap
+{
+    std::size_t sampleCount = 0;
+    std::size_t oppositeNormalCount = 0; // of those, where the two face opposite ways
+};
+
+/// By the index of the sampled surface, then of the other. Surfaces that do
+/// not overlap have no entry.
+using Overlaps = std::map<std::pair<std::size_t, std::size_t>, Overlap>;
 
 std::vector<SampledSurface> sampleSurfaces(const Geometry3D::GeometryCollection3D& geometry,
                                            const Topology3D::Topology3D& topology);
 Overlaps findOverlaps(const std::vector<SampledSurface>& surfaces,
                       const Topology3D::CompositeSurfaceCollection& composites,
                       double tolerance);
+bool shareBoundaryEdge(const Topology3D::Surface3D& surface0, const Topology3D::Surface3D& surface1);
 std::optional<std::vector<Topology3D::CoincidentEdges>> matchSlitBoundaries(
     const Geometry3D::GeometryCollection3D& geometry,
     const Topology3D::Topology3D& topology,
@@ -83,13 +90,21 @@ CoincidentSurfaces CoincidentSurfaceFinder::find(const Geometry3D::GeometryColle
     auto overlaps = findOverlaps(surfaces, topology.getCompositeSurfaceCollection(), tolerance);
 
     std::set<std::pair<std::size_t, std::size_t>> coincidentPairs;
-    for (auto& [indices, unused] : overlaps)
-        coincidentPairs.insert(std::minmax(indices.first, indices.second));
+    for (auto& [indices, overlap] : overlaps)
+    {
+        auto [index, otherIndex] = indices;
+        auto coversHalf = 2 * overlap.sampleCount >= surfaces[index].samples.size();
+        if (coversHalf || !shareBoundaryEdge(topology.getSurface(surfaces[index].id),
+                                             topology.getSurface(surfaces[otherIndex].id)))
+        {
+            coincidentPairs.insert(std::minmax(index, otherIndex));
+        }
+    }
 
     auto liesWhollyAgainst = [&](std::size_t index, std::size_t otherIndex)
     {
         auto overlap = overlaps.find({index, otherIndex});
-        return overlap != overlaps.end() && overlap->second == surfaces[index].samples.size();
+        return overlap != overlaps.end() && overlap->second.oppositeNormalCount == surfaces[index].samples.size();
     };
 
     CoincidentSurfaces result;
@@ -201,12 +216,19 @@ Overlaps findOverlaps(const std::vector<SampledSurface>& surfaces,
                 if (composites.getCompositeId(other.id) == compositeId) continue;
                 auto cosine = normalCosineWhereCoincident(*other.surface, sample, tolerance);
                 if (!cosine) continue;
-                auto& oppositeCount = overlaps.try_emplace({index, otherIndex}, 0).first->second;
-                if (*cosine < 0.0) ++oppositeCount;
+                auto& overlap = overlaps[{index, otherIndex}];
+                ++overlap.sampleCount;
+                if (*cosine < 0.0) ++overlap.oppositeNormalCount;
             }
         }
     }
     return overlaps;
+}
+
+bool shareBoundaryEdge(const Topology3D::Surface3D& surface0, const Topology3D::Surface3D& surface1)
+{
+    return std::ranges::find_first_of(surface0.getBoundaryEdgeIds(), surface1.getBoundaryEdgeIds()) !=
+           surface0.getBoundaryEdgeIds().end();
 }
 
 bool followSameCurve(const Geometry3D::IEdge3D& edge0, const Geometry3D::IEdge3D& edge1, double tolerance)

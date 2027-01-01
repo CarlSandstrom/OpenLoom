@@ -102,3 +102,12 @@ TEST(CoincidentSurfaceFinderTest, FindsNothingOnACylinder)
     EXPECT_TRUE(coincident.slits.empty());
     EXPECT_TRUE(coincident.otherPairs.empty());
 }
+
+// Next to the edge they share, the gap between them is within the tolerance.
+TEST(CoincidentSurfaceFinderTest, FindsNothingWhereNeighboursTouchTangentially)
+{
+    auto coincident = findIn(TestSupport::makeTangentWedge());
+
+    EXPECT_TRUE(coincident.slits.empty());
+    EXPECT_TRUE(coincident.otherPairs.empty());
+}

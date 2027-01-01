@@ -31,10 +31,12 @@ struct CoincidentSurfaces
  * Each surface is sampled inside its trimmed boundary. A sample lies on
  * another surface when it is within 1e-6 of the model's bounding-box diagonal
  * of it, inside its trimmed boundary, and the two normals are parallel. One
- * such sample makes the two surfaces coincident. An overlap smaller than the
- * sample spacing can be missed, and so can one of a surface too thin for the
- * finest grid of samples. Members of one composite are not compared: they
- * count as one surface.
+ * such sample makes the two surfaces coincident, unless they share a boundary
+ * edge: neighbours that meet almost smoothly come within the tolerance next to
+ * it, so at least half of the samples of one of them must lie on the other.
+ * An overlap smaller than that, or than the sample spacing, is missed, and so
+ * can one of a surface too thin for the finest grid of samples be. Members of
+ * one composite are not compared: they count as one surface.
  *
  * Two coincident surfaces are a slit when
  *  - every sample of each lies on the other, with opposite normals;

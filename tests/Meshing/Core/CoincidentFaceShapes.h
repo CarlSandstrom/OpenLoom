@@ -4,7 +4,7 @@
 
 #include <vector>
 
-/// Solids with faces that lie on each other.
+/// Shapes with faces that lie on each other, or nearly do.
 namespace TestSupport
 {
 
@@ -24,5 +24,12 @@ TopoDS_Shape makeSewnStackedBoxes();
 
 /// The stacked boxes glued together: both solids hold the same face.
 TopoDS_Shape makeGluedStackedBoxes();
+
+/// A wedge of length and depth 1 between a plane and a cylinder that touches it
+/// tangentially at their shared edge and is 2.5e-4 away at the other end.
+TopoDS_Shape makeTangentWedge();
+
+/// Two identical square faces that share all their edges and face opposite ways.
+TopoDS_Shape makeTwoFacedSheet();
 
 } // namespace TestSupport

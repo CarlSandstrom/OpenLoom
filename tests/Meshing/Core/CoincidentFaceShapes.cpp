@@ -3,7 +3,9 @@
 #include <BOPAlgo_Builder.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
+#include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepBuilderAPI_Sewing.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
@@ -11,11 +13,14 @@
 #include <TopoDS_Compound.hxx>
 #include <TopoDS_Vertex.hxx>
 #include <TopoDS_Wire.hxx>
+#include <gp_Ax2.hxx>
+#include <gp_Circ.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Pln.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
 
+#include <cmath>
 #include <cstddef>
 
 namespace TestSupport
@@ -96,6 +101,35 @@ TopoDS_Shape makeGluedStackedBoxes()
     builder.AddArgument(BRepPrimAPI_MakeBox(gp_Pnt(0.0, 0.0, SIZE), SIZE, SIZE, SIZE).Shape());
     builder.Perform();
     return builder.Shape();
+}
+
+TopoDS_Shape makeTangentWedge()
+{
+    constexpr double RADIUS = 2000.0;
+    constexpr double LENGTH = 1.0;
+    // Angle 0 is at the origin, and the arc runs towards positive x.
+    gp_Circ circle(gp_Ax2(gp_Pnt(0.0, 0.0, RADIUS), gp_Dir(0.0, -1.0, 0.0), gp_Dir(0.0, 0.0, -1.0)), RADIUS);
+    auto arcAngle = std::asin(LENGTH / RADIUS);
+    gp_Pnt tangentPoint(0.0, 0.0, 0.0);
+    gp_Pnt lineEnd(LENGTH, 0.0, 0.0);
+    gp_Pnt arcEnd(LENGTH, 0.0, RADIUS * (1.0 - std::cos(arcAngle)));
+
+    BRepBuilderAPI_MakeWire outline(BRepBuilderAPI_MakeEdge(tangentPoint, lineEnd).Edge(),
+                                    BRepBuilderAPI_MakeEdge(lineEnd, arcEnd).Edge(),
+                                    BRepBuilderAPI_MakeEdge(circle, tangentPoint, arcEnd).Edge());
+    auto face = BRepBuilderAPI_MakeFace(outline.Wire()).Face();
+    return BRepPrimAPI_MakePrism(face, gp_Vec(0.0, LENGTH, 0.0)).Shape();
+}
+
+TopoDS_Shape makeTwoFacedSheet()
+{
+    constexpr bool CLOSE = true;
+    auto outline = BRepBuilderAPI_MakePolygon(gp_Pnt(0.0, 0.0, 0.0), gp_Pnt(SIZE, 0.0, 0.0), gp_Pnt(SIZE, SIZE, 0.0),
+                                              gp_Pnt(0.0, SIZE, 0.0), CLOSE)
+                       .Wire();
+    gp_Pln plane(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0));
+    return makeCompound(BRepBuilderAPI_MakeFace(plane, outline).Face(),
+                        BRepBuilderAPI_MakeFace(plane, outline).Face().Reversed());
 }
 
 } // namespace TestSupport

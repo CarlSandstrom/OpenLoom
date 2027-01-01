@@ -115,3 +115,12 @@ TEST(RCDTMesherCoincidentFacesTest, StackedBoxesSharingAFaceAreRefused)
 {
     expectTouchingSolidsRefused(TestSupport::makeGluedStackedBoxes());
 }
+
+TEST(RCDTMesherCoincidentFacesTest, ModelThatIsOnlyASlitIsRefused)
+{
+    Readers::TopoDS_ShapeConverter converter(TestSupport::makeTwoFacedSheet());
+    auto coincident = CoincidentSurfaceFinder::find(converter.getGeometryCollection(), converter.getTopology());
+    ASSERT_EQ(coincident.slits.size(), 1u);
+
+    expectRefusedNaming(converter, coincident.slits[0].surfaceIds, {}, "nothing to mesh");
+}
