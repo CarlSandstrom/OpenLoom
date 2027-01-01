@@ -44,7 +44,7 @@ std::optional<Point3D> projectToSurface(const Point3D& point,
                                         const Geometry3D::ISurface3D& surface);
 
 /// Where a segment crosses a surface: the point, and its parameters there.
-/// On a periodic surface they may lie a period outside the surface's own range.
+/// On a periodic surface they may lie whole periods outside the surface's own range.
 struct SurfaceCrossing
 {
     Point3D point;

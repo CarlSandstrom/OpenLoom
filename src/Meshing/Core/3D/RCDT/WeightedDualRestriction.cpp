@@ -142,10 +142,10 @@ bool touchesBoundingTetrahedron(const FaceKey& face, const MeshData3D& meshData)
     return false;
 }
 
-// Where the dual segment crosses the surface near the tessellation's crossing, or nullopt when that is off
-// the face. The tessellation extends up to two cells past the trim boundary and the exact crossing is solved
-// on the untrimmed surface, so a crossing can land on the surface but off the face (SharpCreaseBracket,
-// where two flange planes extended past their faces intersect).
+// The exact crossing near the tessellation's, or the tessellation's own where there is none; nullopt when
+// that is off the face. The tessellation extends up to two cells past the trim boundary and the exact
+// crossing is solved on the untrimmed surface, so a crossing can land on the surface but off the face
+// (SharpCreaseBracket, where two flange planes extended past their faces intersect).
 std::optional<Point3D> findCenterWithinTrim(const SurfaceTessellation::Crossing& tessellationCrossing,
                                             const Point3D& dualStart,
                                             const Point3D& dualEnd,
@@ -155,6 +155,8 @@ std::optional<Point3D> findCenterWithinTrim(const SurfaceTessellation::Crossing&
     auto exactCrossing = refineAlongDualSegment(tessellationCrossing, dualStart, dualEnd, bracketHalfWidth, surface);
     if (exactCrossing)
     {
+        // Not projected to get its parameters: that is slow on spline surfaces, and stops at the end of the
+        // surface's range, so it accepts a point just outside the face (OPE-312).
         if (!surface.isUVWithinTrimmedBoundary(exactCrossing->uv.x(), exactCrossing->uv.y())) return std::nullopt;
         return exactCrossing->point;
     }
