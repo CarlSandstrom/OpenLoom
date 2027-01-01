@@ -55,12 +55,13 @@ struct NarrowSurfaceGrouping
  * both sides would drop the real crease between them. The neighbour must
  *  - share curves of at least MINIMUM_SHARED_LENGTH_PER_WIDTH widths in all,
  *    which leaves out those at the label's short ends. Curves that a third
- *    surface shares do not count, since a composite keeps them;
+ *    label shares do not count, since a composite keeps them;
  *  - meet it at MINIMUM_MERGE_ANGLE_DEGREES or more. That lets right-angle
  *    steps through with a margin and leaves sharp folds alone;
  *  - share curves along which the label is negligibly narrow all the way, not
  *    only where its width was measured: every sample of them lies within the
- *    width limit of the label's other boundary curves, seams not counted. A
+ *    width limit of the label's boundary curves not shared with the
+ *    neighbour. Curves inside the label, such as seams, do not count. A
  *    wide face with a hole close to its edge fails this.
  *
  * Joins are made in narrow-id order; one that would put two caller composites

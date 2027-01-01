@@ -277,6 +277,7 @@ TEST(NarrowSurfaceGrouperTest, IgnoresFlatterNeighbourAtShortEnd)
                                                 {{strip, PLATE_THICKNESS, {}}}, PRISM_MINIMUM_FEATURE_WIDTH);
 
     ASSERT_EQ(grouping.composites.size(), 1u);
+    // Both sides meet the strip at 90°, so rounding decides which one it joins.
     auto& members = grouping.composites[0].surfaceIds;
     EXPECT_TRUE(members == sorted({strip, side0}) || members == sorted({strip, side1}));
 }
