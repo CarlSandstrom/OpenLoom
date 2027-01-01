@@ -34,8 +34,8 @@ struct CoincidentSurfaces
  * such sample makes the two surfaces coincident, unless they share a boundary
  * edge: neighbours that meet almost smoothly come within the tolerance next to
  * it, so at least half of the samples of one of them must lie on the other.
- * An overlap smaller than that, or than the sample spacing, is missed, and so
- * can one of a surface too thin for the finest grid of samples be. Members of
+ * An overlap smaller than that is missed. So may be one smaller than the sample
+ * spacing, or on a surface too thin for the finest grid of samples. Members of
  * one composite are not compared: they count as one surface.
  *
  * Two coincident surfaces are a slit when

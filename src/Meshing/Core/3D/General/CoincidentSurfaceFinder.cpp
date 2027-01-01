@@ -30,7 +30,8 @@ constexpr double RELATIVE_TOLERANCE = 1e-6;
 // Samples per parameter direction, tried in turn until enough fall inside the
 // trimmed boundary.
 constexpr std::array<int, 4> SAMPLE_GRID_SIZES{7, 13, 29, 61};
-// Three, so that no surface is judged by a single spot.
+// Three, so that a surface is judged by a single spot only when the finest grid
+// finds no more.
 constexpr std::size_t MINIMUM_SAMPLES = 3;
 
 // Where in its grid cell a sample sits. Off the round fractions, at which CAD
@@ -40,6 +41,10 @@ constexpr double SAMPLE_OFFSET = 0.37;
 // Normals within 2.6 degrees count as parallel. The tolerance already decides
 // whether two surfaces touch; this only leaves out surfaces that cross.
 constexpr double MINIMUM_PARALLEL_COSINE = 0.999;
+
+// How much of one of two surfaces must lie on the other when they share a
+// boundary edge. Neighbours that meet almost smoothly touch next to that edge.
+constexpr double MINIMUM_NEIGHBOUR_OVERLAP = 0.5;
 
 // Arc-length fractions at which two edges are compared.
 constexpr std::array<double, 5> EDGE_FRACTIONS{0.0, 0.21, 0.5, 0.83, 1.0};
@@ -93,16 +98,13 @@ CoincidentSurfaces CoincidentSurfaceFinder::find(const Geometry3D::GeometryColle
     for (auto& [indices, overlap] : overlaps)
     {
         auto [index, otherIndex] = indices;
-        // Neighbours that meet almost smoothly touch next to the edge they share.
-        auto coversHalf = 2 * overlap.sampleCount >= surfaces[index].samples.size();
-        if (coversHalf || !shareBoundaryEdge(topology.getSurface(surfaces[index].id),
-                                             topology.getSurface(surfaces[otherIndex].id)))
-        {
-            coincidentPairs.insert(std::minmax(index, otherIndex));
-        }
+        auto areNeighbours = shareBoundaryEdge(topology.getSurface(surfaces[index].id),
+                                               topology.getSurface(surfaces[otherIndex].id));
+        auto requiredCount = areNeighbours ? MINIMUM_NEIGHBOUR_OVERLAP * surfaces[index].samples.size() : 1.0;
+        if (overlap.sampleCount >= requiredCount) coincidentPairs.insert(std::minmax(index, otherIndex));
     }
 
-    auto everySampleFacesOpposite = [&](std::size_t index, std::size_t otherIndex)
+    auto liesWhollyOnFacingOpposite = [&](std::size_t index, std::size_t otherIndex)
     {
         auto overlap = overlaps.find({index, otherIndex});
         return overlap != overlaps.end() && overlap->second.oppositeNormalCount == surfaces[index].samples.size();
@@ -120,8 +122,8 @@ CoincidentSurfaces CoincidentSurfaceFinder::find(const Geometry3D::GeometryColle
         std::array<std::string, 2> pair{surfaces[index0].id, surfaces[index1].id};
 
         std::optional<std::vector<Topology3D::CoincidentEdges>> coincidentEdges;
-        if (std::ranges::all_of(pair, canBeInSlit) && everySampleFacesOpposite(index0, index1) &&
-            everySampleFacesOpposite(index1, index0))
+        if (std::ranges::all_of(pair, canBeInSlit) && liesWhollyOnFacingOpposite(index0, index1) &&
+            liesWhollyOnFacingOpposite(index1, index0))
         {
             coincidentEdges = matchSlitBoundaries(geometry, topology, pair, tolerance);
         }
