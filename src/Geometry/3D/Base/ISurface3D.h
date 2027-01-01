@@ -108,6 +108,9 @@ public:
      * sitting well outside its trimmed patch -- e.g. past the edge where it
      * meets a neighboring surface, or inside a hole.
      *
+     * On a periodic surface, (u, v) may lie whole periods outside the
+     * surface's own range: the answer is that of the same point inside it.
+     *
      * Default is true: surfaces with no independent trim concept (e.g.
      * simple analytic surfaces used in tests) are trimmed nowhere.
      */

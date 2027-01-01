@@ -303,6 +303,16 @@ TEST(OpenCascadeSurfaceTriangulationTest, LeavesTheFaceUntriangulated)
     EXPECT_TRUE(BRep_Tool::Triangulation(face, location).IsNull());
 }
 
+TEST(OpenCascadeSurfaceTrimmedBoundaryTest, AnswerRepeatsEveryPeriod)
+{
+    Geometry3D::OpenCascadeSurface surface(makeCylindricalFace(1.0, std::numbers::pi));
+    for (auto shift : {-FULL_TURN, 0.0, FULL_TURN})
+    {
+        EXPECT_TRUE(surface.isUVWithinTrimmedBoundary(1.0 + shift, 0.5)) << "shifted by " << shift;
+        EXPECT_FALSE(surface.isUVWithinTrimmedBoundary(4.0 + shift, 0.5)) << "shifted by " << shift;
+    }
+}
+
 TEST(OpenCascadeSurfaceParameterBoundsTest, CoverTheTrimCurves)
 {
     for (TopExp_Explorer explorer(TestSupport::makeBoxWithHole(), TopAbs_FACE); explorer.More(); explorer.Next())
