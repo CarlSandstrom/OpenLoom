@@ -49,7 +49,7 @@ struct MeasuredNeighbour
 {
     std::string labelId;
     double wedgeAngle;
-    double sharedLength;
+    double droppableLength;
 };
 
 LabelIndex indexLabels(const Topology3D::Topology3D& topology);
@@ -205,17 +205,22 @@ std::optional<double> smallestWedgeAngle(const Geometry3D::GeometryCollection3D&
     return smallest;
 }
 
-double totalLength(const Geometry3D::GeometryCollection3D& geometry, const std::vector<SharedEdge>& sharedEdges)
+// Without the edges that bound a third surface too: a composite of the two
+// neighbours would keep those, so they do not connect it.
+double droppableLength(const Geometry3D::GeometryCollection3D& geometry,
+                       const Topology3D::Topology3D& topology,
+                       const std::vector<SharedEdge>& sharedEdges)
 {
     double length = 0.0;
     for (auto& shared : sharedEdges)
     {
+        if (topology.getEdge(shared.edgeId).getAdjacentSurfaceIds().size() > 2) continue;
         length += geometry.getEdge(shared.edgeId)->getLength();
     }
     return length;
 }
 
-// In id order.
+// In id order, without the neighbours whose wedge angle cannot be measured.
 std::vector<MeasuredNeighbour> measureNeighbours(const Geometry3D::GeometryCollection3D& geometry,
                                                  const Topology3D::Topology3D& topology,
                                                  const MembersByComposite& callerComposites,
@@ -226,7 +231,7 @@ std::vector<MeasuredNeighbour> measureNeighbours(const Geometry3D::GeometryColle
     for (auto& [neighbourId, sharedEdges] : sharedEdgesByNeighbour(topology, narrow.surfaceId, memberIds))
     {
         auto angle = smallestWedgeAngle(geometry, sharedEdges, PROBE_DISTANCE_PER_WIDTH * narrow.width);
-        if (angle) neighbours.push_back({neighbourId, *angle, totalLength(geometry, sharedEdges)});
+        if (angle) neighbours.push_back({neighbourId, *angle, droppableLength(geometry, topology, sharedEdges)});
     }
     return neighbours;
 }
@@ -250,15 +255,14 @@ std::vector<std::string> flatNeighbours(const std::vector<MeasuredNeighbour>& ne
     return neighbourIds;
 }
 
-// The flattest neighbour along the narrow label's long sides, unless it meets
-// that one at a sharp fold. One only: joining both sides would drop the real
-// crease between the two.
-std::optional<std::string> flattestLongNeighbour(const std::vector<MeasuredNeighbour>& neighbours, double narrowWidth)
+// Ignores neighbours met at a sharp fold.
+std::optional<std::string> flattestNeighbourAlongLongSides(const std::vector<MeasuredNeighbour>& neighbours,
+                                                           double narrowWidth)
 {
     std::optional<MeasuredNeighbour> flattest;
     for (auto& neighbour : neighbours)
     {
-        if (neighbour.sharedLength < NarrowSurfaceGrouper::MINIMUM_SHARED_LENGTH_PER_WIDTH * narrowWidth) continue;
+        if (neighbour.droppableLength < NarrowSurfaceGrouper::MINIMUM_SHARED_LENGTH_PER_WIDTH * narrowWidth) continue;
         if (neighbour.wedgeAngle < NarrowSurfaceGrouper::SHARP_FOLD_DEGREES) continue;
         if (!flattest || neighbour.wedgeAngle > flattest->wedgeAngle) flattest = neighbour;
     }
@@ -278,10 +282,12 @@ std::vector<std::string> neighboursToJoin(const Geometry3D::GeometryCollection3D
 
     auto neighbours = measureNeighbours(geometry, topology, callerComposites, narrow);
     auto flatIds = flatNeighbours(neighbours, callerComposites);
-    if (!flatIds.empty() || narrow.width > NarrowSurfaceGrouper::NEGLIGIBLE_WIDTH_FRACTION * minimumFeatureWidth)
-        return flatIds;
+    if (!flatIds.empty()) return flatIds;
 
-    auto flattestId = flattestLongNeighbour(neighbours, narrow.width);
+    auto isNegligiblyNarrow = narrow.width <= NarrowSurfaceGrouper::NEGLIGIBLE_WIDTH_FRACTION * minimumFeatureWidth;
+    if (!isNegligiblyNarrow) return {};
+
+    auto flattestId = flattestNeighbourAlongLongSides(neighbours, narrow.width);
     if (!flattestId) return {};
     return {*flattestId};
 }

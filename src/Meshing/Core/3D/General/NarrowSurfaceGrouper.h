@@ -54,13 +54,15 @@ struct NarrowSurfaceGrouping
  * (ties by id). The mesh may then cut across it, which moves the boundary by
  * about its width at most. It joins one neighbour only, because joining both
  * sides would drop the real crease between them. To qualify, the curves the two
- * share must be at least MINIMUM_SHARED_LENGTH_PER_WIDTH widths long in all,
- * which leaves out the neighbours at its short ends, and the angle at least
- * SHARP_FOLD_DEGREES, below which the merge would hide a sharp fold.
+ * share, and no third surface does, must be at least
+ * MINIMUM_SHARED_LENGTH_PER_WIDTH widths long in all, which leaves out the
+ * neighbours at its short ends, and the angle at least SHARP_FOLD_DEGREES,
+ * below which the merge would hide a sharp fold.
  *
- * Joins are made in narrow-id order; one that would put two caller composites in one group is skipped,
- * with a warning. A group keeps its caller composite's id, or else is named
- * auto_<its smallest narrow id>. A narrow label of width 0 joins nothing.
+ * Joins are made in narrow-id order; one that would put two caller composites
+ * in one group is skipped, with a warning. A group keeps its caller composite's
+ * id, or else is named auto_<its smallest narrow id>. A narrow label of width 0
+ * joins nothing.
  */
 class NarrowSurfaceGrouper
 {
