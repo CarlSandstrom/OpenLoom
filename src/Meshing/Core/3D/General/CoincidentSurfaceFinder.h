@@ -29,10 +29,12 @@ struct CoincidentSurfaces
  * a facet belongs to and never ends.
  *
  * Each surface is sampled inside its trimmed boundary. A sample lies on
- * another surface when it is within the tolerance of it, inside its trimmed
- * boundary, and the two normals are parallel. One such sample makes the two
- * surfaces coincident, so an overlap smaller than the sample spacing can be
- * missed, and so can one of a surface too thin for the finest grid of samples. Members of one composite are not compared: they count as one surface.
+ * another surface when it is within 1e-6 of the model's bounding-box diagonal
+ * of it, inside its trimmed boundary, and the two normals are parallel. One
+ * such sample makes the two surfaces coincident. An overlap smaller than the
+ * sample spacing can be missed, and so can one of a surface too thin for the
+ * finest grid of samples. Members of one composite are not compared: they
+ * count as one surface.
  *
  * Two coincident surfaces are a slit when
  *  - every sample of each lies on the other, with opposite normals;
@@ -47,10 +49,6 @@ struct CoincidentSurfaces
 class CoincidentSurfaceFinder
 {
 public:
-    /// How far apart two points may be and still count as the same, as a
-    /// fraction of the model's bounding-box diagonal.
-    static constexpr double RELATIVE_TOLERANCE = 1e-6;
-
     static CoincidentSurfaces find(const Geometry3D::GeometryCollection3D& geometry,
                                    const Topology3D::Topology3D& topology);
 };

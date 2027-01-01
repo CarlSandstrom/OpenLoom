@@ -38,11 +38,12 @@ struct Slit
  * lies on both sides. An edge left with no surface is dropped, and so is a
  * corner left with no edge.
  *
- * Composites and the seam pairs of the remaining edges are kept. The CAD
- * geometry is untouched. Volumes are not carried over, since Topology3D never
+ * Composites and the seam pairs of the remaining edges are kept; a joined edge
+ * that lies inside a composite is dropped. The CAD geometry is untouched. Volumes are not carried over, since Topology3D never
  * reads them.
  *
- * No surface of a slit may be in a composite or in another slit.
+ * No surface of a slit may be in a composite or in another slit, and no seam
+ * twin may be among the coincident edges.
  */
 class SlitTopologyBuilder
 {

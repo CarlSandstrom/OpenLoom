@@ -44,10 +44,10 @@ TEST(CoincidentSurfaceFinderTest, FindsSlitAndMatchesItsEdges)
     {
         auto& edge0 = topology.getEdge(edgeIds[0]);
         auto& edge1 = topology.getEdge(edgeIds[1]);
-        auto& atStart = isReversed ? edge1.getEndCornerId() : edge1.getStartCornerId();
-        auto& atEnd = isReversed ? edge1.getStartCornerId() : edge1.getEndCornerId();
-        EXPECT_EQ(geometry.getCorner(edge0.getStartCornerId())->getPoint(), geometry.getCorner(atStart)->getPoint());
-        EXPECT_EQ(geometry.getCorner(edge0.getEndCornerId())->getPoint(), geometry.getCorner(atEnd)->getPoint());
+        auto& cornerIdAtStart = isReversed ? edge1.getEndCornerId() : edge1.getStartCornerId();
+        auto& cornerIdAtEnd = isReversed ? edge1.getStartCornerId() : edge1.getEndCornerId();
+        EXPECT_EQ(geometry.getCorner(edge0.getStartCornerId())->getPoint(), geometry.getCorner(cornerIdAtStart)->getPoint());
+        EXPECT_EQ(geometry.getCorner(edge0.getEndCornerId())->getPoint(), geometry.getCorner(cornerIdAtEnd)->getPoint());
     }
 }
 

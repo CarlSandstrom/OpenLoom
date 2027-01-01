@@ -1,8 +1,11 @@
 #include "Topology/SlitTopologyBuilder.h"
 
 #include "../Meshing/Core/CoincidentFaceShapes.h"
+#include "Common/BoundingBox2D.h"
+#include "Geometry/3D/Base/GeometryCollection3D.h"
 #include "Meshing/Core/3D/General/CoincidentSurfaceFinder.h"
 #include "Readers/OpenCascade/TopoDS_ShapeConverter.h"
+#include "Topology/CompositeTopologyBuilder.h"
 
 #include <algorithm>
 #include <set>
@@ -106,11 +109,12 @@ TEST(SlitTopologyBuilderTest, KeepsTheSeamAndCompositesOfRemainingSurfaces)
         {"T", Surface3D("T", {"end", "a"}, {"p0", "p1", "q0", "q1"}, {"S", "D"})},
         {"C", Surface3D("C", {"b", "b_seam"}, {"p0", "p1"}, {"S"}, {{"b", "b_seam"}})},
         {"D", Surface3D("D", {"a"}, {"q0", "q1"}, {"T"})},
+        {"E", Surface3D("E", {}, {})},
     };
     Topology3D::SeamCollection seams;
     seams.addPair("b", "b_seam");
     Topology3D::CompositeSurfaceCollection composites;
-    composites.add("outside", {"C", "D"});
+    composites.add("outside", {"D", "E"});
 
     auto topology = SlitTopologyBuilder::build(Topology3D::Topology3D(surfaces, edges, corners, seams, composites),
                                                {{{"S", "T"}, {{{"b", "a"}, true}}}});
@@ -118,7 +122,7 @@ TEST(SlitTopologyBuilderTest, KeepsTheSeamAndCompositesOfRemainingSurfaces)
     EXPECT_EQ(toSet(topology.getAllEdgeIds()), (std::set<std::string>{"a", "b_seam"}));
     EXPECT_EQ(topology.getSeamCollection().getOriginalEdgeId("b_seam"), "a");
     EXPECT_EQ(topology.getEdge("b_seam").getStartCornerId(), "b_seam_start");
-    EXPECT_EQ(topology.getCompositeSurfaceCollection().getCompositeId("C"), "outside");
+    EXPECT_EQ(topology.getCompositeSurfaceCollection().getCompositeId("D"), "outside");
 
     EXPECT_EQ(topology.getEdge("a").getStartCornerId(), "p1");
     EXPECT_EQ(topology.getEdge("a").getEndCornerId(), "p0");
@@ -126,4 +130,39 @@ TEST(SlitTopologyBuilderTest, KeepsTheSeamAndCompositesOfRemainingSurfaces)
     EXPECT_EQ(toSet(topology.getAllCornerIds()), (std::set<std::string>{"p0", "p1"}));
     EXPECT_EQ(topology.getSurface("C").getEdgeLoops(), (std::vector<std::vector<std::string>>{{"a", "b_seam"}}));
     EXPECT_EQ(topology.getSurface("C").getAdjacentSurfaceIds(), (std::vector<std::string>{"D"}));
+}
+
+// The two tops meet at the slit's mouth. With both in one composite, the edge
+// that joins them must go, as if the composite had been built without the slit.
+TEST(SlitTopologyBuilderTest, DropsTheMouthInsideAComposite)
+{
+    Readers::TopoDS_ShapeConverter converter(TestSupport::makeSlitBox({5.0}));
+    auto& geometry = converter.getGeometryCollection();
+    std::vector<std::string> topAndFrontIds;
+    for (auto& surfaceId : converter.getTopology().getAllSurfaceIds())
+    {
+        auto bounds = geometry.getSurface(surfaceId)->getParameterBounds();
+        auto corner0 = geometry.getSurface(surfaceId)->getPoint(bounds.getUMin(), bounds.getVMin());
+        auto corner1 = geometry.getSurface(surfaceId)->getPoint(bounds.getUMax(), bounds.getVMax());
+        bool isTop = corner0.z() > 9.0 && corner1.z() > 9.0;
+        bool isFront = corner0.y() < 1.0 && corner1.y() < 1.0;
+        if (isTop || isFront) topAndFrontIds.push_back(surfaceId);
+    }
+    ASSERT_EQ(topAndFrontIds.size(), 3u);
+    auto original =
+        Topology3D::CompositeTopologyBuilder::build(converter.getTopology(), {{"topAndFront", topAndFrontIds}});
+    auto slits = Meshing::CoincidentSurfaceFinder::find(geometry, original).slits;
+    ASSERT_EQ(slits.size(), 1u);
+
+    auto topology = SlitTopologyBuilder::build(original, slits);
+
+    auto& composites = topology.getCompositeSurfaceCollection();
+    for (auto& edgeId : topology.getAllEdgeIds())
+    {
+        auto& sides = topology.getEdge(edgeId).getAdjacentSurfaceIds();
+        EXPECT_FALSE(std::ranges::all_of(sides, [&](const std::string& surfaceId)
+                                         { return composites.getCompositeId(surfaceId) == "topAndFront"; }))
+            << edgeId;
+    }
+    expectOnlyKnownIds(topology);
 }

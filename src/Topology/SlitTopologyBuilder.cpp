@@ -1,6 +1,7 @@
 #include "Topology/SlitTopologyBuilder.h"
 
 #include "Common/DisjointSets.h"
+#include "Topology/CompositeTopologyBuilder.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -62,11 +63,18 @@ Topology3D SlitTopologyBuilder::build(const Topology3D& topology, const std::vec
 
     auto edges = joinEdges(topology, joining);
     auto corners = joinCorners(topology, joining, edges);
-    return Topology3D(keepSurfaces(topology, joining, edges, corners),
+    Topology3D joined(keepSurfaces(topology, joining, edges, corners),
                       edges,
                       corners,
                       keepSeams(topology.getSeamCollection(), joining.edgeRepresentatives, edges),
                       topology.getCompositeSurfaceCollection());
+
+    // A joined edge whose sides are all members of one composite lies inside it
+    // now; building the same composites again drops it.
+    std::vector<CompositeSurface> composites;
+    for (auto& [compositeId, memberIds] : topology.getCompositeSurfaceCollection().getMembersByComposite())
+        composites.push_back({compositeId, memberIds});
+    return CompositeTopologyBuilder::build(joined, composites);
 }
 
 namespace
@@ -81,10 +89,10 @@ IdPairs pairCoincidentCorners(const Topology3D& topology, const std::vector<Slit
         {
             auto& edge0 = topology.getEdge(edgeIds[0]);
             auto& edge1 = topology.getEdge(edgeIds[1]);
-            auto& atStart = isReversed ? edge1.getEndCornerId() : edge1.getStartCornerId();
-            auto& atEnd = isReversed ? edge1.getStartCornerId() : edge1.getEndCornerId();
-            pairs.push_back({edge0.getStartCornerId(), atStart});
-            pairs.push_back({edge0.getEndCornerId(), atEnd});
+            auto& cornerIdAtStart = isReversed ? edge1.getEndCornerId() : edge1.getStartCornerId();
+            auto& cornerIdAtEnd = isReversed ? edge1.getStartCornerId() : edge1.getEndCornerId();
+            pairs.push_back({edge0.getStartCornerId(), cornerIdAtStart});
+            pairs.push_back({edge0.getEndCornerId(), cornerIdAtEnd});
         }
     }
     return pairs;
@@ -136,7 +144,7 @@ Edges joinEdges(const Topology3D& topology, const Joining& joining)
     for (auto& [edgeId, sides] : sidesByEdge)
     {
         auto& edge = topology.getEdge(edgeId);
-        // An edge that bounded nothing to begin with was not left without a surface.
+        // Keep an edge that had no surface in the original topology.
         if (sides.empty() && !edge.getAdjacentSurfaceIds().empty()) continue;
         edges.emplace(edgeId, Edge3D(edgeId,
                                      representativeCorner(joining.cornerRepresentatives, edge.getStartCornerId()),
@@ -169,7 +177,7 @@ Corners joinCorners(const Topology3D& topology, const Joining& joining, const Ed
     {
         if (cornerId != representativeId) continue;
         auto& edgeIds = edgeIdsByCorner[cornerId];
-        // A corner that had no edge to begin with was not left without one.
+        // Keep a corner that had no edge in the original topology.
         if (edgeIds.empty() && !topology.getCorner(cornerId).getConnectedEdgeIds().empty()) continue;
         corners.emplace(cornerId, Corner3D(cornerId, edgeIds, surfaceIdsByCorner[cornerId]));
     }

@@ -111,7 +111,7 @@ struct BoundaryDefectReport3D
     /// The composites built or extended to absorb narrow surfaces.
     std::vector<AutomaticComposite3D> automaticComposites;
 
-    /// The slits closed before meshing. Their surfaces are in neither of the
+    /// The slits closed before meshing. Their surfaces are in none of the
     /// lists above.
     std::vector<RemovedSlit3D> removedSlits;
 

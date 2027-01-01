@@ -82,6 +82,7 @@ TopoDS_Shape makeSewnStackedBoxes()
 {
     constexpr double TOLERANCE = 1e-6;
     constexpr bool ALLOW_NON_MANIFOLD = true;
+    // The three options between are at their defaults.
     BRepBuilderAPI_Sewing sewing(TOLERANCE, true, true, true, ALLOW_NON_MANIFOLD);
     sewing.Add(makeStackedEqualBoxes());
     sewing.Perform();

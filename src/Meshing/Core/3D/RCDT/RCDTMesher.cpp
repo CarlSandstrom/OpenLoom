@@ -72,7 +72,9 @@ namespace
 {
 CoincidentSurfaces findCoincidentSurfaces(const Geometry3D::GeometryCollection3D& geometry,
                                           const Topology3D::Topology3D& topology);
-void requireNoneLeftCoincident(const CoincidentSurfaces& coincident, bool removeSlits);
+void requireOnlyRemovableSlits(const CoincidentSurfaces& coincident, bool removeSlits);
+std::unique_ptr<Topology3D::Topology3D> closeSlits(const Topology3D::Topology3D& topology,
+                                                   const std::vector<Topology3D::Slit>& slits);
 std::vector<RemovedSlit3D> reportRemovedSlits(const std::vector<Topology3D::Slit>& slits);
 double resolveMinimumEdgeLength(const SurfaceMesh3DQualitySettings& qualitySettings,
                                 const std::optional<SizingField3D>& sizingField,
@@ -273,13 +275,8 @@ RCDTMesher::PreparedBoundary RCDTMesher::prepareBoundary() const
     auto ballBounds = resolveBallBounds(qualitySettings_, minimumSizes.ballSize);
 
     auto coincident = findCoincidentSurfaces(*geometry_, *topology_);
-    requireNoneLeftCoincident(coincident, qualitySettings_.removeSlits);
-    std::unique_ptr<Topology3D::Topology3D> withoutSlits;
-    if (!coincident.slits.empty())
-    {
-        withoutSlits = std::make_unique<Topology3D::Topology3D>(
-            Topology3D::SlitTopologyBuilder::build(*topology_, coincident.slits));
-    }
+    requireOnlyRemovableSlits(coincident, qualitySettings_.removeSlits);
+    auto withoutSlits = closeSlits(*topology_, coincident.slits);
     auto& topology = withoutSlits ? *withoutSlits : *topology_;
 
     spdlog::info("RCDTMesher::prepareBoundary: discretizing boundary");
@@ -306,11 +303,11 @@ RCDTMesher::PreparedBoundary RCDTMesher::prepareBoundary() const
 
     if (qualitySettings_.compositeNarrowSurfaces)
     {
-        auto grouping = NarrowSurfaceGrouper::group(*geometry_, topology, boundary.narrowSurfaces);
+        auto grouping = NarrowSurfaceGrouper::group(*geometry_, *boundary.topology, boundary.narrowSurfaces);
         if (!grouping.automaticCompositeIds.empty())
         {
             boundary.derivedTopology = std::make_unique<Topology3D::Topology3D>(
-                Topology3D::CompositeTopologyBuilder::build(topology, grouping.composites));
+                Topology3D::CompositeTopologyBuilder::build(*boundary.topology, grouping.composites));
             boundary.topology = boundary.derivedTopology.get();
             boundary.discretization =
                 BoundaryDiscretizer3D::discretize(*geometry_, *boundary.topology, discretizationSettings_,
@@ -338,6 +335,14 @@ CoincidentSurfaces findCoincidentSurfaces(const Geometry3D::GeometryCollection3D
     spdlog::info("RCDTMesher: {} slits and {} other pairs of coincident surfaces, found in {:.3f} s",
                  coincident.slits.size(), coincident.otherPairs.size(), elapsed);
     return coincident;
+}
+
+// The topology without the slits; null when there is none.
+std::unique_ptr<Topology3D::Topology3D> closeSlits(const Topology3D::Topology3D& topology,
+                                                   const std::vector<Topology3D::Slit>& slits)
+{
+    if (slits.empty()) return nullptr;
+    return std::make_unique<Topology3D::Topology3D>(Topology3D::SlitTopologyBuilder::build(topology, slits));
 }
 
 // Logs each removed slit and lists it for the report.
@@ -652,9 +657,9 @@ std::string formatPairs(const std::vector<std::array<std::string, 2>>& surfaceId
 }
 
 // No facet where two surfaces lie on each other can be told to be on one of
-// them, so refinement would run to the insertion cap. Slits are removed first,
-// unless removeSlits is off.
-void requireNoneLeftCoincident(const CoincidentSurfaces& coincident, bool removeSlits)
+// them, so refinement would run to the insertion cap. Slits can be removed from
+// the topology, unless removeSlits is off; any other pair is refused.
+void requireOnlyRemovableSlits(const CoincidentSurfaces& coincident, bool removeSlits)
 {
     std::string refusals;
     if (!coincident.otherPairs.empty())

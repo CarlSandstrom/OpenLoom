@@ -65,7 +65,7 @@ struct SurfaceMesh3DQualitySettings
     bool compositeNarrowSurfaces = true;
 
     /// Mesh as if the model's slits were not there: pairs of identical surfaces
-    /// of zero distance, facing opposite ways and closed at one end (see
+    /// lying on each other, facing opposite ways and closed at one end (see
     /// CoincidentSurfaceFinder). The CAD geometry is untouched. Each one is
     /// reported in BoundaryDefectReport3D::removedSlits. When off, a model
     /// with a slit is refused, as surfaces that lie on each other in any other

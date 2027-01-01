@@ -23,9 +23,14 @@ namespace Meshing
 namespace
 {
 
+// How far apart two points may be and still count as the same, as a fraction of
+// the model's bounding-box diagonal.
+constexpr double RELATIVE_TOLERANCE = 1e-6;
+
 // Samples per parameter direction, tried in turn until enough fall inside the
 // trimmed boundary.
 constexpr std::array<int, 4> SAMPLE_GRID_SIZES{7, 13, 29, 61};
+// Three, so that no surface is judged by a single spot.
 constexpr std::size_t MINIMUM_SAMPLES = 3;
 
 // Where in its grid cell a sample sits. Off the round fractions, at which CAD
@@ -78,7 +83,7 @@ CoincidentSurfaces CoincidentSurfaceFinder::find(const Geometry3D::GeometryColle
     auto overlaps = findOverlaps(surfaces, topology.getCompositeSurfaceCollection(), tolerance);
 
     std::set<std::pair<std::size_t, std::size_t>> coincidentPairs;
-    for (auto& [indices, oppositeCount] : overlaps)
+    for (auto& [indices, unused] : overlaps)
         coincidentPairs.insert(std::minmax(indices.first, indices.second));
 
     auto liesWhollyAgainst = [&](std::size_t index, std::size_t otherIndex)
@@ -157,10 +162,10 @@ std::vector<SampledSurface> sampleSurfaces(const Geometry3D::GeometryCollection3
 }
 
 /// The cosine between the sample's normal and the surface's, when the sample
-/// lies on the surface.
-std::optional<double> normalCosineIfOn(const Geometry3D::ISurface3D& surface,
-                                       const SurfaceSample& sample,
-                                       double tolerance)
+/// lies on the surface and the two are parallel.
+std::optional<double> normalCosineWhereCoincident(const Geometry3D::ISurface3D& surface,
+                                                  const SurfaceSample& sample,
+                                                  double tolerance)
 {
     auto parameters = surface.projectPointToUnderlyingSurface(sample.point);
     if (!parameters) return std::nullopt;
@@ -194,7 +199,7 @@ Overlaps findOverlaps(const std::vector<SampledSurface>& surfaces,
             {
                 auto& other = surfaces[otherIndex];
                 if (composites.getCompositeId(other.id) == compositeId) continue;
-                auto cosine = normalCosineIfOn(*other.surface, sample, tolerance);
+                auto cosine = normalCosineWhereCoincident(*other.surface, sample, tolerance);
                 if (!cosine) continue;
                 auto& oppositeCount = overlaps.try_emplace({index, otherIndex}, 0).first->second;
                 if (*cosine < 0.0) ++oppositeCount;
