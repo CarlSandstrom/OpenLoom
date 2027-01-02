@@ -23,7 +23,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <numbers>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -100,6 +102,21 @@ TopoDS_Shape prismWithLedge(double ledgeWidth)
                     {PRISM_WIDTH, WALL_HEIGHT},
                     {PRISM_WIDTH - ledgeWidth, WALL_HEIGHT},
                     slopeTop(ledgeWidth)});
+}
+
+/// A box of 10 whose edge at x = 10, y = 10 is replaced by a staircase, each
+/// tread and riser stepWidth wide.
+TopoDS_Shape boxWithStaircase(std::size_t stepCount, double stepWidth)
+{
+    auto stairsWidth = static_cast<double>(stepCount) * stepWidth;
+    std::vector<Point2D> outline{{0.0, 10.0}, {0.0, 0.0}, {10.0, 0.0}, {10.0, 10.0 - stairsWidth}};
+    for (std::size_t step = 1; step <= stepCount; ++step)
+    {
+        auto climbed = static_cast<double>(step) * stepWidth;
+        outline.emplace_back(10.0 - climbed, 10.0 - stairsWidth + climbed - stepWidth);
+        outline.emplace_back(10.0 - climbed, 10.0 - stairsWidth + climbed);
+    }
+    return extrude(outline);
 }
 
 /// The face whose parameter-domain midpoint lies at center.
@@ -308,6 +325,43 @@ TEST(NarrowSurfaceGrouperTest, MergesFacesAroundBlindSlotWithOneWall)
     ASSERT_EQ(grouping.composites.size(), 1u);
     EXPECT_EQ(grouping.composites[0].surfaceIds, sorted({top, slotBottom, slotFront, slotEnd, wall}));
     EXPECT_TRUE(grouping.unmergedNarrowSurfaces.empty());
+}
+
+// The treads and risers of a fine staircase meet each other at 90°. Joined,
+// they would be a composite wider than any of them, and its edges would be
+// smoothed away.
+TEST(NarrowSurfaceGrouperTest, LeavesStepsOfFineStaircaseApart)
+{
+    constexpr std::size_t STEP_COUNT = 10;
+    constexpr double STEP_WIDTH = 0.0015;
+    constexpr double MINIMUM_FEATURE_WIDTH = 0.036;
+    static_assert(STEP_WIDTH < NarrowSurfaceGrouper::NEGLIGIBLE_WIDTH_FRACTION * MINIMUM_FEATURE_WIDTH);
+    Readers::TopoDS_ShapeConverter converter(boxWithStaircase(STEP_COUNT, STEP_WIDTH));
+    std::vector<NarrowSurface3D> steps;
+    std::set<std::string> stepIds;
+    for (std::size_t index = 0; index < STEP_COUNT; ++index)
+    {
+        auto x = 10.0 - static_cast<double>(index) * STEP_WIDTH;
+        auto y = 10.0 - static_cast<double>(STEP_COUNT - index) * STEP_WIDTH;
+        auto tread = surfaceAt(converter, {x - 0.5 * STEP_WIDTH, y, 0.5 * DEPTH});
+        auto riser = surfaceAt(converter, {x - STEP_WIDTH, y + 0.5 * STEP_WIDTH, 0.5 * DEPTH});
+        steps.push_back({tread, STEP_WIDTH, {}});
+        steps.push_back({riser, STEP_WIDTH, {}});
+        stepIds.insert({tread, riser});
+    }
+
+    auto grouping = NarrowSurfaceGrouper::group(converter.getGeometryCollection(), converter.getTopology(), steps,
+                                                MINIMUM_FEATURE_WIDTH);
+
+    for (auto& composite : grouping.composites)
+    {
+        EXPECT_EQ(std::ranges::count_if(composite.surfaceIds, [&](const std::string& surfaceId)
+                                        { return stepIds.contains(surfaceId); }),
+                  1);
+    }
+    // Only the lowest tread and the highest riser have a wide neighbour.
+    EXPECT_EQ(grouping.composites.size(), 2u);
+    EXPECT_EQ(grouping.unmergedNarrowSurfaces.size(), 2 * STEP_COUNT - 2);
 }
 
 // A slot in a cylinder's side runs 0.0005 from the seam. The seam lies inside

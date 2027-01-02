@@ -92,6 +92,7 @@ std::vector<NegligibleStrip> joinFlatNeighbours(const Geometry3D::GeometryCollec
                                                 const std::vector<NarrowSurface3D>& narrowInIdOrder,
                                                 double negligibleWidth,
                                                 LabelGroups& groups);
+void ignoreNeighboursThatAreStrips(std::vector<NegligibleStrip>& strips);
 std::optional<std::string> flattestQualifyingNeighbour(const Geometry3D::GeometryCollection3D& geometry,
                                                        const Topology3D::Topology3D& topology,
                                                        const NegligibleStrip& strip,
@@ -116,6 +117,7 @@ NarrowSurfaceGrouping NarrowSurfaceGrouper::group(const Geometry3D::GeometryColl
     std::ranges::sort(narrowInIdOrder, {}, &NarrowSurface3D::surfaceId);
     auto stripsWithoutFlatNeighbour =
         joinFlatNeighbours(geometry, topology, callerComposites, narrowInIdOrder, negligibleWidth, groups);
+    ignoreNeighboursThatAreStrips(stripsWithoutFlatNeighbour);
     for (auto& strip : stripsWithoutFlatNeighbour)
     {
         auto neighbourId = flattestQualifyingNeighbour(geometry, topology, strip, negligibleWidth, groups);
@@ -431,6 +433,21 @@ std::vector<std::string> otherEdgesDroppedByJoin(const Topology3D::Topology3D& t
                          [&](const std::string& edgeId)
                          { return isNewlyInside(edgeId) && !neighbour.droppedEdgeIds.contains(edgeId); });
     return edgeIds;
+}
+
+// Strips that joined each other would chain into a composite of any width.
+void ignoreNeighboursThatAreStrips(std::vector<NegligibleStrip>& strips)
+{
+    std::set<std::string> stripIds;
+    for (auto& strip : strips)
+    {
+        stripIds.insert(strip.narrow.surfaceId);
+    }
+    for (auto& strip : strips)
+    {
+        std::erase_if(strip.neighbours, [&](const MeasuredNeighbour& neighbour)
+                      { return stripIds.contains(neighbour.labelId); });
+    }
 }
 
 // The neighbour a label of negligible width joins, if any meets the conditions

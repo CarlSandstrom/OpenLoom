@@ -53,6 +53,8 @@ struct NarrowSurfaceGrouping
  * the largest angle (ties by id) when it is at most NEGLIGIBLE_WIDTH_FRACTION
  * of the minimum feature width wide. The mesh may then cut across it. Joining
  * both sides would drop the real crease between them. The neighbour must
+ *  - not be such a label itself: they would chain, as on a fine staircase,
+ *    into a composite wider than the limit;
  *  - share curves of at least MINIMUM_SHARED_LENGTH_PER_WIDTH widths in all,
  *    which leaves out those at the label's short ends. Curves that a third
  *    label shares do not count, since a composite keeps them;
