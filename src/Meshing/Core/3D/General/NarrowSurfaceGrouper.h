@@ -49,12 +49,13 @@ struct NarrowSurfaceGrouping
  * A narrow label joins all its flat plain-surface neighbours and the flattest
  * of its flat caller composites (ties by id).
  *
- * A narrow label with no flat neighbour joins the single neighbour it meets at
- * the largest angle (ties by id) when it is at most NEGLIGIBLE_WIDTH_FRACTION
- * of the minimum feature width wide. The mesh may then cut across it. Joining
- * both sides would drop the real crease between them. The neighbour must
- *  - not be such a label itself: they would chain, as on a fine staircase,
- *    into a composite wider than the limit;
+ * A strip is a narrow label with no flat neighbour and a width of at most
+ * NEGLIGIBLE_WIDTH_FRACTION of the minimum feature width. It joins the single
+ * neighbour it meets at the largest angle (ties by id), and the mesh may then
+ * cut across it. Joining both sides would drop the real crease between them.
+ * Neighbours whose angle cannot be measured are passed over. The neighbour must
+ *  - not be a strip itself: strips would chain, as on a fine staircase, into a
+ *    composite wider than the width limit;
  *  - share curves of at least MINIMUM_SHARED_LENGTH_PER_WIDTH widths in all,
  *    which leaves out those at the label's short ends. Curves that a third
  *    label shares do not count, since a composite keeps them;
