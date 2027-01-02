@@ -306,7 +306,8 @@ RCDTMesher::PreparedBoundary RCDTMesher::prepareBoundary() const
     // From here on only boundary.topology: merging replaces what topology refers to.
     if (qualitySettings_.compositeNarrowSurfaces)
     {
-        auto grouping = NarrowSurfaceGrouper::group(*geometry_, *boundary.topology, boundary.narrowSurfaces);
+        auto grouping = NarrowSurfaceGrouper::group(*geometry_, *boundary.topology, boundary.narrowSurfaces,
+                                                    minimumSizes.featureWidth);
         if (!grouping.automaticCompositeIds.empty())
         {
             boundary.derivedTopology = std::make_unique<Topology3D::Topology3D>(
